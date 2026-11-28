@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { ServiceWorkerRegister } from '@/components/layout/service-worker-register';
+import { AppSplash } from '@/components/layout/app-splash';
+import { splashBootScript } from '@/lib/app-splash-boot';
 import './globals.css';
 
 // Fonts are bundled locally (variable weight files) so builds never depend on
@@ -32,11 +34,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${inter.variable}`}>
+    // suppressHydrationWarning: the splash boot script may add a class to <html> before React loads.
+    <html lang="en" className={`${manrope.variable} ${inter.variable}`} suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <script dangerouslySetInnerHTML={{ __html: splashBootScript }} />
       </head>
       <body className={`${manrope.className} antialiased font-sans bg-[#F1F5F9] text-[#0F172A]`}>
+        <AppSplash />
         <ServiceWorkerRegister />
         {children}
       </body>

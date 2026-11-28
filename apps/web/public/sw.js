@@ -1,4 +1,4 @@
-const CACHE_NAME = 'billpilot-app-v7';
+const CACHE_NAME = 'billpilot-app-v8';
 const CACHE_PREFIX = 'billpilot-app-';
 const OFFLINE_URL = '/offline.html';
 // Pages the installed app must open without internet (login + billing counter).
@@ -7,6 +7,12 @@ const APP_ASSETS = [
   OFFLINE_URL,
   '/manifest.webmanifest',
   '/ollaibooks-logo.png',
+  '/splash/ring.png',
+  '/splash/figure.png',
+  '/splash/book.png',
+  '/splash/invoice.png',
+  '/splash/checks.png',
+  '/splash/wordmark.png',
   '/ollaibooks-icon-192.png',
   '/ollaibooks-icon-512.png',
   '/apple-touch-icon.png',
