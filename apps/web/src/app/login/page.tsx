@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AiSymbol } from '@/components/ui/ai-symbol';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { loginOffline, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
+import { loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
 import { isNativeApp } from '@/lib/native-app';
 import { DownloadAppGate } from '@/components/native/download-app-gate';
 
@@ -109,17 +109,21 @@ function LoginFormContent() {
         throw new Error('This account has no business workspace yet. Contact your administrator.');
       }
 
+      // Open the same workspace this device used before (offline or online),
+      // so both logins show the same bills.
+      const activeWorkspace = pickDeviceWorkspace(emailInput, workspaces) || workspaces[0];
+
       sessionStorage.setItem('billpilot_jwt_token', token);
       sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces));
-      sessionStorage.setItem('billpilot_active_tenant_id', workspaces[0].tenantId);
+      sessionStorage.setItem('billpilot_active_tenant_id', activeWorkspace.tenantId);
       setPosOnlineSession();
       sessionStorage.setItem('ollaibooks_account', JSON.stringify({ email: data.user?.email, name: [data.user?.firstName, data.user?.lastName].filter(Boolean).join(' '), mode: 'online' }));
-      if (workspaces[0]?.tenantId) {
+      if (activeWorkspace?.tenantId) {
         await rememberOfflineIdentity({
           email: emailInput,
           password: passwordInput,
           user: data.user,
-          workspace: workspaces[0],
+          workspace: activeWorkspace,
         });
       }
       

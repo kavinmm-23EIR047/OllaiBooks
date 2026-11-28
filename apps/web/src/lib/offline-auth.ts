@@ -14,7 +14,10 @@ const STORE = 'billdesk:offline-identities:v1';
 const ACTIVE_LEASE_KEY = 'ollaibooks:active-device-lease:v1';
 const SESSION_FLAG = 'billdesk_pos_auth';
 const ITERATIONS = 310000;
-const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000;
+
+// Held in memory only (never written to storage) so an offline login can be
+// upgraded to an online session automatically when the internet comes back.
+let pendingOnlineCredentials: { email: string; password: string } | null = null;
 
 function readActiveLease(): ActiveDeviceLease | null {
   try {
@@ -32,6 +35,20 @@ function writeActiveLease(lease: ActiveDeviceLease) {
   } catch {
     /* ignore storage quota errors */
   }
+}
+
+/**
+ * Picks the workspace this device last used for this email, so online and
+ * offline logins always open the same workspace (and the same local bills).
+ */
+export function pickDeviceWorkspace<T extends { tenantId: string }>(email: string, workspaces: T[]): T | undefined {
+  const lease = readActiveLease();
+  const normalized = email.trim().toLowerCase();
+  if (lease && lease.email === normalized) {
+    const match = workspaces.find((item) => item.tenantId === lease.workspace.tenantId);
+    if (match) return match;
+  }
+  return workspaces[0];
 }
 
 function bytesToHex(bytes: Uint8Array) {
@@ -86,6 +103,8 @@ export async function loginOffline(emailInput: string, password: string) {
     throw new Error('Sign in online once on this device to enable offline billing. Offline access lasts up to 7 days and follows your subscription end date.');
   }
   if (typeof crypto === 'undefined' || !crypto.subtle) throw new Error('Secure offline sign-in is unavailable in this browser. Open the installed app over HTTPS.');
+  const lastTenantId = pickDeviceWorkspace(email, candidates.map((item) => item.workspace))?.tenantId;
+  candidates.sort((a, b) => Number(b.workspace.tenantId === lastTenantId) - Number(a.workspace.tenantId === lastTenantId));
   for (const identity of candidates) {
     const salt = Uint8Array.from(identity.salt.match(/.{2}/g)?.map((part) => parseInt(part, 16)) || []);
     const actual = await deriveVerifier(email, password, salt);
@@ -102,6 +121,7 @@ export async function loginOffline(emailInput: string, password: string) {
         name: [identity.user?.firstName, identity.user?.lastName].filter(Boolean).join(' '),
         mode: 'offline',
       }));
+      pendingOnlineCredentials = { email, password };
       return identity;
     }
   }
@@ -109,6 +129,7 @@ export async function loginOffline(emailInput: string, password: string) {
 }
 
 export function setPosOnlineSession() {
+  pendingOnlineCredentials = null;
   sessionStorage.setItem(SESSION_FLAG, 'online');
   sessionStorage.removeItem('billdesk_pos_offline_expires_at');
 }
@@ -145,34 +166,52 @@ export function revokeDeviceLease() {
   clearPosSession();
 }
 
+/** Ends this session but keeps the saved offline login on the device. */
+export function signOutPosSession() {
+  pendingOnlineCredentials = null;
+  clearPosSession();
+}
+
 /**
- * Restores a previously activated offline POS session automatically on app reopen,
- * valid until the Admin-configured subscriptionEndsAt date (with clock-rollback protection).
+ * Turns an offline login into an online session once the internet is back,
+ * using the credentials typed at login (kept in memory only). It only
+ * succeeds for the same workspace, so local and cloud data stay together.
  */
-export function tryAutoRestorePosSession(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (hasPosSession()) return true;
-  const lease = readActiveLease();
-  if (!lease) return false;
-  const now = Date.now();
-  if (now + CLOCK_SKEW_TOLERANCE_MS < lease.lastSeenAt) {
-    // Device clock moved backward — require online verification.
+export async function upgradeOfflineSessionToOnline(): Promise<boolean> {
+  if (sessionStorage.getItem(SESSION_FLAG) !== 'offline' || !pendingOnlineCredentials) return false;
+  const tenantId = sessionStorage.getItem('billpilot_active_tenant_id');
+  const { email, password } = pendingOnlineCredentials;
+  try {
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
+    const response = await fetch(`${apiBase}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!response.ok) {
+      // Wrong password on the server (e.g. it was changed): stop retrying.
+      if (response.status === 401 || response.status === 403) pendingOnlineCredentials = null;
+      return false;
+    }
+    const data = await response.json();
+    const workspaces: Workspace[] = Array.isArray(data.workspaces) ? data.workspaces : [];
+    const workspace = workspaces.find((item) => item.tenantId === tenantId);
+    if (!data.token || !workspace) return false;
+    if (sessionStorage.getItem(SESSION_FLAG) !== 'offline') return false;
+    sessionStorage.setItem('billpilot_jwt_token', data.token);
+    sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces));
+    sessionStorage.setItem('billpilot_active_tenant_id', workspace.tenantId);
+    sessionStorage.setItem('ollaibooks_account', JSON.stringify({
+      email: data.user?.email || email,
+      name: [data.user?.firstName, data.user?.lastName].filter(Boolean).join(' '),
+      mode: 'online',
+    }));
+    setPosOnlineSession();
+    await rememberOfflineIdentity({ email, password, user: data.user, workspace });
+    return true;
+  } catch {
     return false;
   }
-  if (lease.expiresAt <= now) {
-    return false;
-  }
-  writeActiveLease({ ...lease, lastSeenAt: Math.max(lease.lastSeenAt, now) });
-  sessionStorage.setItem('billpilot_workspaces', JSON.stringify([lease.workspace]));
-  sessionStorage.setItem('billpilot_active_tenant_id', lease.workspace.tenantId);
-  sessionStorage.setItem(SESSION_FLAG, 'offline');
-  sessionStorage.setItem('billdesk_pos_offline_expires_at', String(lease.expiresAt));
-  sessionStorage.setItem('ollaibooks_account', JSON.stringify({
-    email: lease.user?.email || lease.email,
-    name: [lease.user?.firstName, lease.user?.lastName].filter(Boolean).join(' '),
-    mode: 'offline',
-  }));
-  return true;
 }
 
 /** Syncs an updated subscription end date from the server into the active device lease. */

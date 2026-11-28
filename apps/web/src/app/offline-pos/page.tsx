@@ -16,8 +16,8 @@ import { ApiClient } from '@/lib/api-client';
 import {
   clearPosSession,
   getPosSessionMode,
-  tryAutoRestorePosSession,
-  revokeDeviceLease,
+  signOutPosSession,
+  upgradeOfflineSessionToOnline,
   refreshDeviceLeaseSubscription,
 } from '@/lib/offline-auth';
 import {
@@ -557,38 +557,34 @@ function OfflinePosApp() {
       // Keep defaults
     }
 
-    let mode: 'offline' | 'online' | null = getPosSessionMode();
-    if (!mode && tryAutoRestorePosSession()) {
-      mode = getPosSessionMode();
-    }
+    // The login screen is shown on every app open; no silent auto sign-in.
+    const mode: 'offline' | 'online' | null = getPosSessionMode();
     setPosSessionMode(mode);
     if (!mode) {
       router.replace('/login?next=%2Foffline-pos');
       return;
     }
-    if (mode === 'offline') {
+    if (mode === 'offline' || !navigator.onLine) {
+      // Offline (or online session with no internet): bills stay on this device
+      // and sync automatically when the connection returns.
       setAuthReady(true);
     } else {
-      if (!navigator.onLine) {
-        if (tryAutoRestorePosSession()) {
-          setPosSessionMode('offline');
+      ApiClient.get<any>('/auth/me')
+        .then((me) => {
+          refreshDeviceLeaseSubscription(me?.tenant?.subscriptionEndsAt);
           setAuthReady(true);
-        } else {
-          clearPosSession();
-          router.replace('/login?next=%2Foffline-pos');
-          return;
-        }
-      } else {
-        ApiClient.get<any>('/auth/me')
-          .then((me) => {
-            refreshDeviceLeaseSubscription(me?.tenant?.subscriptionEndsAt);
-            setAuthReady(true);
-          })
-          .catch(() => {
-            revokeDeviceLease();
+        })
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : '';
+          if (/401|unauthori[sz]ed/i.test(message)) {
+            // Session expired: sign in again, but keep the saved offline login.
+            signOutPosSession();
             router.replace('/login?next=%2Foffline-pos');
-          });
-      }
+            return;
+          }
+          // Server briefly unreachable: keep billing locally.
+          setAuthReady(true);
+        });
     }
 
     const checkConnectivity = async () => {
@@ -982,6 +978,30 @@ function OfflinePosApp() {
     notify('sync', `Syncing ${pendingCount} bill${pendingCount === 1 ? '' : 's'}…`, 'You can keep billing while this runs.', { duration: 2500 });
     void syncPendingSales(true);
   };
+
+  // Logged in offline and the internet is back: switch to an online session
+  // for the same workspace so pending bills sync automatically.
+  const upgradeHandlers = React.useRef({ recordAudit, notify });
+  upgradeHandlers.current = { recordAudit, notify };
+  React.useEffect(() => {
+    if (!online || !authReady || posSessionMode !== 'offline') return;
+    let cancelled = false;
+    let running = false;
+    const attempt = async () => {
+      if (running) return;
+      running = true;
+      const upgraded = await upgradeOfflineSessionToOnline();
+      running = false;
+      if (cancelled || !upgraded) return;
+      setPosSessionMode('online');
+      upgradeHandlers.current.recordAudit('sync.success', 'Internet is back — switched to online session');
+      upgradeHandlers.current.notify('success', 'Back online', 'Your bills will now sync to the cloud automatically.');
+    };
+    void attempt();
+    // The API can be slow to wake up, so keep retrying while online.
+    const timer = window.setInterval(() => { void attempt(); }, 30000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [online, authReady, posSessionMode]);
 
   React.useEffect(() => {
     if (!online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || pendingCount === 0) return;
@@ -1753,7 +1773,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           </div>
           <button
             className="pos-signout"
-            onClick={() => { revokeDeviceLease(); router.replace('/login'); }}
+            onClick={() => { signOutPosSession(); router.replace('/login'); }}
           >
             <LogOut size={14} /> Sign out workspace
           </button>
@@ -1819,7 +1839,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               !online
                 ? 'Offline mode — bills are saved locally on this device'
                 : posSessionMode === 'offline'
-                  ? 'Offline login active — sign in online to sync to cloud'
+                  ? 'Internet is back — switching to online and syncing your bills'
                   : 'Click to sync bills to the cloud now'
             }
           >
@@ -1834,9 +1854,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             )}
             <span>
               {!online
-                ? 'Offline · Local Vault'
+                ? 'Offline · Saved on device'
                 : posSessionMode === 'offline'
-                  ? 'Offline Login · Local'
+                  ? 'Offline login · Connecting to cloud…'
                   : syncingSales
                     ? 'Online · Syncing…'
                     : pendingCount
@@ -3406,7 +3426,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             </button>
             <button
               type="button"
-              onClick={() => { revokeDeviceLease(); router.replace('/login'); }}
+              onClick={() => { signOutPosSession(); router.replace('/login'); }}
               className="mt-3 w-full py-1.5 text-center text-xs text-slate-400 hover:text-white"
             >
               Sign out workspace
