@@ -17,6 +17,7 @@ import {
   clearPosSession,
   getPosSessionMode,
   signOutPosSession,
+  canAutoUpgradeToOnline,
   upgradeOfflineSessionToOnline,
   refreshDeviceLeaseSubscription,
 } from '@/lib/offline-auth';
@@ -1839,7 +1840,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               !online
                 ? 'Offline mode — bills are saved locally on this device'
                 : posSessionMode === 'offline'
-                  ? 'Internet is back — switching to online and syncing your bills'
+                  ? (canAutoUpgradeToOnline() ? 'Internet is back — switching to online and syncing your bills' : 'Internet is back — sign in online once to sync your bills')
                   : 'Click to sync bills to the cloud now'
             }
           >
@@ -1856,7 +1857,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               {!online
                 ? 'Offline · Saved on device'
                 : posSessionMode === 'offline'
-                  ? 'Offline login · Connecting to cloud…'
+                  ? (canAutoUpgradeToOnline() ? 'Offline login · Connecting to cloud…' : 'Offline login · Sign in to sync')
                   : syncingSales
                     ? 'Online · Syncing…'
                     : pendingCount

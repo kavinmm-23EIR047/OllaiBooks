@@ -1,19 +1,53 @@
-const CACHE_NAME = 'billpilot-app-v5';
+const CACHE_NAME = 'billpilot-app-v6';
 const CACHE_PREFIX = 'billpilot-app-';
 const OFFLINE_URL = '/offline.html';
+// Pages the installed app must open without internet (login + billing counter).
+const OFFLINE_PAGES = ['/login', '/offline-pos'];
 const APP_ASSETS = [
   OFFLINE_URL,
-  '/offline-pos',
   '/manifest.webmanifest',
   '/ollaibooks-icon-192.png',
   '/ollaibooks-icon-512.png',
   '/apple-touch-icon.png',
 ];
 
+/** Caches every /_next/static file an HTML page references, so it works offline. */
+async function cachePageAssets(cache, html) {
+  const urls = new Set();
+  const pattern = /\/_next\/static\/[^"'\s)<>\\]+/g;
+  let match;
+  while ((match = pattern.exec(html))) urls.add(match[0]);
+  await Promise.all([...urls].map(async (url) => {
+    if (await cache.match(url)) return;
+    await cache.add(url).catch(() => undefined);
+  }));
+}
+
+/** Stores a page's HTML (under its clean path) plus the scripts and styles it needs. */
+async function cachePage(cache, path, response) {
+  const html = await response.clone().text();
+  await cache.put(path, response);
+  await cachePageAssets(cache, html);
+}
+
+async function precacheOfflinePages(cache) {
+  await Promise.all(OFFLINE_PAGES.map(async (path) => {
+    try {
+      const response = await fetch(path, { cache: 'no-store' });
+      if (response.ok) await cachePage(cache, path, response);
+    } catch {
+      /* Offline during install: the page is cached the next time it opens online. */
+    }
+  }));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_ASSETS))
+      .then(async (cache) => {
+        await cache.addAll(APP_ASSETS);
+        await precacheOfflinePages(cache);
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -57,15 +91,24 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
+    const offlinePage = OFFLINE_PAGES.includes(url.pathname) ? url.pathname : null;
     event.respondWith(
       fetch(request).then(async (response) => {
         if (response.ok) {
           const cache = await caches.open(CACHE_NAME);
-          await cache.put(request, response.clone());
+          if (offlinePage) {
+            // Refresh the login / POS page and its files on every online visit.
+            event.waitUntil(cachePage(cache, offlinePage, response.clone()).catch(() => undefined));
+          } else {
+            await cache.put(request, response.clone());
+          }
         }
         return response;
       }).catch(async () => (
+        (offlinePage && await caches.match(offlinePage)) ||
         await caches.match(request, { ignoreSearch: true }) ||
+        // Any other page while offline: go to sign-in, which supports offline login.
+        await caches.match('/login') ||
         await caches.match(OFFLINE_URL)
       ))
     );

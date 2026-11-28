@@ -166,6 +166,11 @@ export function revokeDeviceLease() {
   clearPosSession();
 }
 
+/** True when an offline login can switch to online by itself once internet returns. */
+export function canAutoUpgradeToOnline() {
+  return pendingOnlineCredentials !== null;
+}
+
 /** Ends this session but keeps the saved offline login on the device. */
 export function signOutPosSession() {
   pendingOnlineCredentials = null;
