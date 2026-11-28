@@ -213,6 +213,7 @@ model Tenant {
   orders                Order[]
   invoices              Invoice[]
   offlinePosSales       OfflinePosSale[]
+  offlinePosSnapshot    OfflinePosSnapshot?
   crmRecords            CrmRecord[]
   payments              Payment[]
   creditNotes           CreditNote[]
@@ -572,6 +573,21 @@ model OfflinePosSale {
   @@unique([tenantId, clientSaleId])
   @@index([tenantId, syncedAt(sort: Desc)])
   @@map("offline_pos_sales")
+}
+
+/// Cloud copy of an offline counter's workspace data (products, stock, shop
+/// settings, reminders, audit log). Bills are stored per bill in offline_pos_sales.
+model OfflinePosSnapshot {
+  id              String    @id @default(uuid())
+  tenantId        String    @unique
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  data            Json
+  sizeBytes       Int       @default(0)
+  clientUpdatedAt DateTime?
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+
+  @@map("offline_pos_snapshots")
 }
 
 model Invoice {

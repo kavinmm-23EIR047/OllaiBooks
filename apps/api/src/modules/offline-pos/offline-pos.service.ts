@@ -34,4 +34,44 @@ export class OfflinePosService {
 
     return { syncedIds };
   }
+
+  /** Saves the counter's full workspace copy (everything except bills). */
+  async saveSnapshot(tenantId: string, data: Record<string, unknown>, clientUpdatedAt?: string) {
+    const json = data as Prisma.InputJsonValue;
+    const sizeBytes = Buffer.byteLength(JSON.stringify(data));
+    const saved = await this.prisma.offlinePosSnapshot.upsert({
+      where: { tenantId },
+      create: { tenantId, data: json, sizeBytes, clientUpdatedAt: clientUpdatedAt ? new Date(clientUpdatedAt) : undefined },
+      update: { data: json, sizeBytes, clientUpdatedAt: clientUpdatedAt ? new Date(clientUpdatedAt) : undefined },
+      select: { updatedAt: true, sizeBytes: true },
+    });
+    return { savedAt: saved.updatedAt.toISOString(), sizeBytes: saved.sizeBytes };
+  }
+
+  async getSnapshot(tenantId: string) {
+    const snapshot = await this.prisma.offlinePosSnapshot.findUnique({
+      where: { tenantId },
+      select: { data: true, updatedAt: true, clientUpdatedAt: true },
+    });
+    const billCount = await this.prisma.offlinePosSale.count({ where: { tenantId } });
+    return {
+      data: snapshot?.data ?? null,
+      savedAt: snapshot?.updatedAt.toISOString() ?? null,
+      clientUpdatedAt: snapshot?.clientUpdatedAt?.toISOString() ?? null,
+      billCount,
+    };
+  }
+
+  /** Synced bills, oldest first, in pages (used to restore a device). */
+  async listSales(tenantId: string, cursor: string | undefined, take: number) {
+    const rows = await this.prisma.offlinePosSale.findMany({
+      where: { tenantId },
+      orderBy: { id: 'asc' },
+      take: take + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: { id: true, sale: true },
+    });
+    const page = rows.slice(0, take);
+    return { items: page.map((row) => row.sale), nextCursor: rows.length > take ? page[page.length - 1].id : null };
+  }
 }

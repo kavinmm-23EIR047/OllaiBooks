@@ -62,7 +62,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Install Capacitor
-        run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+        run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem
       - name: Add & Sync Android Project
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
@@ -88,7 +88,7 @@ jobs:
         with:
           node-version: '20'
       - name: Install Capacitor iOS
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 @capacitor/filesystem@7
       - name: Add & Sync iOS Project
         run: |
           # `cap add` runs `pod install`, which can fail if the template's iOS target

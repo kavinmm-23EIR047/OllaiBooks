@@ -6,6 +6,8 @@ export type OfflinePosData = {
   taxRate?: number;
   businessType?: string;
   auditLog?: unknown[];
+  reminders?: unknown[];
+  cloudBackupAt?: string | null;
   lastSyncedAt?: string | null;
   lastBackupAt?: string | null;
   cache?: unknown;

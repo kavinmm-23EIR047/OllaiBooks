@@ -37,7 +37,7 @@ import {
   type OfflineStorageMode,
   type StoragePersistence,
 } from '@/lib/offline-pos-storage';
-import { getOfflineCache, setOfflineCache, clearOfflineCache } from '@/lib/offline-invoices';
+import { getOfflineCache, clearOfflineCache } from '@/lib/offline-invoices';
 import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
 import {
   printKitchenOrderTicket,
@@ -140,9 +140,19 @@ export interface Shop {
   appAccentColor?: string;
   appSurfaceColor?: string;
   appSidebarColor?: string;
+  /** 'auto': bills + workspace copy sync whenever online. 'manual': device only until "Sync & back up now". */
+  cloudSync?: 'auto' | 'manual';
   [key: string]: unknown;
 }
 
+
+const STORAGE_CONSENT_KEY = 'ollaibooks:storage-consent';
+
+/** True when this app can write backup/invoice files to the device's folders. */
+function canWriteDeviceFiles() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.electronAPI?.isElectron) || Boolean(window.Capacitor?.Plugins?.Filesystem);
+}
 
 function safeHex(val: string | undefined, fallback: string) {
   return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : fallback;
@@ -444,6 +454,11 @@ function OfflinePosApp() {
   const [mobileCartOpen, setMobileCartOpen] = React.useState(false);
   const [storageMode, setStorageMode] = React.useState<OfflineStorageMode>('indexeddb');
   const [storagePersistence, setStoragePersistence] = React.useState<StoragePersistence | 'checking'>('checking');
+  // One-time "Allow" on this device: protected storage + automatic backup files.
+  const [storageConsent, setStorageConsent] = React.useState<'granted' | 'later' | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try { const v = localStorage.getItem(STORAGE_CONSENT_KEY); return v === 'granted' || v === 'later' ? v : null; } catch { return null; }
+  });
   const [installEnvironment, setInstallEnvironment] = React.useState<'checking' | 'installed' | 'ios-browser' | 'browser'>('checking');
   const [installPrompt, setInstallPrompt] = React.useState<(Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }) | null>(null);
   const [calculatorOpen, setCalculatorOpen] = React.useState(false);
@@ -459,6 +474,8 @@ function OfflinePosApp() {
   const [syncMessage, setSyncMessage] = React.useState('Bills sync to the cloud on their own whenever you’re online.');
   const [lastSyncedAt, setLastSyncedAt] = React.useState<string | null>(null);
   const [lastBackupAt, setLastBackupAt] = React.useState<string | null>(null);
+  const [cloudBackupAt, setCloudBackupAt] = React.useState<string | null>(null);
+  const [cloudBusy, setCloudBusy] = React.useState<'idle' | 'backup' | 'restore'>('idle');
   const [desktopPaths, setDesktopPaths] = React.useState<DesktopPaths | null>(null);
   const [account, setAccount] = React.useState<{ email?: string; name?: string; mode?: string } | null>(null);
   const [syncAttempt, setSyncAttempt] = React.useState(0);
@@ -664,6 +681,14 @@ function OfflinePosApp() {
       setAuditLog(Array.isArray(data?.auditLog) ? data.auditLog as AuditEntry[] : []);
       setLastSyncedAt(typeof data?.lastSyncedAt === 'string' ? data.lastSyncedAt : null);
       setLastBackupAt(typeof data?.lastBackupAt === 'string' ? data.lastBackupAt : null);
+      setCloudBackupAt(typeof data?.cloudBackupAt === 'string' ? data.cloudBackupAt : null);
+      // Reminders live in the device database; move any older separate copy in once.
+      if (Array.isArray(data?.reminders)) {
+        setReminders(data.reminders as PosReminder[]);
+      } else {
+        setReminders(getOfflineCache<PosReminder[]>('pos-calendar', []));
+      }
+      clearOfflineCache('pos-calendar');
 
       setStorageMode(mode);
       setLoadedTenantId(tenantId);
@@ -690,10 +715,10 @@ function OfflinePosApp() {
   // 3. Auto-save State to IndexedDB on Changes
   React.useEffect(() => {
     if (!ready || !activeTenantId || loadedTenantId !== activeTenantId) return;
-    saveOfflinePosData({ products, sales, shop, taxEnabled, taxRate, auditLog, lastSyncedAt, lastBackupAt }, activeTenantId)
+    saveOfflinePosData({ products, sales, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
       .then(mode => setStorageMode(mode))
       .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
-  }, [products, sales, shop, taxEnabled, taxRate, auditLog, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, notify]);
+  }, [products, sales, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, notify]);
 
   // Record settings edits in the audit trail (debounced so typing doesn't flood the log)
   const settingsSnapshot = React.useRef<string | null>(null);
@@ -768,14 +793,6 @@ function OfflinePosApp() {
   React.useEffect(() => {
     if (ready && loadedTenantId === activeTenantId) void refreshWebsiteOrders();
   }, [ready, loadedTenantId, activeTenantId, refreshWebsiteOrders]);
-
-  React.useEffect(() => {
-    setReminders(getOfflineCache<PosReminder[]>('pos-calendar', []));
-  }, [activeTenantId]);
-
-  React.useEffect(() => {
-    if (ready && loadedTenantId === activeTenantId) setOfflineCache('pos-calendar', reminders);
-  }, [reminders, ready, loadedTenantId, activeTenantId]);
 
   React.useEffect(() => {
     const refreshOnReconnect = () => { void refreshWebsiteOrders(); };
@@ -888,6 +905,7 @@ function OfflinePosApp() {
     }));
     return Array.from(totals.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
   }, [todaySales]);
+  const cloudAuto = (shop.cloudSync ?? 'auto') === 'auto';
   const pendingCount = sales.filter(s => s.sync === 'pending').length;
   const pendingSales = React.useMemo(() => sales.filter(sale => sale.sync === 'pending'), [sales]);
   const syncPendingSales = React.useCallback(async (manual = false) => {
@@ -1026,11 +1044,11 @@ function OfflinePosApp() {
   }, [online, authReady, posSessionMode]);
 
   React.useEffect(() => {
-    if (!online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || pendingCount === 0) return;
+    if (!cloudAuto || !online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || pendingCount === 0) return;
     const delay = Math.min(30000, syncAttempt === 0 ? 1000 : 1000 * 2 ** Math.min(syncAttempt, 5));
     const timer = window.setTimeout(() => { void syncPendingSales(); }, delay);
     return () => window.clearTimeout(timer);
-  }, [online, authReady, ready, loadedTenantId, activeTenantId, posSessionMode, pendingCount, syncAttempt, syncPendingSales]);
+  }, [cloudAuto, online, authReady, ready, loadedTenantId, activeTenantId, posSessionMode, pendingCount, syncAttempt, syncPendingSales]);
 
   const orderBook = React.useMemo(() => buildOrderBook(sales, websiteOrders), [sales, websiteOrders]);
   const visibleOrderBook = React.useMemo(() => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch }), [orderBook, orderBookTab, orderSearch]);
@@ -1585,9 +1603,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       if (mobileRes.ok) {
         setLastBackupAt(at);
         recordAudit('backup.exported', `${options?.silent ? 'Automatic' : 'Manual'} mobile backup saved (${sales.length} bills)`);
-        notify('success', 'Backup saved on phone', mobileRes.path);
+        notify('success', options?.silent ? 'Daily backup saved on phone' : 'Backup saved on phone', mobileRes.path);
         return;
       }
+      if (options?.silent) return; // automatic backup: never fall back to a download prompt
     }
     download(`${backupFileName()}.json`, backupJson(), 'application/json');
     setLastBackupAt(at);
@@ -1636,10 +1655,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (bridge) void bridge.getPaths(shop.name).then(setDesktopPaths).catch(() => setDesktopPaths(null));
   }, [shop.name]);
 
-  // Automatic daily backup in the desktop app (keeps the newest 30 on disk)
+  // Automatic daily backup file in the desktop and phone apps (desktop keeps the newest 30)
   const autoBackupDone = React.useRef(false);
   React.useEffect(() => {
-    if (!ready || loadedTenantId !== activeTenantId || autoBackupDone.current || !getDesktopBridge() || !sales.length) return;
+    const canWriteFiles = canWriteDeviceFiles();
+    if (!ready || loadedTenantId !== activeTenantId || autoBackupDone.current || !canWriteFiles || !sales.length) return;
     const age = lastBackupAt ? Date.now() - new Date(lastBackupAt).getTime() : Infinity;
     if (age < 24 * 3600_000) return;
     autoBackupDone.current = true;
@@ -1649,7 +1669,170 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
   const backupAgeDays = lastBackupAt ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 864e5) : null;
   const billsSinceBackup = lastBackupAt ? sales.filter(s => s.date > lastBackupAt).length : sales.length;
-  const backupOverdue = sales.length > 0 && (backupAgeDays === null || backupAgeDays >= 7);
+  const autoDeviceBackup = storageConsent === 'granted' && canWriteDeviceFiles();
+  // With automatic device backups on, there is nothing to remind about.
+  const backupOverdue = !autoDeviceBackup && sales.length > 0 && (backupAgeDays === null || backupAgeDays >= 7);
+
+  /** "Allow": protect local storage, get file permission, save the first backup right away. */
+  const allowDeviceStorage = async () => {
+    try { localStorage.setItem(STORAGE_CONSENT_KEY, 'granted'); } catch { /* ignore */ }
+    setStorageConsent('granted');
+    setStoragePersistence(await requestPersistentStorage());
+    const fs = window.Capacitor?.Plugins?.Filesystem as unknown as { requestPermissions?: () => Promise<unknown> } | undefined;
+    try { await fs?.requestPermissions?.(); } catch { /* user can allow later in phone settings */ }
+    recordAudit('settings.updated', 'Device storage allowed: automatic local backups on');
+    if (canWriteDeviceFiles()) void exportBackup({ silent: true });
+    else notify('success', 'Saved on this device', 'All your data is kept on this device. Sync to the cloud whenever you like.');
+  };
+  const deferDeviceStorage = () => {
+    try { localStorage.setItem(STORAGE_CONSENT_KEY, 'later'); } catch { /* ignore */ }
+    setStorageConsent('later');
+  };
+
+  // ---------------------------------------------------------------------------
+  // Cloud copy: bills (per bill) + full workspace copy (products, stock, shop,
+  // settings, reminders, audit log). The device is always the main copy; the
+  // cloud is for backup, sync and moving to a new device.
+  // ---------------------------------------------------------------------------
+  const cloudPayload = React.useMemo(
+    () => ({ shop, products, reminders, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
+    [shop, products, reminders, taxEnabled, taxRate, auditLog],
+  );
+  const lastCloudPayload = React.useRef<string | null>(null);
+  // Set once the cloud copy was checked/restored for this workspace. Until then an
+  // empty device must never upload, or it would overwrite a good cloud copy.
+  const cloudChecked = React.useRef<string | null>(null);
+  const cloudReady = online && posSessionMode === 'online' && authReady && ready && loadedTenantId === activeTenantId;
+
+  const pushWorkspaceCopy = React.useCallback(async (manual = false) => {
+    if (!cloudReady) return false;
+    if (!products.length && !sales.length && cloudChecked.current !== activeTenantId) return false;
+    const body = JSON.stringify(cloudPayload);
+    if (!manual && body === lastCloudPayload.current) return true;
+    if (body.length > 9_500_000) {
+      notify('warning', 'Cloud copy is too large', 'Remove very large logo or purchase-bill photos. Everything is still safe on this device.');
+      return false;
+    }
+    try {
+      const result = await ApiClient.put<{ savedAt: string }>('/offline-pos/snapshot', { data: cloudPayload, updatedAt: new Date().toISOString() });
+      lastCloudPayload.current = body;
+      setCloudBackupAt(result?.savedAt || new Date().toISOString());
+      return true;
+    } catch {
+      if (manual) notify('error', 'Cloud backup didn’t go through', 'Everything is still saved on this device. Try again when the internet is stable.');
+      return false;
+    }
+  }, [cloudReady, cloudPayload, products.length, sales.length, activeTenantId, notify]);
+
+  // Automatic mode: keep the cloud copy current ~20s after changes.
+  React.useEffect(() => {
+    if (!cloudAuto || !cloudReady) return;
+    const timer = window.setTimeout(() => { void pushWorkspaceCopy(); }, 20000);
+    return () => window.clearTimeout(timer);
+  }, [cloudAuto, cloudReady, pushWorkspaceCopy]);
+
+  /** Uploads every bill still waiting (in batches), then the workspace copy. */
+  const syncEverything = async () => {
+    if (!online) { notify('offline', 'You’re offline', 'Everything is saved on this device. Sync again when you’re online.'); return; }
+    if (posSessionMode !== 'online') { requestSync(); return; }
+    if (cloudBusy !== 'idle') return;
+    if (!products.length && !sales.length && cloudChecked.current !== activeTenantId) {
+      void restoreFromCloud(false);
+      return;
+    }
+    setCloudBusy('backup');
+    try {
+      const waiting = sales.filter(sale => sale.sync === 'pending');
+      const syncedIds = new Set<string>();
+      for (let i = 0; i < waiting.length; i += 100) {
+        const result = await ApiClient.post<{ syncedIds: string[] }>('/offline-pos/sync', {
+          sales: waiting.slice(i, i + 100).map(sale => ({ id: sale.id, sale, updatedAt: sale.date })),
+        });
+        (result.syncedIds || []).forEach(id => syncedIds.add(id));
+      }
+      const at = new Date().toISOString();
+      if (syncedIds.size) {
+        setSales(current => current.map(sale => syncedIds.has(sale.id) ? { ...sale, sync: 'synced', syncedAt: at } : sale));
+        setLastSyncedAt(at);
+      }
+      const copied = await pushWorkspaceCopy(true);
+      if (copied) {
+        recordAudit('sync.success', `Cloud backup: ${syncedIds.size} bill(s) uploaded, workspace copy saved`);
+        notify('success', 'Cloud backup complete', `${syncedIds.size ? `${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} uploaded. ` : ''}Products, stock, settings and reminders are backed up.`);
+      }
+    } catch {
+      recordAudit('sync.failed', 'Manual cloud backup failed');
+      notify('error', 'Sync didn’t go through', 'Everything is still saved on this device. Try again in a moment.');
+    } finally {
+      setCloudBusy('idle');
+    }
+  };
+
+  /**
+   * Merges the cloud copy into this device. Never deletes anything here:
+   * bills/products/reminders are added by ID; settings fill only empty fields
+   * (or everything, when this device has no data yet).
+   */
+  const restoreFromCloud = React.useCallback(async (automatic = false) => {
+    if (!cloudReady || cloudBusy !== 'idle') return;
+    setCloudBusy('restore');
+    try {
+      const snapshot = await ApiClient.get<{ data: any; billCount: number }>('/offline-pos/snapshot');
+      const cloudSales: Sale[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { items: Sale[]; nextCursor: string | null } = await ApiClient.get(`/offline-pos/sales${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+        cloudSales.push(...(page.items || []).map(sale => ({ ...sale, sync: 'synced' as const })));
+        cursor = page.nextCursor;
+      } while (cursor);
+      const data = snapshot?.data || {};
+      cloudChecked.current = activeTenantId;
+      const cloudProducts: Product[] = Array.isArray(data.products) ? data.products : [];
+      const cloudReminders: PosReminder[] = Array.isArray(data.reminders) ? data.reminders : [];
+      const cloudAudit: AuditEntry[] = Array.isArray(data.auditLog) ? data.auditLog : [];
+      if (!cloudSales.length && !cloudProducts.length && !data.shop) {
+        if (!automatic) notify('info', 'Nothing in the cloud yet', 'Use “Sync & back up now” to make the first cloud copy.');
+        return;
+      }
+      const deviceWasEmpty = !products.length && !sales.length;
+      const mergeById = <T extends { id?: string },>(current: T[], incoming: T[]) => {
+        const seen = new Set(current.map(item => item.id).filter(Boolean));
+        return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
+      };
+      const newBills = cloudSales.filter(sale => !sales.some(local => local.id === sale.id)).length;
+      const newProducts = cloudProducts.filter(p => !products.some(local => local.id === p.id)).length;
+      setSales(current => mergeById(current, cloudSales).sort((a, b) => b.date.localeCompare(a.date)));
+      setProducts(current => mergeById(current, cloudProducts));
+      setReminders(current => mergeById(current, cloudReminders));
+      setAuditLog(current => mergeById(current, cloudAudit));
+      if (data.shop) {
+        setShop(prev => {
+          if (deviceWasEmpty) return { ...prev, ...data.shop };
+          const filled = { ...prev } as Record<string, unknown>;
+          for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
+            if (filled[key] === undefined || filled[key] === '' || filled[key] === null) filled[key] = value;
+          }
+          return filled as unknown as Shop;
+        });
+      }
+      if (deviceWasEmpty && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
+      if (deviceWasEmpty && typeof data.taxRate === 'number') setTaxRate(data.taxRate);
+      recordAudit('backup.restored', `Cloud copy merged: ${newBills} new bill(s), ${newProducts} new product(s)`);
+      notify('success', automatic ? 'Your data is back on this device' : 'Cloud copy restored', `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
+    } catch {
+      if (!automatic) notify('error', 'Couldn’t restore from the cloud', 'Check your internet and try again. Nothing on this device was changed.');
+    } finally {
+      setCloudBusy('idle');
+    }
+  }, [cloudReady, cloudBusy, products, sales, activeTenantId, notify, recordAudit]);
+
+  // New or reset device: if this workspace is empty here, bring the cloud copy back automatically.
+  const autoRestoreTried = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!cloudReady || autoRestoreTried.current === activeTenantId) return;
+    autoRestoreTried.current = activeTenantId;
+    if (!products.length && !sales.length) void restoreFromCloud(true);
+  }, [cloudReady, activeTenantId, products.length, sales.length, restoreFromCloud]);
 
   const importBackup = async (file?: File) => {
     if (!file) return;
@@ -1918,6 +2101,27 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <button type="button" className="pos-offline-action" onClick={requestSync}>
               <RefreshCw size={14} /> Try sync
             </button>
+          </div>
+        )}
+
+        {storageConsent === null && (
+          <div className="pos-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="storage-consent-title" style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'grid', placeItems: 'center', background: 'rgba(15,23,42,0.45)', padding: 16 }}>
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="flex items-center gap-3">
+                <BrandLogo className="h-11 w-11" />
+                <h2 id="storage-consent-title" className="text-lg font-extrabold text-slate-900">Keep your data on this device</h2>
+              </div>
+              <p className="mt-3 text-sm text-slate-600">Allow OllaiBooks to store everything on this device: bills, products &amp; stock, customers’ details, settings and reminders. It works fully offline.</p>
+              <ul className="mt-3 space-y-1.5 text-[13px] text-slate-700">
+                <li>✓ Protected storage, so the phone or browser won’t clear it</li>
+                <li>✓ Automatic daily backup file in the <b>OllaiBooks</b> folder</li>
+                <li>✓ Cloud sync only when you choose (Account, Data &amp; Help)</li>
+              </ul>
+              <div className="mt-5 flex gap-2">
+                <button type="button" className="pos-primary-action flex-1 justify-center" onClick={() => void allowDeviceStorage()}>Allow</button>
+                <button type="button" className="pos-secondary-action" onClick={deferDeviceStorage}>Not now</button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -2822,6 +3026,49 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <li>To move to a new laptop: install the app, sign in online, then <b>Restore backup</b> in Store &amp; Tax Setup.</li>
                 </ul>
                 <button type="button" className="pos-primary-action mt-3" onClick={() => void exportBackup()}><ArrowDownToLine size={14} /> Back up now</button>
+              </div>
+
+              {/* Cloud backup & sync */}
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Cloud backup &amp; sync</h2><span>A copy of everything in your OllaiBooks account</span></div><Cloud size={20} /></div>
+                <div className="flex flex-wrap gap-2">
+                  {([['auto', 'Automatic', 'Syncs whenever you’re online'], ['manual', 'Manual (device only)', 'Nothing leaves this device until you sync']] as const).map(([value, label, hint]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setShop(prev => ({ ...prev, cloudSync: value }))}
+                      className={`flex-1 min-w-[150px] rounded-lg border px-3 py-2 text-left text-xs transition ${((shop.cloudSync ?? 'auto') === value) ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+                    >
+                      <b className="block text-[13px]">{label}</b>
+                      <span>{hint}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className={`pos-backup-status ${pendingCount ? 'warn' : 'ok'} mt-3`}>
+                  {pendingCount ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+                  <div>
+                    <b>{cloudBackupAt ? `Cloud copy saved ${new Date(cloudBackupAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No cloud copy yet'}</b>
+                    <span>{pendingCount ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} only on this device so far.` : 'All bills are in the cloud.'}</span>
+                  </div>
+                </div>
+                <ul className="pos-help-list">
+                  <li>Bills, products &amp; stock, shop details, tax, reminders and the activity log are all included.</li>
+                  <li>This device is always the main copy and works fully offline.</li>
+                  <li>Restoring <b>adds</b> what’s missing here and never deletes anything on this device.</li>
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="pos-primary-action" disabled={cloudBusy !== 'idle'} onClick={() => void syncEverything()}>
+                    <RefreshCw size={14} className={cloudBusy === 'backup' ? 'animate-spin' : ''} /> {cloudBusy === 'backup' ? 'Backing up…' : 'Sync & back up now'}
+                  </button>
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    disabled={cloudBusy !== 'idle' || !online || posSessionMode !== 'online'}
+                    onClick={() => { if (window.confirm('Bring the cloud copy onto this device? Missing bills, products and reminders are added; nothing here is deleted.')) void restoreFromCloud(false); }}
+                  >
+                    <ArrowDownToLine size={14} /> {cloudBusy === 'restore' ? 'Restoring…' : 'Restore from cloud'}
+                  </button>
+                </div>
               </div>
 
               {/* Helpline */}

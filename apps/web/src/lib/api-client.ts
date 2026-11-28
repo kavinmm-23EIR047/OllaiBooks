@@ -42,6 +42,13 @@ export class ApiClient {
     return this.request<T>(endpoint, { method: 'GET' });
   }
 
+  static put<T = any>(endpoint: string, body?: any) {
+    return this.request<T>(endpoint, {
+      method: 'PUT',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
   static post<T = any>(endpoint: string, body?: any) {
     return this.request<T>(endpoint, {
       method: 'POST',
