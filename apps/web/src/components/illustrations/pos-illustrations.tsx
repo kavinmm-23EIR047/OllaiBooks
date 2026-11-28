@@ -31,7 +31,7 @@ export function OfflineCounterIllustration({ className = 'w-40 h-auto' }: P) {
       <path d="M30 58h112l-8-22H38Z" fill="url(#obOffAwn)" stroke="#0f172a" strokeWidth="2.5" strokeLinejoin="round" />
       <path d="M58 36v22M86 36v22M114 36v22" stroke="#0f172a" strokeWidth="2" opacity=".35" />
       <rect x="48" y="74" width="40" height="30" rx="4" fill="#dbeafe" stroke="#0f172a" strokeWidth="2" />
-      <path d="M54 96h28M54 88h18" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" />
+      <path d="M54 96h28M54 88h18" stroke="#0066ff" strokeWidth="3" strokeLinecap="round" />
       <rect x="98" y="80" width="26" height="50" rx="3" fill="#fde68a" stroke="#0f172a" strokeWidth="2" />
       <circle cx="118" cy="106" r="2.5" fill="#0f172a" />
       {/* receipt coming out */}
@@ -56,7 +56,7 @@ export function SyncCloudIllustration({ className = 'w-36 h-auto' }: P) {
       <defs>
         <linearGradient id="obSyncCloud" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#60a5fa" />
-          <stop offset="1" stopColor="#2563eb" />
+          <stop offset="1" stopColor="#0066ff" />
         </linearGradient>
       </defs>
       <ellipse cx="100" cy="122" rx="80" ry="6" fill="#0f172a" opacity=".06" />
@@ -67,8 +67,8 @@ export function SyncCloudIllustration({ className = 'w-36 h-auto' }: P) {
       <path d="M30 84h28M30 94h18" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
       <rect x="138" y="66" width="34" height="50" rx="7" fill="#fff" stroke="#0f172a" strokeWidth="2.5" />
       <path d="M146 80h18M146 90h12" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
-      <path d="M58 64c4-6 10-10 18-12" stroke="#2563eb" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" />
-      <path d="M152 60c-3-5-8-8-14-9" stroke="#2563eb" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" />
+      <path d="M58 64c4-6 10-10 18-12" stroke="#0066ff" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" />
+      <path d="M152 60c-3-5-8-8-14-9" stroke="#0066ff" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" />
     </svg>
   );
 }
@@ -109,8 +109,8 @@ export function LogoUploadIllustration({ className = 'w-14 h-14' }: P) {
   return (
     <svg viewBox="0 0 64 64" className={className} fill="none" aria-hidden="true">
       <rect x="4" y="4" width="56" height="56" rx="14" fill="#eff6ff" stroke="#93c5fd" strokeWidth="2" strokeDasharray="5 4" />
-      <path d="M20 42 28 32l6 7 5-5 7 8Z" fill="#bfdbfe" stroke="#2563eb" strokeWidth="2" strokeLinejoin="round" />
-      <circle cx="40" cy="22" r="5" fill="#fde68a" stroke="#2563eb" strokeWidth="2" />
+      <path d="M20 42 28 32l6 7 5-5 7 8Z" fill="#bfdbfe" stroke="#0066ff" strokeWidth="2" strokeLinejoin="round" />
+      <circle cx="40" cy="22" r="5" fill="#fde68a" stroke="#0066ff" strokeWidth="2" />
     </svg>
   );
 }

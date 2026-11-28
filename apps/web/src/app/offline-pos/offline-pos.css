@@ -12,8 +12,8 @@
   --paper: #ffffff;
   --silver: #f1f5f9;
   --silver-soft: #f8fafc;
-  --brand-blue: #2563eb;
-  --brand-blue-hover: #1d4ed8;
+  --brand-blue: #0066ff;
+  --brand-blue-hover: #0052cc;
   --brand-blue-soft: #eff6ff;
   --brand-blue-border: #bfdbfe;
   --green: #059669;
@@ -2619,3 +2619,9 @@
 .pos-backup-banner button { flex: none; border: 0; border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700; color: #fff; background: #d97706; cursor: pointer; }
 .pos-backup-banner button:hover { background: #b45309; }
 @media (max-width: 640px) { .pos-backup-banner { margin: 10px 12px 0; flex-wrap: wrap; } .pos-backup-banner button { width: 100%; } }
+
+.pos-brand-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}

@@ -1,9 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AiSymbol } from '@/components/ui/ai-symbol';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
 import { isNativeApp } from '@/lib/native-app';
@@ -158,11 +158,9 @@ function LoginFormContent() {
       {/* Brand Header */}
       <div className="mb-6">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded bg-blue-600 text-white shadow-xs">
-            <AiSymbol className="h-4.5 w-4.5 fill-white" />
-          </div>
-          <span className="text-sm font-bold uppercase tracking-wider text-blue-600">
-            ollaiBooks CRM
+          <BrandLogo className="h-9 w-9" />
+          <span className="text-lg font-extrabold tracking-tight text-blue-600">
+            OllaiBooks
           </span>
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">

@@ -89,7 +89,7 @@ interface CrmVault {
 export const DEAL_STAGES: Array<{ id: DealStage; label: string; probability: number; tone: string }> = [
   { id: 'qualification', label: 'Qualification', probability: 10, tone: '#64748b' },
   { id: 'needs', label: 'Needs analysis', probability: 25, tone: '#0ea5e9' },
-  { id: 'proposal', label: 'Proposal / Quote', probability: 50, tone: '#2563eb' },
+  { id: 'proposal', label: 'Proposal / Quote', probability: 50, tone: '#0066ff' },
   { id: 'negotiation', label: 'Negotiation', probability: 75, tone: '#4f46e5' },
   { id: 'won', label: 'Closed won', probability: 100, tone: '#16a34a' },
   { id: 'lost', label: 'Closed lost', probability: 0, tone: '#e11d48' },

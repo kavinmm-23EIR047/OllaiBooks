@@ -2,7 +2,7 @@ import { SettingsPage } from '@/modules/settings';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Settings & GST - ollaiBooks AI',
+  title: 'Settings & GST - OllaiBooks',
 };
 
 export default function Page() {

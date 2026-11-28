@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
@@ -22,7 +23,6 @@ import {
   X,
   CakeSlice,
 } from 'lucide-react';
-import { AiSymbol } from '../ui/ai-symbol';
 
 interface NavItem {
   name: string;
@@ -76,16 +76,11 @@ export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
       {/* Brand Header */}
       <div className="h-[60px] flex items-center justify-between px-4 border-b border-[#E2E8F0]">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-[4px] bg-[#0066FF] text-white flex-shrink-0 shadow-sm">
-            <AiSymbol className="h-4.5 w-4.5 fill-white" />
-          </div>
+          <BrandLogo className="h-8 w-8" />
           <div className="overflow-hidden">
             <div className="flex items-center gap-1.5">
               <span className="font-bold text-[#0F172A] text-[16px] tracking-tight block leading-none">
-                ollaiBooks
-              </span>
-              <span className="text-[10px] font-extrabold text-[#0066FF] bg-[#E6F4FF] px-1.5 py-0.5 rounded-[2px] leading-tight border border-[#91CAFF]">
-                AI CRM
+                OllaiBooks
               </span>
             </div>
             <span className="block text-[11px] text-[#475569] font-medium mt-0.5">

@@ -19,7 +19,7 @@ export function AiSymbol({ className = 'h-4 w-4', variant = 'solid', ...props }:
       >
         <defs>
           <linearGradient id="ak-thin-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#2563eb" />
+            <stop offset="0%" stopColor="#0066ff" />
             <stop offset="50%" stopColor="#4f46e5" />
             <stop offset="100%" stopColor="#7c3aed" />
           </linearGradient>

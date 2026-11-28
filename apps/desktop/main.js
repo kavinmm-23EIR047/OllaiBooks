@@ -9,6 +9,15 @@ const http = require('http');
 /* folder on the laptop:  Documents/ollaiBooks/<Business>/...          */
 /* ------------------------------------------------------------------ */
 
+// The app was renamed to "OllaiBooks". If an older install already has a data
+// folder under a previous name, keep using it so saved bills are not lost.
+{
+  const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop']
+    .map((name) => path.join(app.getPath('appData'), name))
+    .find((dir) => fs.existsSync(dir));
+  if (legacyDataDir) app.setPath('userData', legacyDataDir);
+}
+
 const MONTHS = ['01-Jan', '02-Feb', '03-Mar', '04-Apr', '05-May', '06-Jun', '07-Jul', '08-Aug', '09-Sep', '10-Oct', '11-Nov', '12-Dec'];
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
 const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
@@ -166,7 +175,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'ollaiBooks',
+    title: 'OllaiBooks',
     backgroundColor: '#0f172a',
     autoHideMenuBar: false,
     webPreferences: {
@@ -200,13 +209,13 @@ function createWindow() {
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
         <!DOCTYPE html>
         <html>
-        <head><title>ollaiBooks Offline POS</title>
+        <head><title>OllaiBooks</title>
         <style>body{background:#0f172a;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}a{color:#38bdf8;text-decoration:none}</style>
         </head>
         <body>
           <div>
-            <h1>ollaiBooks Offline POS Desktop</h1>
-            <p>The bundled POS could not start. Please reinstall the desktop app.</p>
+            <h1>OllaiBooks</h1>
+            <p>The app could not start. Please reinstall the desktop app.</p>
           </div>
         </body>
         </html>

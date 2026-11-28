@@ -1,12 +1,12 @@
 'use client';
 
 import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import {
   Activity, AlertCircle, ArrowDownToLine, Building2, CheckCircle2, Clock, CloudOff, Database, Eye, EyeOff, KeyRound,
   LayoutGrid, Lock, LogOut, Menu, Package, Plus, RefreshCw, Rocket, Search, ShieldCheck, Trash2, UserCog, Users, Wifi, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { AiSymbol } from '@/components/ui/ai-symbol';
 import { ToastProvider, useNotify } from '@/components/ui/toast-provider';
 import { Avatar, Btn, EmptyState, Field, inputCls, Pill, relativeTime, SidePanel, StatStrip } from '@/components/crm/crm-ui';
 
@@ -210,8 +210,8 @@ function AdminApp({ session, onLogout }: { session: AdminSession; onLogout: () =
       {/* Sidebar */}
       <aside className={cn('fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-gradient-to-b from-navy-900 to-navy-800 text-white transition-transform lg:static lg:translate-x-0', navOpen ? 'translate-x-0' : '-translate-x-full')}>
         <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-4">
-          <span className="grid h-8 w-8 place-items-center rounded-md bg-white"><AiSymbol className="h-4 w-4 fill-blue-600" /></span>
-          <div className="leading-tight"><b className="block text-[14px]">ollaiBooks</b><span className="text-[10px] font-bold uppercase tracking-[0.14em] text-silver-300">Admin console</span></div>
+          <BrandLogo className="h-8 w-8" />
+          <div className="leading-tight"><b className="block text-[14px]">OllaiBooks</b><span className="text-[10px] font-bold uppercase tracking-[0.14em] text-silver-300">Admin console</span></div>
           <button type="button" className="ml-auto grid h-8 w-8 place-items-center rounded hover:bg-white/10 lg:hidden" onClick={() => setNavOpen(false)} aria-label="Close menu"><X className="h-4 w-4" /></button>
         </div>
         <nav className="flex-1 space-y-0.5 p-2.5">

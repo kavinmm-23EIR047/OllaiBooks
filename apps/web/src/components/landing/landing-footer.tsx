@@ -1,8 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
-import { AiSymbol } from '@/components/ui/ai-symbol';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 
 export function LandingFooter() {
@@ -13,11 +13,9 @@ export function LandingFooter() {
           {/* Brand Info */}
           <div className="col-span-2 space-y-4">
             <Link href="/" className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
-                <AiSymbol className="h-4.5 w-4.5 fill-white" />
-              </div>
+              <BrandLogo className="h-9 w-9" />
               <span className="text-xl font-bold tracking-tight text-white">
-                ollaiBooks AI
+                OllaiBooks
               </span>
             </Link>
             <p className="text-xs text-slate-400 max-w-sm leading-relaxed">

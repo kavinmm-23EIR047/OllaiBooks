@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { useRouter } from 'next/navigation';
 import {
   Activity, Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, BadgeIndianRupee, Banknote,
@@ -10,7 +11,7 @@ import {
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
   QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
   Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
-  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound, Palette
+  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import {
@@ -140,39 +141,31 @@ export interface Shop {
   [key: string]: unknown;
 }
 
-const APP_THEME_PRESETS = [
-  { id: 'blue-silver', name: 'Blue & Silver', accent: '#2563eb', surface: '#f1f5f9', sidebar: '#ffffff' },
-  { id: 'emerald-mist', name: 'Emerald & Mist', accent: '#059669', surface: '#ecfdf5', sidebar: '#ffffff' },
-  { id: 'indigo-gray', name: 'Indigo & Cool Gray', accent: '#4f46e5', surface: '#eef2ff', sidebar: '#f8fafc' },
-  { id: 'teal-slate', name: 'Teal & Slate', accent: '#0d9488', surface: '#f0fdfa', sidebar: '#ffffff' },
-  { id: 'violet-pearl', name: 'Violet & Pearl', accent: '#7c3aed', surface: '#f5f3ff', sidebar: '#ffffff' },
-  { id: 'rose-warm', name: 'Rose & Warm Gray', accent: '#e11d48', surface: '#fff1f2', sidebar: '#ffffff' },
-  { id: 'amber-sand', name: 'Amber & Sand', accent: '#d97706', surface: '#fffbeb', sidebar: '#ffffff' },
-] as const;
 
 function safeHex(val: string | undefined, fallback: string) {
   return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : fallback;
 }
 
 function mixHex(hex: string, target: string, weight: number) {
-  const a = safeHex(hex, '#2563eb').slice(1);
+  const a = safeHex(hex, '#0066ff').slice(1);
   const b = safeHex(target, '#ffffff').slice(1);
   const mix = (i: number) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - weight) + parseInt(b.slice(i, i + 2), 16) * weight);
   return `#${[mix(0), mix(2), mix(4)].map(n => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('')}`;
 }
 
-function buildAppThemeVars(shop: Shop): React.CSSProperties {
-  const accent = safeHex(shop.appAccentColor, '#2563eb');
-  const surface = safeHex(shop.appSurfaceColor, '#f1f5f9');
-  const sidebar = safeHex(shop.appSidebarColor, '#ffffff');
+// One brand theme everywhere: the ollaiBooks logo blue.
+const BRAND_ACCENT = '#0066ff';
+const BRAND_SURFACE = '#f1f5f9';
+
+function buildAppThemeVars(): React.CSSProperties {
   return {
-    '--brand-blue': accent,
-    '--brand-blue-hover': mixHex(accent, '#000000', 0.14),
-    '--brand-blue-soft': mixHex(accent, '#ffffff', 0.90),
-    '--brand-blue-border': mixHex(accent, '#ffffff', 0.72),
-    '--silver': surface,
-    '--silver-soft': mixHex(surface, '#ffffff', 0.55),
-    '--sidebar-bg': sidebar,
+    '--brand-blue': BRAND_ACCENT,
+    '--brand-blue-hover': mixHex(BRAND_ACCENT, '#000000', 0.14),
+    '--brand-blue-soft': mixHex(BRAND_ACCENT, '#ffffff', 0.90),
+    '--brand-blue-border': mixHex(BRAND_ACCENT, '#ffffff', 0.72),
+    '--silver': BRAND_SURFACE,
+    '--silver-soft': mixHex(BRAND_SURFACE, '#ffffff', 0.55),
+    '--sidebar-bg': '#ffffff',
   } as React.CSSProperties;
 }
 
@@ -1682,16 +1675,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       </div>
     </main>
   ) : (
-    <main className="pos-app" style={buildAppThemeVars(shop)}>
+    <main className="pos-app" style={buildAppThemeVars()}>
       {/* 1. Sidebar Navigation */}
       <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''}`}>
         <a className="pos-brand" href="/offline-pos">
-          <span className="pos-brand-icon">
-            <Store size={20} />
-          </span>
+          <BrandLogo className="pos-brand-logo" />
           <span>
-            <b>ollaiBooks</b>
-            <small>UNIVERSAL MULTI-STORE POS</small>
+            <b>OllaiBooks</b>
           </span>
         </a>
 
@@ -2982,7 +2972,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   </label>
                   <label>
                     Primary colour
-                    <input type="color" className="pos-color-input" value={shop.brandColor || '#2563eb'} onChange={e => setShop({ ...shop, brandColor: e.target.value })} />
+                    <input type="color" className="pos-color-input" value={shop.brandColor || '#0066ff'} onChange={e => setShop({ ...shop, brandColor: e.target.value })} />
                   </label>
                   <label>
                     Secondary colour
@@ -3147,63 +3137,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <small>Sample bill with your logo, GSTIN and settings. Real bills use the customer’s details.</small>
                     </div>
                   )}
-                </div>
-
-                {/* App Theme & Colours Card */}
-                <div className="pos-data-card pos-settings-card">
-                  <div className="pos-data-heading">
-                    <div>
-                      <h2>App Theme &amp; Colours</h2>
-                      <span>Try new colour themes or customize the billing app</span>
-                    </div>
-                    <Palette size={20} />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {APP_THEME_PRESETS.map((preset) => {
-                      const active =
-                        (shop.appAccentColor || '#2563eb').toLowerCase() === preset.accent &&
-                        (shop.appSurfaceColor || '#f1f5f9').toLowerCase() === preset.surface;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setShop({ ...shop, appAccentColor: preset.accent, appSurfaceColor: preset.surface, appSidebarColor: preset.sidebar })}
-                          className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                            active ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            <span className="h-3 w-3 rounded-full border border-black/10" style={{ background: preset.accent }} />
-                            <span className="h-3 w-3 rounded-full border border-slate-300" style={{ background: preset.surface }} />
-                          </span>
-                          {preset.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
-                    <label>
-                      App accent
-                      <input type="color" className="pos-color-input" value={safeHex(shop.appAccentColor, '#2563eb')} onChange={e => setShop({ ...shop, appAccentColor: e.target.value })} />
-                    </label>
-                    <label>
-                      Background tint
-                      <input type="color" className="pos-color-input" value={safeHex(shop.appSurfaceColor, '#f1f5f9')} onChange={e => setShop({ ...shop, appSurfaceColor: e.target.value })} />
-                    </label>
-                    <label>
-                      Sidebar colour
-                      <input type="color" className="pos-color-input" value={safeHex(shop.appSidebarColor, '#ffffff')} onChange={e => setShop({ ...shop, appSidebarColor: e.target.value })} />
-                    </label>
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      className="pos-secondary-action"
-                      onClick={() => setShop({ ...shop, appAccentColor: '#2563eb', appSurfaceColor: '#f1f5f9', appSidebarColor: '#ffffff' })}
-                    >
-                      Reset to Blue &amp; Silver
-                    </button>
-                  </div>
                 </div>
 
                 {/* Offline Security & Counter PIN Lock Card */}

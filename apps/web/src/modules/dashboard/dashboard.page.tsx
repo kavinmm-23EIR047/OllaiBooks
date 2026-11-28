@@ -203,7 +203,7 @@ export function DashboardPage() {
           {/* Wave SVG graphic at bottom */}
           <div className="absolute right-0 bottom-0 pointer-events-none opacity-20">
             <svg width="110" height="42" viewBox="0 0 110 42" fill="none">
-              <path d="M0 30 Q28 8, 55 24 T110 14 L110 42 L0 42 Z" fill="#2563eb" />
+              <path d="M0 30 Q28 8, 55 24 T110 14 L110 42 L0 42 Z" fill="#0066ff" />
             </svg>
           </div>
         </Card>
@@ -249,7 +249,7 @@ export function DashboardPage() {
           </p>
           <div className="absolute right-0 bottom-0 pointer-events-none opacity-20">
             <svg width="110" height="42" viewBox="0 0 110 42" fill="none">
-              <path d="M0 24 Q28 34, 55 16 T110 26 L110 42 L0 42 Z" fill="#2563eb" />
+              <path d="M0 24 Q28 34, 55 16 T110 26 L110 42 L0 42 Z" fill="#0066ff" />
             </svg>
           </div>
         </Card>

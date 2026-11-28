@@ -1,7 +1,7 @@
 {
   "name": "ollaibooks-desktop",
   "version": "1.1.0",
-  "description": "ollaiBooks Universal Offline POS - Standalone Desktop App for Windows, macOS & Linux",
+  "description": "OllaiBooks desktop app for Windows, macOS & Linux",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -15,8 +15,8 @@
   },
   "build": {
     "appId": "com.ollaibooks.pos.desktop",
-    "productName": "ollaiBooks Universal POS",
-    "copyright": "Copyright © 2026 ollaiBooks AI",
+    "productName": "OllaiBooks",
+    "copyright": "Copyright © 2026 OllaiBooks",
     "directories": {
       "output": "dist"
     },
@@ -34,7 +34,7 @@
       "target": [
         "nsis"
       ],
-      "icon": "../web/public/ollaibooks-icon-512.png",
+      "icon": "icon.png",
       "signAndEditExecutable": true,
       "requestedExecutionLevel": "asInvoker"
     },
@@ -43,7 +43,7 @@
         "dmg"
       ],
       "category": "public.app-category.business",
-      "icon": "../web/public/ollaibooks-icon-512.png"
+      "icon": "icon.png"
     },
     "linux": {
       "target": [

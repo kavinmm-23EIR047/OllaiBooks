@@ -258,7 +258,7 @@ export function CrmTopbar() {
                 href={t.href}
                 className={cn(
                   'relative flex items-center gap-1.5 px-3 text-[13px] font-semibold transition-colors',
-                  active ? 'bg-white text-blue-700 shadow-[inset_0_-3px_0_0_#2563eb]' : 'text-silver-700 hover:bg-white/70 hover:text-slate-900',
+                  active ? 'bg-white text-blue-700 shadow-[inset_0_-3px_0_0_#0066ff]' : 'text-silver-700 hover:bg-white/70 hover:text-slate-900',
                 )}
               >
                 <t.icon className={cn('h-4 w-4', active ? 'text-blue-600' : 'text-silver-500')} />
@@ -267,7 +267,7 @@ export function CrmTopbar() {
             );
           })}
           <div ref={moreRef} className="relative flex">
-            <button type="button" onClick={() => setMoreOpen((v) => !v)} className={cn('flex items-center gap-1 px-3 text-[13px] font-semibold', moreActive ? 'bg-white text-blue-700 shadow-[inset_0_-3px_0_0_#2563eb]' : 'text-silver-700 hover:bg-white/70')} aria-haspopup="menu" aria-expanded={moreOpen}>
+            <button type="button" onClick={() => setMoreOpen((v) => !v)} className={cn('flex items-center gap-1 px-3 text-[13px] font-semibold', moreActive ? 'bg-white text-blue-700 shadow-[inset_0_-3px_0_0_#0066ff]' : 'text-silver-700 hover:bg-white/70')} aria-haspopup="menu" aria-expanded={moreOpen}>
               {moreActive ? moreActive.name : 'More'} <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {moreOpen && (

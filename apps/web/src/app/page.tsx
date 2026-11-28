@@ -12,7 +12,7 @@ import { LandingFooter } from '@/components/landing/landing-footer';
 import { DownloadAppSection } from '@/components/landing/download-app-section';
 
 export const metadata: Metadata = {
-  title: 'ollaiBooks AI — Autonomous Billing, Smart Invoicing & Enterprise CRM',
+  title: 'OllaiBooks — Autonomous Billing, Smart Invoicing & Enterprise CRM',
   description:
     'Accelerate your business velocity 10x. Autonomous invoicing, WhatsApp collections, AI voice telephony, GST compliance, and visual sales CRM.',
 };

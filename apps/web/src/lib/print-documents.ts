@@ -88,7 +88,7 @@ function safeLogo(logo?: string) {
 }
 
 function safeColor(color?: string) {
-  return color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#1d4ed8';
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#0052cc';
 }
 
 function formatDate(date: string) {
@@ -635,7 +635,7 @@ function buildClassicGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, au
   const kind = documentKind(sale, shop);
   const breakup = computeGstBreakup(sale);
   const logo = safeLogo(shop.logo);
-  const primary = safeHexColor(shop.brandColor, '#2563eb');
+  const primary = safeHexColor(shop.brandColor, '#0066ff');
   const secondary = safeHexColor(shop.secondaryColor, '#64748b');
   const party = partyBlock(sale, shop, kind);
   const stateLine = supplierStateLine(shop);
@@ -695,7 +695,7 @@ function buildModernGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, aut
   const kind = documentKind(sale, shop);
   const breakup = computeGstBreakup(sale);
   const logo = safeLogo(shop.logo);
-  const primary = safeHexColor(shop.brandColor, '#2563eb');
+  const primary = safeHexColor(shop.brandColor, '#0066ff');
   const secondary = safeHexColor(shop.secondaryColor, '#64748b');
   const party = partyBlock(sale, shop, kind);
   const stateLine = supplierStateLine(shop);

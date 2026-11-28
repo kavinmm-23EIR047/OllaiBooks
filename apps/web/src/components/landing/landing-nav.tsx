@@ -1,9 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AiSymbol } from '@/components/ui/ai-symbol';
 import { Menu, X, ArrowRight, ShieldCheck, LogIn, LayoutDashboard, Download } from 'lucide-react';
 
 export function LandingNav() {
@@ -32,16 +32,11 @@ export function LandingNav() {
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8 gap-4">
         {/* Brand Logo */}
         <Link href="/" className="flex items-center gap-2.5 group flex-shrink-0">
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-            <AiSymbol className="h-5 w-5 fill-white" />
-          </div>
+          <BrandLogo className="h-9 w-9 group-hover:scale-105 transition-transform" />
           <div className="flex flex-col flex-shrink-0">
             <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-                ollaiBooks
-              </span>
-              <span className="inline-flex items-center rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 whitespace-nowrap flex-shrink-0 leading-none">
-                AI PILOT
+                OllaiBooks
               </span>
             </div>
             <span className="block text-[11px] font-medium text-slate-500 -mt-0.5 whitespace-nowrap">

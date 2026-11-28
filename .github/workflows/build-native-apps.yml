@@ -67,16 +67,18 @@ jobs:
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
+      - name: Generate Android App Icons
+        run: npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0066ff' --assetPath assets || echo "::warning::App icon generation failed; using default icons"
       - name: Build Android APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew --init-script ../scripts/android-kotlin-dependencies.gradle assembleDebug
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk ollaiBooks-POS.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk OllaiBooks.apk
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: ollaiBooks-POS.apk
+          path: OllaiBooks.apk
 
   build-ios:
     runs-on: macos-latest
@@ -99,6 +101,8 @@ jobs:
           sed -i '' -E "s/^platform :ios, .*/platform :ios, '$IOS_TARGET'/" ios/App/Podfile
           sed -i '' -E "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_TARGET;/g" ios/App/App.xcodeproj/project.pbxproj
           npx cap sync ios
+      - name: Generate iOS App Icons
+        run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0066ff' --assetPath assets || echo "::warning::App icon generation failed; using default icons"
       - name: Build Unsigned iOS IPA
         run: |
           if [ -d "ios/App/App.xcworkspace" ]; then
@@ -108,12 +112,12 @@ jobs:
           fi
           mkdir -p build/Payload
           cp -r build/App.xcarchive/Products/Applications/App.app build/Payload/
-          (cd build && zip -r ../ollaiBooks-POS-unsigned.ipa Payload)
+          (cd build && zip -r ../OllaiBooks-unsigned.ipa Payload)
       - name: Upload iOS IPA
         uses: actions/upload-artifact@v4
         with:
           name: ios-ipa
-          path: ollaiBooks-POS-unsigned.ipa
+          path: OllaiBooks-unsigned.ipa
 
   publish-release:
     needs: [build-windows, build-macos, build-android, build-ios]
@@ -126,7 +130,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name == 'main' && 'latest' || github.ref_name }}
-          name: ollaiBooks POS Native Releases
+          name: OllaiBooks Releases
           files: |
             artifacts/windows-installer/*.exe
             artifacts/macos-installer/*.dmg
