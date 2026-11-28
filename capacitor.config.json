@@ -14,5 +14,6 @@
   },
   "ios": {
     "contentInset": "always"
-  }
+  },
+  "appendUserAgent": "OllaiBooksApp"
 }

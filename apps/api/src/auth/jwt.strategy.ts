@@ -41,6 +41,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         permissions: membership.permissions,
         tenantName: membership.tenant.name,
         tenantSlug: membership.tenant.slug,
+        // Lets the installed app keep offline access in step with the real subscription.
+        subscriptionEndsAt: membership.tenant.subscriptions
+          .filter((sub) => ['ACTIVE', 'TRIALING'].includes(sub.status) && sub.currentPeriodEnd > new Date())
+          .sort((a, b) => b.currentPeriodEnd.getTime() - a.currentPeriodEnd.getTime())[0]?.currentPeriodEnd.toISOString(),
       }));
     if (!user.isPlatformAdmin && activeMemberships.length === 0) throw new UnauthorizedException('No active subscription is available for this account');
 

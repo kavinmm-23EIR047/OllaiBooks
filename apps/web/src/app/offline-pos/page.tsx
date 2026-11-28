@@ -20,7 +20,9 @@ import {
   signOutPosSession,
   canAutoUpgradeToOnline,
   upgradeOfflineSessionToOnline,
-  refreshDeviceLeaseSubscription,
+  applyServerSubscription,
+  revokeWorkspaceAccess,
+  checkLocalSubscription,
 } from '@/lib/offline-auth';
 import {
   loadOfflinePosData,
@@ -558,28 +560,8 @@ function OfflinePosApp() {
       router.replace('/login?next=%2Foffline-pos');
       return;
     }
-    if (mode === 'offline' || !navigator.onLine) {
-      // Offline (or online session with no internet): bills stay on this device
-      // and sync automatically when the connection returns.
-      setAuthReady(true);
-    } else {
-      ApiClient.get<any>('/auth/me')
-        .then((me) => {
-          refreshDeviceLeaseSubscription(me?.tenant?.subscriptionEndsAt);
-          setAuthReady(true);
-        })
-        .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : '';
-          if (/401|unauthori[sz]ed/i.test(message)) {
-            // Session expired: sign in again, but keep the saved offline login.
-            signOutPosSession();
-            router.replace('/login?next=%2Foffline-pos');
-            return;
-          }
-          // Server briefly unreachable: keep billing locally.
-          setAuthReady(true);
-        });
-    }
+    // Subscription and access are checked continuously by the watcher below.
+    setAuthReady(true);
 
     const checkConnectivity = async () => {
       if (!navigator.onLine) {
@@ -972,6 +954,52 @@ function OfflinePosApp() {
     notify('sync', `Syncing ${pendingCount} bill${pendingCount === 1 ? '' : 's'}…`, 'You can keep billing while this runs.', { duration: 2500 });
     void syncPendingSales(true);
   };
+
+  // Subscription & access watch: runs all the time, online and offline.
+  //  - Offline/online: subscription end date on this device + device clock check.
+  //  - Online: the server confirms the account, workspace and subscription;
+  //    renewals extend offline access, suspensions/expiry stop it.
+  // Locking never deletes saved bills; they stay on this device and sync later.
+  React.useEffect(() => {
+    if (!authReady || !posSessionMode || !activeTenantId) return;
+    let cancelled = false;
+    const lock = (reason: 'expired' | 'revoked' | 'session' | 'clock') => {
+      if (cancelled) return;
+      cancelled = true;
+      signOutPosSession();
+      router.replace(`/login?next=%2Foffline-pos&reason=${reason}`);
+    };
+    const check = async () => {
+      if (cancelled) return;
+      const local = checkLocalSubscription();
+      if (local !== 'ok') { lock(local); return; }
+      if (posSessionMode !== 'online' || !navigator.onLine) return;
+      try {
+        const me = await ApiClient.get<{ user?: { tenantMemberships?: Array<{ tenantId: string; subscriptionEndsAt?: string }> } }>('/auth/me');
+        if (cancelled) return;
+        const membership = me?.user?.tenantMemberships?.find((m) => m.tenantId === activeTenantId);
+        if (!membership) { revokeWorkspaceAccess(activeTenantId); lock('revoked'); return; }
+        applyServerSubscription(activeTenantId, membership.subscriptionEndsAt);
+        if (checkLocalSubscription() === 'expired') lock('expired');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/no active subscription|inactive/i.test(message)) { revokeWorkspaceAccess(activeTenantId); lock('revoked'); }
+        else if (/401|unauthori[sz]ed/i.test(message)) lock('session');
+        // Network/server hiccup: keep billing locally and check again later.
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [authReady, posSessionMode, activeTenantId, router]);
 
   // Logged in offline and the internet is back: switch to an online session
   // for the same workspace so pending bills sync automatically.

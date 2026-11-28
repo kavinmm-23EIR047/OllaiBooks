@@ -14,6 +14,8 @@ const STORE = 'billdesk:offline-identities:v1';
 const ACTIVE_LEASE_KEY = 'ollaibooks:active-device-lease:v1';
 const SESSION_FLAG = 'billdesk_pos_auth';
 const ITERATIONS = 310000;
+// Allowed backwards clock drift before we suspect the device date was changed.
+const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000;
 
 // Held in memory only (never written to storage) so an offline login can be
 // upgraded to an online session automatically when the internet comes back.
@@ -98,6 +100,10 @@ export async function rememberOfflineIdentity(input: {
 
 export async function loginOffline(emailInput: string, password: string) {
   const email = emailInput.trim().toLowerCase();
+  const lease = readActiveLease();
+  if (lease && Date.now() + CLOCK_SKEW_TOLERANCE_MS < lease.lastSeenAt) {
+    throw new Error('Your device date/time looks wrong. Fix the date and time, then sign in with internet once.');
+  }
   const candidates = readIdentities().filter((item) => item.email === email && item.expiresAt > Date.now());
   if (!candidates.length) {
     throw new Error('Sign in online once on this device to enable offline billing. Offline access lasts up to 7 days and follows your subscription end date.');
@@ -219,23 +225,83 @@ export async function upgradeOfflineSessionToOnline(): Promise<boolean> {
   }
 }
 
-/** Syncs an updated subscription end date from the server into the active device lease. */
-export function refreshDeviceLeaseSubscription(subscriptionEndsAt?: string) {
-  const lease = readActiveLease();
-  if (!lease || !subscriptionEndsAt) return;
-  const nextEnd = new Date(subscriptionEndsAt).getTime();
-  if (!Number.isFinite(nextEnd)) return;
-  if (nextEnd <= Date.now()) {
-    revokeDeviceLease();
+function writeIdentities(identities: OfflineIdentity[]) {
+  try { localStorage.setItem(STORE, JSON.stringify(identities)); } catch { /* ignore quota errors */ }
+}
+
+/**
+ * Applies the subscription end date the server reports for a workspace to the
+ * saved offline login and device lease, so offline access always follows the
+ * real subscription (extended when renewed, cut short when reduced).
+ */
+export function applyServerSubscription(tenantId: string, subscriptionEndsAt?: string | null) {
+  const end = subscriptionEndsAt ? new Date(subscriptionEndsAt).getTime() : Number.NaN;
+  if (!Number.isFinite(end)) return;
+  if (end <= Date.now()) {
+    revokeWorkspaceAccess(tenantId);
     return;
   }
-  writeActiveLease({
-    ...lease,
-    workspace: { ...lease.workspace, subscriptionEndsAt },
-    expiresAt: nextEnd,
-    lastSeenAt: Math.max(lease.lastSeenAt, Date.now()),
-  });
-  if (sessionStorage.getItem(SESSION_FLAG) === 'offline') {
-    sessionStorage.setItem('billdesk_pos_offline_expires_at', String(nextEnd));
+  writeIdentities(readIdentities().map((item) => item.workspace.tenantId === tenantId
+    ? { ...item, expiresAt: end, workspace: { ...item.workspace, subscriptionEndsAt: subscriptionEndsAt! } }
+    : item));
+  const lease = readActiveLease();
+  if (lease && lease.workspace.tenantId === tenantId) {
+    writeActiveLease({ ...lease, workspace: { ...lease.workspace, subscriptionEndsAt: subscriptionEndsAt! }, expiresAt: end, lastSeenAt: Math.max(lease.lastSeenAt, Date.now()) });
+  }
+  if (sessionStorage.getItem('billpilot_active_tenant_id') === tenantId) {
+    try {
+      const workspaces = JSON.parse(sessionStorage.getItem('billpilot_workspaces') || '[]') as Workspace[];
+      sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces.map((w) => w.tenantId === tenantId ? { ...w, subscriptionEndsAt: subscriptionEndsAt! } : w)));
+    } catch { /* ignore */ }
+    if (sessionStorage.getItem(SESSION_FLAG) === 'offline') sessionStorage.setItem('billdesk_pos_offline_expires_at', String(end));
   }
 }
+
+/**
+ * Removes the saved offline login for a workspace (subscription ended,
+ * workspace suspended or account disabled). Saved bills are NOT touched.
+ */
+export function revokeWorkspaceAccess(tenantId: string) {
+  writeIdentities(readIdentities().filter((item) => item.workspace.tenantId !== tenantId));
+  const lease = readActiveLease();
+  if (lease && lease.workspace.tenantId === tenantId) {
+    try { localStorage.removeItem(ACTIVE_LEASE_KEY); } catch { /* ignore */ }
+  }
+}
+
+/** Online sign-in was refused (no active subscription / disabled): drop that email's offline logins. */
+export function forgetOfflineLogins(emailInput: string) {
+  const email = emailInput.trim().toLowerCase();
+  writeIdentities(readIdentities().filter((item) => item.email !== email));
+  const lease = readActiveLease();
+  if (lease && lease.email === email) {
+    try { localStorage.removeItem(ACTIVE_LEASE_KEY); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * Checks the current session's subscription on this device, without internet.
+ * Also records "last seen" time so moving the device clock backwards is caught.
+ */
+export function checkLocalSubscription(): 'ok' | 'expired' | 'clock' {
+  const now = Date.now();
+  const lease = readActiveLease();
+  if (lease) {
+    if (now + CLOCK_SKEW_TOLERANCE_MS < lease.lastSeenAt) return 'clock';
+    writeActiveLease({ ...lease, lastSeenAt: Math.max(lease.lastSeenAt, now) });
+  }
+  let end = Number.NaN;
+  if (sessionStorage.getItem(SESSION_FLAG) === 'offline') {
+    end = Number(sessionStorage.getItem('billdesk_pos_offline_expires_at') || 0);
+  } else {
+    try {
+      const tenantId = sessionStorage.getItem('billpilot_active_tenant_id');
+      const workspaces = JSON.parse(sessionStorage.getItem('billpilot_workspaces') || '[]') as Workspace[];
+      const ws = workspaces.find((w) => w.tenantId === tenantId);
+      if (ws?.subscriptionEndsAt) end = new Date(ws.subscriptionEndsAt).getTime();
+    } catch { /* ignore */ }
+  }
+  if (Number.isFinite(end) && end <= now) return 'expired';
+  return 'ok';
+}
+

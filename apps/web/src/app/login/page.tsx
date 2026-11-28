@@ -5,7 +5,7 @@ import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
+import { forgetOfflineLogins, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
 import { isNativeApp } from '@/lib/native-app';
 import { DownloadAppGate } from '@/components/native/download-app-gate';
 
@@ -26,6 +26,11 @@ function LoginFormContent() {
   const [showPassword, setShowPassword] = React.useState(false);
   const [nativeApp, setNativeApp] = React.useState(false);
   const [webOffline, setWebOffline] = React.useState(false);
+  const [isOnline, setIsOnline] = React.useState(true);
+  const lockReason = searchParams.get('reason');
+  // New accounts are created on the website only (online). The app and any
+  // offline screen show sign-in only.
+  const canRegister = !nativeApp && isOnline;
   const passwordChecks = [
     { label: '8+ characters', ok: passwordInput.length >= PASSWORD_MIN },
     { label: 'A letter', ok: /[A-Za-z]/.test(passwordInput) },
@@ -35,7 +40,7 @@ function LoginFormContent() {
   React.useEffect(() => {
     const native = isNativeApp();
     setNativeApp(native);
-    const update = () => setWebOffline(!native && !navigator.onLine);
+    const update = () => { setWebOffline(!native && !navigator.onLine); setIsOnline(navigator.onLine); };
     update();
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
@@ -48,11 +53,19 @@ function LoginFormContent() {
     }
   }, [searchParams]);
 
+  React.useEffect(() => {
+    if (!canRegister && mode === 'register') setMode('login');
+  }, [canRegister, mode]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     if (passwordInput.length < PASSWORD_MIN) {
       setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (mode === 'register' && !canRegister) {
+      setError('Create your account on the OllaiBooks website while connected to the internet.');
       return;
     }
     if (mode === 'register' && !passwordChecks.every((c) => c.ok)) {
@@ -97,7 +110,12 @@ function LoginFormContent() {
         }
         throw new Error('The login service returned an unreadable response. Please try again.');
       }
-      if (!response.ok) throw new Error(data.message || 'Could not authenticate.');
+      if (!response.ok) {
+        // Server refused this account (no active subscription / disabled):
+        // offline sign-in on this device must stop working too.
+        if (mode === 'login' && response.status === 403) forgetOfflineLogins(emailInput);
+        throw new Error(data.message || 'Could not authenticate.');
+      }
 
       const token = data.token as string;
       const workspaces: Workspace[] =
@@ -142,18 +160,33 @@ function LoginFormContent() {
     <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl dark:border-slate-800 dark:bg-slate-900">
       {/* Top Back Link */}
       <div className="flex items-center justify-between mb-6">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Homepage</span>
-        </Link>
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          CRM Live
-        </span>
+        {nativeApp ? <span /> : (
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to Homepage</span>
+          </Link>
+        )}
+        {isOnline ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Online
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            Offline · sign in with your saved login
+          </span>
+        )}
       </div>
+
+      {lockReason && LOCK_MESSAGES[lockReason] && (
+        <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">
+          {LOCK_MESSAGES[lockReason]}
+        </div>
+      )}
 
       {/* Brand Header */}
       <div className="mb-6">
@@ -164,11 +197,11 @@ function LoginFormContent() {
           </span>
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'login' ? 'Sign in to your CRM' : 'Create a business workspace'}
+          {mode === 'login' ? (nativeApp ? 'Sign in to OllaiBooks' : 'Sign in to your CRM') : 'Create a business workspace'}
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {mode === 'login'
-            ? 'Access your sales pipeline, autonomous billing & AI telephonic agents.'
+            ? (nativeApp ? 'Billing works with or without internet. Your bills sync when you’re online.' : 'Access your sales pipeline, autonomous billing & AI telephonic agents.')
             : 'Create your business account with a business name, email, and password. Your administrator manages subscription access.'}
         </p>
       </div>
@@ -260,12 +293,17 @@ function LoginFormContent() {
           {busy
             ? 'Authenticating Workspace…'
             : mode === 'login'
-            ? 'Sign in to CRM Workspace'
+            ? (nativeApp ? 'Sign in' : 'Sign in to CRM Workspace')
             : 'Create Workspace & Launch CRM'}
         </button>
       </form>
 
-      {/* Switch Mode Toggle */}
+      {/* Switch Mode Toggle (website + online only; the app signs in only) */}
+      {!canRegister ? (
+        <p className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500 dark:border-slate-800">
+          New to OllaiBooks? Create your account on the OllaiBooks website, then sign in here.
+        </p>
+      ) : (
       <div className="mt-6 pt-5 border-t border-slate-100 text-center dark:border-slate-800">
         <button
           type="button"
@@ -280,9 +318,17 @@ function LoginFormContent() {
             : 'Already have an account? Sign in to existing workspace'}
         </button>
       </div>
+      )}
     </section>
   );
 }
+
+const LOCK_MESSAGES: Record<string, string> = {
+  expired: 'Your subscription has ended. Connect to the internet and renew to keep billing. Your saved bills are safe on this device.',
+  revoked: 'This workspace’s access was stopped (subscription ended, suspended or account disabled). Contact your administrator. Your saved bills are safe on this device.',
+  session: 'Your session ended. Please sign in again.',
+  clock: 'Your device date/time looks wrong. Fix the date and time, then sign in with internet once.',
+};
 
 export default function LoginPage() {
   return (

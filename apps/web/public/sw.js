@@ -1,4 +1,4 @@
-const CACHE_NAME = 'billpilot-app-v8';
+const CACHE_NAME = 'billpilot-app-v9';
 const CACHE_PREFIX = 'billpilot-app-';
 const OFFLINE_URL = '/offline.html';
 // Pages the installed app must open without internet (login + billing counter).
@@ -18,6 +18,39 @@ const APP_ASSETS = [
   '/apple-touch-icon.png',
 ];
 
+// Keep device storage small: only the files the app's offline pages need.
+const MAX_STATIC_FILES = 200;
+
+/** True when a request comes from one of the app's offline pages (login / billing). */
+async function fromOfflinePage(clientId) {
+  if (!clientId) return false;
+  try {
+    const client = await self.clients.get(clientId);
+    return !!client && OFFLINE_PAGES.includes(new URL(client.url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes script/style files left over from older deploys. Files referenced by
+ * the saved login and billing pages are always kept.
+ */
+async function pruneStaticFiles(cache) {
+  const keep = new Set();
+  for (const path of OFFLINE_PAGES) {
+    const page = await cache.match(path);
+    if (!page) continue;
+    const html = await page.text();
+    for (const m of html.match(/\/_next\/static\/[^"'\s)<>\\]+/g) || []) keep.add(m);
+  }
+  const statics = (await cache.keys()).filter((req) => new URL(req.url).pathname.startsWith('/_next/static/'));
+  const removable = statics.filter((req) => !keep.has(new URL(req.url).pathname));
+  const excess = statics.length - MAX_STATIC_FILES;
+  // cache.keys() is oldest-first, so the oldest unreferenced files go first.
+  await Promise.all(removable.slice(0, Math.max(0, excess)).map((req) => cache.delete(req)));
+}
+
 /** Caches every /_next/static file an HTML page references, so it works offline. */
 async function cachePageAssets(cache, html) {
   const urls = new Set();
@@ -35,6 +68,7 @@ async function cachePage(cache, path, response) {
   const html = await response.clone().text();
   await cache.put(path, response);
   await cachePageAssets(cache, html);
+  await pruneStaticFiles(cache);
 }
 
 async function precacheOfflinePages(cache) {
@@ -72,6 +106,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data?.type !== 'CACHE_NEXT_STATIC' || !Array.isArray(event.data.urls)) return;
+  // Only the app's offline pages need their files saved on the device.
+  try {
+    if (!OFFLINE_PAGES.includes(new URL(event.source?.url || '').pathname)) return;
+  } catch {
+    return;
+  }
   const urls = event.data.urls.filter((value) => {
     if (typeof value !== 'string') return false;
     try {
@@ -106,14 +146,12 @@ self.addEventListener('fetch', (event) => {
           if (offlinePage) {
             // Refresh the login / POS page and its files on every online visit.
             event.waitUntil(cachePage(cache, offlinePage, response.clone()).catch(() => undefined));
-          } else {
-            await cache.put(request, response.clone());
           }
+          // Other website pages are online-only and are not saved on the device.
         }
         return response;
       }).catch(async () => (
         (offlinePage && await caches.match(offlinePage)) ||
-        await caches.match(request, { ignoreSearch: true }) ||
         // Any other page while offline: go to sign-in, which supports offline login.
         await caches.match('/login') ||
         await caches.match(OFFLINE_URL)
@@ -125,7 +163,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(request).then((cached) => cached || fetch(request).then(async (response) => {
-        if (response.ok) {
+        // Save files the login / billing pages load later (e.g. lazy chunks), not website-only ones.
+        if (response.ok && await fromOfflinePage(event.clientId)) {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(request, response.clone());
         }

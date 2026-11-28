@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AiSymbol } from '../ui/ai-symbol';
+import { BrandLogo } from '../ui/brand-logo';
 import { AiCopilotModal } from '../ai/ai-copilot-modal';
 import { useNotify } from '../ui/toast-provider';
 import { syncCrm, useCrm, useOnlineStatus } from '@/lib/crm-store';
@@ -187,13 +188,8 @@ export function CrmTopbar() {
             <Menu className="h-5 w-5" />
           </button>
           <Link href="/dashboard" className="flex flex-shrink-0 items-center gap-2">
-            <span className="grid h-8 w-8 place-items-center rounded-md bg-white shadow-sm">
-              <AiSymbol className="h-4 w-4 fill-blue-600" />
-            </span>
-            <span className="hidden leading-tight sm:block">
-              <span className="block text-[15px] font-extrabold tracking-tight">ollaiBooks</span>
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-300">CRM · Billing</span>
-            </span>
+            <BrandLogo className="h-9 w-9" />
+            <span className="hidden text-[17px] font-extrabold tracking-tight sm:block">OllaiBooks</span>
           </Link>
 
           <div className="mx-2 hidden flex-1 justify-center md:flex"><GlobalSearch /></div>
@@ -296,7 +292,7 @@ export function CrmTopbar() {
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-navy-900/50" onClick={() => setDrawerOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col bg-white shadow-2xl">
             <div className="flex h-14 items-center justify-between bg-navy-800 px-4 text-white">
-              <span className="font-extrabold">ollaiBooks</span>
+              <span className="flex items-center gap-2 font-extrabold"><BrandLogo className="h-8 w-8" />OllaiBooks</span>
               <button type="button" onClick={() => setDrawerOpen(false)} className="grid h-8 w-8 place-items-center rounded hover:bg-white/10" aria-label="Close"><X className="h-5 w-5" /></button>
             </div>
             <div className="p-3 md:hidden"><div className="rounded-md bg-navy-800 p-1"><GlobalSearch /></div></div>
