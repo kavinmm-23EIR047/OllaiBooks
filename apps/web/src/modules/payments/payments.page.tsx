@@ -342,7 +342,7 @@ export function PaymentsPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `billpilot-offline-payments-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `ollaibooks-offline-payments-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
     setExcelNotice(`Exported ${rows.length} payment${rows.length === 1 ? '' : 's'} in an Excel-compatible CSV file.`);
@@ -353,7 +353,7 @@ export function PaymentsPage() {
     const url = URL.createObjectURL(new Blob([template], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'billpilot-offline-payment-template.csv';
+    anchor.download = 'ollaibooks-offline-payment-template.csv';
     anchor.click();
     URL.revokeObjectURL(url);
     setExcelNotice('Downloaded the Excel-compatible import template. Fill it in, then choose Import Excel CSV.');

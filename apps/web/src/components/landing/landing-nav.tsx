@@ -56,7 +56,7 @@ export function LandingNav() {
             <span className="whitespace-nowrap">GST Templates</span>
             <span className="inline-flex items-center rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 whitespace-nowrap dark:bg-blue-950 dark:text-blue-300 leading-none flex-shrink-0">UPI QR</span>
           </a>
-          <a href="#what-billpilot-does" className="hover:text-blue-600 transition-colors whitespace-nowrap flex-shrink-0">
+          <a href="#what-ollaibooks-does" className="hover:text-blue-600 transition-colors whitespace-nowrap flex-shrink-0">
             <span className="whitespace-nowrap">What It Does</span>
           </a>
           <a href="#business-velocity" className="hover:text-blue-600 transition-colors flex items-center gap-1 whitespace-nowrap flex-shrink-0">
@@ -141,7 +141,7 @@ export function LandingNav() {
               <span className="rounded bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5">Rule 46</span>
             </a>
             <a
-              href="#what-billpilot-does"
+              href="#what-ollaibooks-does"
               onClick={() => setMobileMenuOpen(false)}
               className="py-1.5 hover:text-blue-600"
             >

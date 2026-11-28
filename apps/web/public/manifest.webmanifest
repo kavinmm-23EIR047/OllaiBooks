@@ -10,8 +10,8 @@
   "theme_color": "#2563eb",
   "categories": ["business", "finance", "productivity", "utilities"],
   "icons": [
-    { "src": "/billpilot-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/billpilot-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
-    { "src": "/billpilot-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "/ollaibooks-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/ollaibooks-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/ollaibooks-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

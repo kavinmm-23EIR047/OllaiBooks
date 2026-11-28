@@ -1,12 +1,12 @@
-const CACHE_NAME = 'billpilot-app-v4';
+const CACHE_NAME = 'billpilot-app-v5';
 const CACHE_PREFIX = 'billpilot-app-';
 const OFFLINE_URL = '/offline.html';
 const APP_ASSETS = [
   OFFLINE_URL,
   '/offline-pos',
   '/manifest.webmanifest',
-  '/billpilot-icon-192.png',
-  '/billpilot-icon-512.png',
+  '/ollaibooks-icon-192.png',
+  '/ollaibooks-icon-512.png',
   '/apple-touch-icon.png',
 ];
 

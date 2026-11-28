@@ -620,7 +620,7 @@ export function InvoicesPage() {
       setReminderDraft(res.message);
     } catch {
       setReminderDraft(
-        `Dear ${inv.customer?.name || 'Customer'},\nThis is a friendly reminder from Accounts regarding invoice ${inv.invoiceNumber} for ₹${Number(inv.balanceDue || inv.grandTotal).toLocaleString('en-IN')}. Please click here to complete your instant payment: https://billpilot.ai/pay/${inv.id}`
+        `Dear ${inv.customer?.name || 'Customer'},\nThis is a friendly reminder from Accounts regarding invoice ${inv.invoiceNumber} for ₹${Number(inv.balanceDue || inv.grandTotal).toLocaleString('en-IN')}. Please click here to complete your instant payment: ${window.location.origin}/pay/${inv.id}`
       );
     } finally {
       setDraftingReminder(false);

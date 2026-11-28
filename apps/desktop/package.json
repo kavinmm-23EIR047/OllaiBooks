@@ -34,7 +34,7 @@
       "target": [
         "nsis"
       ],
-      "icon": "../web/public/billpilot-icon-512.png",
+      "icon": "../web/public/ollaibooks-icon-512.png",
       "signAndEditExecutable": true,
       "requestedExecutionLevel": "asInvoker"
     },
@@ -43,7 +43,7 @@
         "dmg"
       ],
       "category": "public.app-category.business",
-      "icon": "../web/public/billpilot-icon-512.png"
+      "icon": "../web/public/ollaibooks-icon-512.png"
     },
     "linux": {
       "target": [

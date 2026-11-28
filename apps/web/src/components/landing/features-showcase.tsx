@@ -146,7 +146,7 @@ export function FeaturesShowcase() {
   ];
 
   return (
-    <section id="what-billpilot-does" className="py-20 bg-slate-50 dark:bg-slate-950">
+    <section id="what-ollaibooks-does" className="py-20 bg-slate-50 dark:bg-slate-950">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="mx-auto max-w-3xl text-center">

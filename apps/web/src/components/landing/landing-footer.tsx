@@ -33,11 +33,11 @@ export function LandingFooter() {
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">Modules</h4>
             <ul className="mt-3 space-y-2 text-xs">
-              <li><a href="#what-billpilot-does" className="hover:text-white transition-colors">Smart Invoicing</a></li>
-              <li><a href="#what-billpilot-does" className="hover:text-white transition-colors">CRM & Deals</a></li>
-              <li><a href="#what-billpilot-does" className="hover:text-white transition-colors">AI Telephony Bot</a></li>
-              <li><a href="#what-billpilot-does" className="hover:text-white transition-colors">WhatsApp Engine</a></li>
-              <li><a href="#what-billpilot-does" className="hover:text-white transition-colors">Visual Automations</a></li>
+              <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">Smart Invoicing</a></li>
+              <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">CRM & Deals</a></li>
+              <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">AI Telephony Bot</a></li>
+              <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">WhatsApp Engine</a></li>
+              <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">Visual Automations</a></li>
             </ul>
           </div>
 
