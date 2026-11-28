@@ -67,6 +67,13 @@ jobs:
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
+      - name: Allow saving backups & invoices to the phone's Documents folder
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          # Android 10 and older need storage permission to write to Documents/ollaiBooks.
+          grep -q WRITE_EXTERNAL_STORAGE "$MANIFEST" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n</manifest>#' "$MANIFEST"
+          grep -q requestLegacyExternalStorage "$MANIFEST" || sed -i 's#<application#<application android:requestLegacyExternalStorage="true"#' "$MANIFEST"
+          grep -n "EXTERNAL_STORAGE\|requestLegacyExternalStorage" "$MANIFEST"
       - name: Generate Android App Icons
         run: npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0066ff' --assetPath assets || echo "::warning::App icon generation failed; using default icons"
       - name: Build Android APK
@@ -101,6 +108,11 @@ jobs:
           sed -i '' -E "s/^platform :ios, .*/platform :ios, '$IOS_TARGET'/" ios/App/Podfile
           sed -i '' -E "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_TARGET;/g" ios/App/App.xcodeproj/project.pbxproj
           npx cap sync ios
+      - name: Show saved backups & invoices in the iPhone Files app
+        run: |
+          PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$PLIST"
       - name: Generate iOS App Icons
         run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0066ff' --assetPath assets || echo "::warning::App icon generation failed; using default icons"
       - name: Build Unsigned iOS IPA
