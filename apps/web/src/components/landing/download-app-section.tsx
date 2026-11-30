@@ -2,47 +2,34 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Apple, MonitorDown, Smartphone, Laptop, ArrowRight, Clock3 } from 'lucide-react';
+import { Apple, MonitorDown, Smartphone, Laptop, ArrowRight, ShieldCheck, Download, CheckCircle2, WifiOff, Sparkles } from 'lucide-react';
+import { OfflinePosAppAnimatedShowcase } from '@/components/illustrations/landing-illustrations';
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-const platforms = [
-  {
-    name: 'Android',
-    detail: 'Download the standalone APK or install directly from Chrome.',
-    icon: Smartphone,
-    downloadUrl: process.env.NEXT_PUBLIC_ANDROID_APK_URL || '',
-    downloadLabel: 'Download APK',
-  },
-  {
-    name: 'iPhone & iPad',
-    detail: 'Open in Safari, tap Share, then Add to Home Screen.',
-    icon: Apple,
-    downloadUrl: process.env.NEXT_PUBLIC_IOS_APP_URL || '',
-    downloadLabel: 'App Store / Safari',
-  },
-  {
-    name: 'Windows',
-    detail: 'Download the Windows .EXE installer or install via Edge/Chrome.',
-    icon: MonitorDown,
-    downloadUrl: process.env.NEXT_PUBLIC_WINDOWS_EXE_URL || '',
-    downloadLabel: 'Download .EXE',
-  },
-  {
-    name: 'Mac',
-    detail: 'Download the macOS .DMG installer or Safari Add to Dock.',
-    icon: Laptop,
-    downloadUrl: process.env.NEXT_PUBLIC_MAC_DMG_URL || '',
-    downloadLabel: 'Download .DMG',
-  },
-];
+type NativeReleaseAsset = { name: string; url: string };
+type NativeDownloadsResponse = {
+  release: { name: string; url: string } | null;
+  downloads: Partial<Record<'windows' | 'mac' | 'android' | 'ios', NativeReleaseAsset>>;
+  unavailable?: boolean;
+};
+
+const FALLBACK_RELEASE_URL = 'https://github.com/kavinmm-23EIR047/OllaiBooks/releases/latest';
 
 export function DownloadAppSection() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installStatus, setInstallStatus] = useState('');
+  const [nativeData, setNativeData] = useState<NativeDownloadsResponse | null>(null);
+
+  useEffect(() => {
+    fetch('/api/native-downloads')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed'))))
+      .then((data: NativeDownloadsResponse) => setNativeData(data))
+      .catch(() => setNativeData({ release: null, downloads: {}, unavailable: true }));
+  }, []);
 
   useEffect(() => {
     const handleInstallAvailable = (event: Event) => {
@@ -51,7 +38,7 @@ export function DownloadAppSection() {
     };
     const handleInstalled = () => {
       setInstallPrompt(null);
-      setInstallStatus('ollaiBooks is installed on this device.');
+      setInstallStatus('ollaiBooks Offline POS is installed on this device.');
     };
     window.addEventListener('beforeinstallprompt', handleInstallAvailable);
     window.addEventListener('appinstalled', handleInstalled);
@@ -65,64 +52,194 @@ export function DownloadAppSection() {
     if (!installPrompt) return;
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
-    setInstallStatus(choice.outcome === 'accepted' ? 'ollaiBooks is installing.' : 'You can install ollaiBooks later from your browser menu.');
+    setInstallStatus(choice.outcome === 'accepted' ? 'ollaiBooks Offline POS is installing.' : 'You can install ollaiBooks later from your browser menu.');
     setInstallPrompt(null);
   };
 
-  return (
-    <section id="download-app" className="border-y border-slate-200 bg-slate-50 py-16 dark:border-slate-800 dark:bg-slate-900/60 sm:py-20">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
-            <Clock3 className="h-3.5 w-3.5" /> Offline-first POS app
-          </span>
-          <h2 className="mt-4 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl">
-            Take ollaiBooks to the Counter
-          </h2>
-          <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
-            Install ollaiBooks on your counter tablet, phone, or computer. It keeps billing and saving receipts smoothly even if your internet goes down.
-          </p>
-          {installPrompt && (
-            <button type="button" onClick={install} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
-              Install ollaiBooks App
-            </button>
-          )}
-          <p aria-live="polite" className="mt-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {installStatus || 'Open this page online once over HTTPS, then install it from your browser. Bills stay on each device.'}
-          </p>
-        </div>
+  const downloads = nativeData?.downloads || {};
+  const releaseUrl = nativeData?.release?.url || FALLBACK_RELEASE_URL;
 
-        <div className="mx-auto mt-9 grid max-w-5xl gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {platforms.map(({ name, detail, icon: Icon, downloadUrl, downloadLabel }) => (
-            <article key={name} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-950 flex flex-col">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                <Icon className="h-5 w-5" />
+  const platforms = [
+    {
+      key: 'android' as const,
+      name: 'Android (.APK)',
+      badge: 'Mobile & Tablet POS',
+      detail: 'Install the standalone Android APK for offline shop billing, GST receipts, and phone backups.',
+      icon: Smartphone,
+      asset: downloads.android,
+      fallbackUrl: process.env.NEXT_PUBLIC_ANDROID_APK_URL || releaseUrl,
+      downloadLabel: 'Download APK',
+    },
+    {
+      key: 'windows' as const,
+      name: 'Windows (.EXE)',
+      badge: 'Counter Desktop',
+      detail: 'Fast Windows desktop installer with Documents PDF invoice archiving and thermal printer support.',
+      icon: MonitorDown,
+      asset: downloads.windows,
+      fallbackUrl: process.env.NEXT_PUBLIC_WINDOWS_EXE_URL || releaseUrl,
+      downloadLabel: 'Download .EXE',
+    },
+    {
+      key: 'mac' as const,
+      name: 'macOS (.DMG)',
+      badge: 'Apple Silicon / Mac',
+      detail: 'Native macOS disk image for counter billing, local encrypted vault, and automatic cloud sync.',
+      icon: Laptop,
+      asset: downloads.mac,
+      fallbackUrl: process.env.NEXT_PUBLIC_MAC_DMG_URL || releaseUrl,
+      downloadLabel: 'Download .DMG',
+    },
+    {
+      key: 'ios' as const,
+      name: 'iPhone & iPad',
+      badge: 'iOS App & Safari PWA',
+      detail: 'Download the iOS IPA build (via AltStore/TestFlight) or open in Safari → Share → Add to Home Screen.',
+      icon: Apple,
+      asset: downloads.ios,
+      fallbackUrl: process.env.NEXT_PUBLIC_IOS_APPSTORE_URL || process.env.NEXT_PUBLIC_IOS_TESTFLIGHT_URL || process.env.NEXT_PUBLIC_IOS_APP_URL || releaseUrl,
+      downloadLabel: downloads.ios ? 'Download .IPA' : 'iOS Release',
+    },
+  ];
+
+  return (
+    <section id="download-app" className="border-y border-slate-200 bg-gradient-to-b from-slate-50 via-white to-blue-50/40 py-16 dark:border-slate-800 dark:from-slate-900 dark:via-slate-950 dark:to-slate-900 sm:py-24">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        {/* Top Showcase: Copy + Download Highlights on Left, Animated Multi-Device Illustration on Right */}
+        <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+          <div className="lg:col-span-6">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                <WifiOff className="h-3.5 w-3.5" /> Offline-First POS App
               </span>
-              <h3 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">{name}</h3>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 flex-1">{detail}</p>
-              {downloadUrl ? (
+              {nativeData?.release?.name && (
                 <a
-                  href={downloadUrl}
+                  href={releaseUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700 transition-colors"
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
                 >
-                  {downloadLabel}
+                  <Sparkles className="h-3 w-3" /> {nativeData.release.name} Live
                 </a>
-              ) : (
-                <Link href="/offline-pos" className="mt-5 inline-flex w-full items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
-                  Open Offline POS
-                </Link>
               )}
-            </article>
-          ))}
+            </div>
+
+            <h2 className="mt-4 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-[40px] lg:leading-[1.12]">
+              Download the <span className="text-blue-600 dark:text-blue-400">ollaiBooks Offline POS</span> App
+            </h2>
+
+            <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
+              Run fast counter billing, hold tables/KOTs, print thermal &amp; GST invoices, and manage both <b>Website Orders</b> and <b>Shop Orders</b> on Windows, macOS, Android, and iPhone — even with zero internet.
+            </p>
+
+            <div className="mt-4 grid grid-cols-1 gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 sm:grid-cols-2">
+              <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" /> Works 100% offline with AES-256 vault</span>
+              <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" /> Thermal 58/80mm + A4 GST invoices</span>
+              <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" /> Hold bills, KOT &amp; cash change calculator</span>
+              <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" /> Syncs Website &amp; Shop orders online</span>
+            </div>
+
+            {/* Primary Download Action Strip */}
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              {downloads.android && (
+                <a
+                  href={downloads.android.url}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-95 transition-all"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  <span>Download Android APK</span>
+                </a>
+              )}
+              {downloads.windows && (
+                <a
+                  href={downloads.windows.url}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-900 shadow-sm hover:bg-slate-50 active:scale-95 transition-all dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <MonitorDown className="h-4 w-4 text-blue-600" />
+                  <span>Download Windows .EXE</span>
+                </a>
+              )}
+              {installPrompt && (
+                <button
+                  type="button"
+                  onClick={install}
+                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 hover:bg-emerald-100 transition-all"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Install Web App</span>
+                </button>
+              )}
+            </div>
+
+            <p aria-live="polite" className="mt-3 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <ShieldCheck className="h-3.5 w-3.5 text-blue-600 flex-shrink-0" />
+              <span>
+                {installStatus || 'Dedicated Offline POS & Billing App (separate from the mobile AI Voice Agent app).'}
+              </span>
+            </p>
+          </div>
+
+          <div className="lg:col-span-6">
+            <OfflinePosAppAnimatedShowcase className="mx-auto max-w-xl" />
+          </div>
         </div>
 
-        <div className="mt-7 flex flex-col items-center justify-center gap-3 text-center sm:flex-row">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Bills are stored separately on each device. Export a backup to move sales between devices or into Excel.</p>
-          <Link href="/offline-pos" className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 hover:text-rose-800 dark:text-rose-300">
-            Start billing <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+        {/* 4 Platform Installer Cards */}
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {platforms.map(({ key, name, badge, detail, icon: Icon, asset, fallbackUrl, downloadLabel }) => {
+            const href = asset?.url || fallbackUrl;
+            const isDirectAsset = Boolean(asset?.url);
+            return (
+              <article
+                key={key}
+                className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg dark:border-slate-800 dark:bg-slate-950"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700 group-hover:bg-blue-600 group-hover:text-white transition-colors dark:bg-blue-950 dark:text-blue-300">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {badge}
+                  </span>
+                </div>
+                <h3 className="mt-4 text-base font-extrabold text-slate-900 dark:text-white">{name}</h3>
+                <p className="mt-1.5 flex-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{detail}</p>
+                {asset?.name && (
+                  <p className="mt-2 truncate rounded-md bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-600 dark:bg-slate-900 dark:text-slate-400" title={asset.name}>
+                    {asset.name}
+                  </p>
+                )}
+                <a
+                  href={href}
+                  target={isDirectAsset ? undefined : '_blank'}
+                  rel={isDirectAsset ? undefined : 'noopener noreferrer'}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{downloadLabel}</span>
+                </a>
+              </article>
+            );
+          })}
+        </div>
+
+        <div className="mt-7 flex flex-col items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 px-5 py-3.5 text-center sm:flex-row sm:text-left dark:border-slate-800 dark:bg-slate-950/70">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Already installed or want to preview in browser? Launch the POS counter or view all release files anytime.
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href={releaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:text-blue-600 dark:text-slate-300"
+            >
+              All GitHub Releases <ArrowRight className="h-3.5 w-3.5" />
+            </a>
+            <Link href="/offline-pos" className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400">
+              Open Offline POS <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
     </section>

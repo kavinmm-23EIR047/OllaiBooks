@@ -346,5 +346,50 @@ html.ob-splash .ob-splash-root {
 @media (prefers-reduced-motion: reduce) {
   .ob-layer { animation: ob-fade 300ms ease forwards !important; clip-path: none !important; -webkit-mask-image: none !important; mask-image: none !important; }
   .ob-pen-glow { display: none; }
+  .ob-pos-float, .ob-pos-float-delay, .ob-pos-receipt, .ob-pos-sync-dash, .ob-pos-card-pop, .ob-voice-bar, .ob-voice-ring { animation: none !important; }
 }
 @keyframes ob-fade { to { opacity: 1; } }
+
+/* Website Voice Agent App Showcase Animations */
+@keyframes ob-voice-bar {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+@keyframes ob-voice-ring {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  70% { transform: scale(1.22); opacity: 0; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+.ob-voice-bar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ob-voice-bar 1.15s ease-in-out infinite;
+}
+.ob-voice-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ob-voice-ring 2.2s ease-out infinite;
+}
+
+/* Website Offline POS Download Showcase Animations */
+@keyframes ob-pos-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes ob-pos-receipt {
+  0%, 15% { transform: translateY(10px); opacity: 0.72; }
+  45%, 75% { transform: translateY(-4px); opacity: 1; }
+  100% { transform: translateY(10px); opacity: 0.72; }
+}
+@keyframes ob-pos-sync-dash {
+  to { stroke-dashoffset: -28; }
+}
+@keyframes ob-pos-card-pop {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+.ob-pos-float { animation: ob-pos-float 4.6s ease-in-out infinite; }
+.ob-pos-float-delay { animation: ob-pos-float 5.2s ease-in-out 0.9s infinite; }
+.ob-pos-receipt { animation: ob-pos-receipt 3.8s ease-in-out infinite; }
+.ob-pos-sync-dash { stroke-dasharray: 6 8; animation: ob-pos-sync-dash 1.8s linear infinite; }
+.ob-pos-card-pop { transform-origin: center; animation: ob-pos-card-pop 3.4s ease-in-out infinite; }

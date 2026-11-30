@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Sparkles, CheckCircle2, Zap, Play, ShieldCheck, ChevronRight } from 'lucide-react';
+import { ArrowRight, Sparkles, CheckCircle2, Zap, Play, ShieldCheck, ChevronRight, Download } from 'lucide-react';
 import { HeroCockpitGraphic } from '@/components/illustrations/landing-illustrations';
 
 export function HeroSection() {
@@ -80,6 +80,13 @@ export function HeroSection() {
             >
               <Sparkles className="h-4 w-4 text-blue-600 animate-pulse" />
               <span>Live GST Templates & QR</span>
+            </a>
+            <a
+              href="#download-app"
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-5 py-3.5 text-base font-bold text-emerald-800 hover:bg-emerald-100 active:scale-95 transition-all dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300"
+            >
+              <Download className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              <span>Download Offline POS App</span>
             </a>
             <a
               href="#interactive-tour"

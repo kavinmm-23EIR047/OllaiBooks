@@ -245,15 +245,37 @@ export function computeGstBreakup(sale: PrintableSale): GstBreakup {
 /* Shared fragments                                                    */
 /* ------------------------------------------------------------------ */
 
-const AUTO_PRINT_SCRIPT = '<script>window.onload=()=>{window.focus();setTimeout(()=>window.print(),150)};window.onafterprint=()=>window.close()</script>';
+const AUTO_PRINT_SCRIPT = '<script>window.onload=()=>{try{if(window.innerWidth>640&&!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())){window.focus();setTimeout(()=>window.print(),150);}}catch(e){}};</script>';
+const POPUP_TOOLBAR_CSS = '.ob-print-bar{position:sticky;top:0;z-index:99;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#0f172a;color:#fff;font:600 12px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;border-bottom:1px solid #1e293b}.ob-print-bar-actions{display:flex;flex-wrap:wrap;gap:8px}.ob-print-btn{appearance:none;border:1px solid rgba(255,255,255,.22);background:#1e293b;color:#fff;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}.ob-print-btn.primary{background:#0066ff;border-color:#0066ff}@media print{.ob-print-bar{display:none !important}}';
 
-function wrapDocument(title: string, css: string, body: string, autoPrint: boolean) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${css}</style></head><body>${body}${autoPrint ? AUTO_PRINT_SCRIPT : ''}</body></html>`;
+function wrapDocument(title: string, css: string, body: string, autoPrint: boolean, showToolbar = false) {
+  const toolbar = showToolbar
+    ? `<div class="ob-print-bar"><span>${escapeHtml(title)}</span><div class="ob-print-bar-actions"><button type="button" class="ob-print-btn primary" onclick="window.print()">Print / Save PDF</button><button type="button" class="ob-print-btn" onclick="window.close()">Close</button></div></div>`
+    : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${showToolbar ? POPUP_TOOLBAR_CSS : ''}${css}</style></head><body>${toolbar}${body}${autoPrint ? AUTO_PRINT_SCRIPT : ''}</body></html>`;
 }
 
-function openPrintPopup(html: string, width = 420, height = 720) {
+type InvoiceViewerHandler = (request: { html: string; title: string; sale?: PrintableSale; kind: 'bill' | 'kot' | 'kot-and-bill' }) => void;
+let registeredViewerHandler: InvoiceViewerHandler | null = null;
+
+export function registerInvoiceViewer(handler: InvoiceViewerHandler | null) {
+  registeredViewerHandler = handler;
+}
+
+function openPrintPopup(html: string, width = 420, height = 720, meta?: { title: string; sale?: PrintableSale; kind: 'bill' | 'kot' | 'kot-and-bill' }) {
+  const isMobileOrNative = typeof window !== 'undefined' && (
+    Boolean((window as any).Capacitor?.isNativePlatform?.()) || window.innerWidth <= 768
+  );
+  if (isMobileOrNative && registeredViewerHandler && meta) {
+    registeredViewerHandler({ html, title: meta.title, sale: meta.sale, kind: meta.kind });
+    return;
+  }
   const printWindow = window.open('', '_blank', `width=${width},height=${height}`);
   if (!printWindow) {
+    if (registeredViewerHandler && meta) {
+      registeredViewerHandler({ html, title: meta.title, sale: meta.sale, kind: meta.kind });
+      return;
+    }
     throw new Error('Your browser blocked the print window. Allow pop-ups for ollaiBooks and try again.');
   }
   printWindow.document.open();
@@ -304,7 +326,7 @@ function buildKotSectionHtml(order: any, shopName?: string) {
     <div class="receipt">
       <header>
         <h1>${escapeHtml(shopName || 'KITCHEN ORDER')}</h1>
-        <div class="doc-title">KOT · #${escapeHtml(kotNo)}</div>
+        <div class="doc-title">KOT · #${escapeHtml(kotNo)}${order.kotTitle ? ` · ${escapeHtml(order.kotTitle)}` : ''}</div>
       </header>
       <div class="meta">
         <div><span>KOT No</span><b>#${escapeHtml(kotNo)}</b></div>
@@ -516,7 +538,7 @@ function buildA4ItemTable(sale: PrintableSale, breakup: GstBreakup, taxable: boo
       ${taxable ? (inter ? `<td></td><td class="r">${num(t.igst)}</td>` : `<td></td><td class="r">${num(t.cgst)}</td><td></td><td class="r">${num(t.sgst)}</td>`) : ''}
       <td class="r">${num(sale.total)}</td>
     </tr>`;
-  return `<table class="items"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table>`;
+  return `<div class="table-scroll"><table class="items"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
 }
 
 function buildHsnSummary(sale: PrintableSale, breakup: GstBreakup) {
@@ -527,13 +549,13 @@ function buildHsnSummary(sale: PrintableSale, breakup: GstBreakup) {
       : `<td class="c">${formatRate(h.taxRate / 2)}</td><td class="r">${num(h.cgst)}</td><td class="c">${formatRate(h.taxRate / 2)}</td><td class="r">${num(h.sgst)}</td>`}
     <td class="r"><b>${num(h.tax)}</b></td></tr>`).join('');
   return `
-    <table class="hsn">
+    <div class="table-scroll"><table class="hsn">
       <thead>
         <tr><th rowspan="2">HSN/SAC</th><th rowspan="2" class="r">Taxable Value</th>${inter ? '<th colspan="2" class="c">IGST</th>' : '<th colspan="2" class="c">CGST</th><th colspan="2" class="c">SGST/UTGST</th>'}<th rowspan="2" class="r">Total Tax</th></tr>
         <tr>${(inter ? ['I'] : ['C', 'S']).map(() => '<th class="c sub">Rate</th><th class="r sub">Amount</th>').join('')}</tr>
       </thead>
       <tbody>${rows}</tbody>
-    </table>`;
+    </table></div>`;
 }
 
 function safeHexColor(value: string | undefined, fallback: string) {
@@ -575,6 +597,19 @@ function a4BaseCss(primary: string, secondary: string) {
     .sign .box .line{border-top:1px solid ${secondary};padding-top:4px;font-size:10.5px;color:#334155;font-weight:500}
     .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:600;letter-spacing:.6px;text-transform:uppercase}
     .brandfoot{margin-top:12px;padding-top:8px;border-top:1px dashed #cbd5e1;display:flex;justify-content:space-between;gap:12px;font-size:9.5px;color:#64748b}
+    .table-scroll{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+    @media screen and (max-width:640px){
+      .sheet{margin:0;border-radius:0;border-left:0;border-right:0;padding:12px !important}
+      .hero,.head{grid-template-columns:1fr !important;padding:14px !important;gap:10px !important}
+      .hero .doc,.doc{text-align:left !important;min-width:0 !important;width:100%}
+      .cards,.grid2,.bottom{grid-template-columns:1fr !important;gap:10px !important}
+      .grid2>div+div{border-left:0 !important;border-top:1px solid #cbd5e1}
+      .content{padding:12px !important}
+      .sign{flex-direction:column;align-items:flex-start !important}
+      .sign .box{width:100% !important;text-align:left !important}
+      .items th,.items td,.hsn th,.hsn td{padding:5px 6px;font-size:10.5px}
+      .brandfoot{flex-direction:column;gap:4px}
+    }
   `;
 }
 
@@ -631,7 +666,7 @@ function partyBlock(sale: PrintableSale, shop: PrintableShop, kind: ReturnType<t
   };
 }
 
-function buildClassicGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, autoPrint: boolean) {
+function buildClassicGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, autoPrint: boolean, showToolbar = false) {
   const kind = documentKind(sale, shop);
   const breakup = computeGstBreakup(sale);
   const logo = safeLogo(shop.logo);
@@ -688,10 +723,10 @@ function buildClassicGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, au
     ${kind.taxable && breakup.totals.tax > 0 ? buildHsnSummary(sale, breakup) : ''}
     ${a4Bottom(sale, shop, breakup, kind)}
   </div>`;
-  return wrapDocument(`${kind.title} ${sale.number}`, css, body, autoPrint);
+  return wrapDocument(`${kind.title} ${sale.number}`, css, body, autoPrint, showToolbar);
 }
 
-function buildModernGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, autoPrint: boolean) {
+function buildModernGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, autoPrint: boolean, showToolbar = false) {
   const kind = documentKind(sale, shop);
   const breakup = computeGstBreakup(sale);
   const logo = safeLogo(shop.logo);
@@ -760,7 +795,7 @@ function buildModernGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, aut
       ${a4Bottom(sale, shop, breakup, kind)}
     </div>
   </div>`;
-  return wrapDocument(`Invoice ${sale.number}`, css, body, autoPrint);
+  return wrapDocument(`Invoice ${sale.number}`, css, body, autoPrint, showToolbar);
 }
 
 /* ------------------------------------------------------------------ */
@@ -770,26 +805,39 @@ function buildModernGstInvoiceHtml(sale: PrintableSale, shop: PrintableShop, aut
 export function buildInvoiceHtml(
   sale: PrintableSale,
   shop: PrintableShop,
-  options?: { template?: InvoiceTemplateId; paperWidth?: ThermalPaperWidth; autoPrint?: boolean },
+  options?: { template?: InvoiceTemplateId; paperWidth?: ThermalPaperWidth; autoPrint?: boolean; showToolbar?: boolean },
 ) {
   const template = options?.template || 'thermal';
   const autoPrint = options?.autoPrint ?? true;
-  if (template === 'classic-gst') return buildClassicGstInvoiceHtml(sale, shop, autoPrint);
-  if (template === 'modern-gst') return buildModernGstInvoiceHtml(sale, shop, autoPrint);
+  const showToolbar = options?.showToolbar ?? false;
+  if (template === 'classic-gst') return buildClassicGstInvoiceHtml(sale, shop, autoPrint, showToolbar);
+  if (template === 'modern-gst') return buildModernGstInvoiceHtml(sale, shop, autoPrint, showToolbar);
   const paperWidth = options?.paperWidth || '80mm';
-  return wrapDocument(sale.number, getThermalBaseCss(paperWidth), buildThermalReceiptBodyHtml(sale, shop), autoPrint);
+  return wrapDocument(sale.number, getThermalBaseCss(paperWidth), buildThermalReceiptBodyHtml(sale, shop), autoPrint, showToolbar);
 }
 
-export function buildKotHtml(order: any, options?: { paperWidth?: ThermalPaperWidth; shopName?: string; autoPrint?: boolean }) {
+export function buildKotHtml(order: any, options?: { paperWidth?: ThermalPaperWidth; shopName?: string; autoPrint?: boolean; showToolbar?: boolean }) {
   const orderNumber = order.orderNumber || order.number || 'Offline order';
-  return wrapDocument(`KOT ${orderNumber}`, getThermalBaseCss(options?.paperWidth || '80mm'), buildKotSectionHtml(order, options?.shopName), options?.autoPrint ?? true);
+  return wrapDocument(`KOT ${orderNumber}`, getThermalBaseCss(options?.paperWidth || '80mm'), buildKotSectionHtml(order, options?.shopName), options?.autoPrint ?? true, options?.showToolbar ?? false);
+}
+
+/** Prints a report (e.g. day-end) using the thermal receipt layout. */
+export function printReportDocument(title: string, bodyHtml: string, options?: { paperWidth?: ThermalPaperWidth }) {
+  openPrintPopup(wrapDocument(title, getThermalBaseCss(options?.paperWidth || '80mm'), bodyHtml, true, true), 420, 760, { title, kind: 'bill' });
 }
 
 export function printKitchenOrderTicket(
   order: any,
   options?: { paperWidth?: ThermalPaperWidth; shopName?: string },
 ) {
-  openPrintPopup(buildKotHtml(order, options), 420, 700);
+  const orderNumber = order.orderNumber || order.number || 'Offline order';
+  const sale = order?.items && order?.number ? (order as PrintableSale) : websiteOrderToPrintableSale(order);
+  openPrintPopup(
+    buildKotHtml(order, { ...options, showToolbar: true }),
+    420,
+    700,
+    { title: `KOT · ${orderNumber}`, sale, kind: 'kot' },
+  );
 }
 
 export function printInvoiceDocument(
@@ -798,9 +846,10 @@ export function printInvoiceDocument(
   options?: { template?: InvoiceTemplateId; paperWidth?: ThermalPaperWidth },
 ) {
   const template = options?.template || 'thermal';
-  const html = buildInvoiceHtml(sale, shop, { ...options, autoPrint: true });
-  if (template === 'thermal') openPrintPopup(html, 420, 760);
-  else openPrintPopup(html, 900, 960);
+  const html = buildInvoiceHtml(sale, shop, { ...options, autoPrint: true, showToolbar: true });
+  const meta = { title: `Bill ${sale.number}`, sale, kind: 'bill' as const };
+  if (template === 'thermal') openPrintPopup(html, 420, 760, meta);
+  else openPrintPopup(html, 900, 960, meta);
 }
 
 export function printKotAndBill(
@@ -814,8 +863,73 @@ export function printKotAndBill(
     getThermalBaseCss(paperWidth),
     `<div class="page-break">${buildKotSectionHtml(sale, shop.name)}</div>${buildThermalReceiptBodyHtml(sale, shop)}`,
     true,
+    true,
   );
-  openPrintPopup(html, 420, 800);
+  openPrintPopup(html, 420, 800, { title: `KOT + Bill ${sale.number}`, sale, kind: 'kot-and-bill' });
+}
+
+/** Converts a backend/website Order object into a PrintableSale for thermal/GST invoice rendering. */
+export function websiteOrderToPrintableSale(order: any): PrintableSale {
+  const items = Array.isArray(order?.items)
+    ? order.items.map((item: any) => ({
+        productId: item.productId || item.id,
+        name: String(item.name || 'Item'),
+        quantity: Number(item.quantity || 1),
+        price: Number(item.unitPrice ?? item.price ?? 0),
+        hsn: item.sku || item.hsn || '',
+        unit: item.unit || 'pcs',
+        note: item.note,
+      }))
+    : [];
+  const subtotal = Number(order?.subtotal ?? items.reduce((s: number, i: any) => s + i.price * i.quantity, 0));
+  const discount = Number(order?.discountTotal ?? order?.discount ?? 0);
+  const gst = Number(order?.taxTotal ?? order?.gst ?? 0);
+  const total = Number(order?.total ?? round2(Math.max(0, subtotal - discount + gst)));
+  const taxable = Math.max(0, subtotal - discount);
+  const inferredRate = taxable > 0 && gst > 0 ? round2((gst / taxable) * 100) : Number(items[0]?.taxRate ?? 0);
+  const paymentStatus = String(order?.paymentStatus || '').toUpperCase();
+  return {
+    id: String(order?.id || ''),
+    number: String(order?.invoice?.invoiceNumber || order?.orderNumber || order?.number || 'WEB-ORDER'),
+    date: String(order?.orderDate || order?.createdAt || new Date().toISOString()),
+    customer: String(order?.customer?.name || order?.customerName || 'Website customer'),
+    phone: String(order?.customer?.phone || order?.customer?.mobile || order?.customerPhone || ''),
+    customerAddress: order?.customer?.address || '',
+    customerGstin: order?.customer?.gstin || '',
+    items,
+    subtotal,
+    discount,
+    taxRate: inferredRate,
+    gst,
+    total,
+    paid: paymentStatus === 'PAID' ? total : 0,
+    method: String(order?.paymentMethod || (paymentStatus === 'PAID' ? 'Online' : 'Pending')),
+    orderType: String(order?.website?.name || 'Website order'),
+    note: order?.orderStatus ? `Website status: ${order.orderStatus}` : undefined,
+    sync: 'synced',
+  };
+}
+
+/** Formats a clean WhatsApp / Share bill summary string for mobile & desktop sharing. */
+export function buildInvoiceShareText(sale: PrintableSale, shop: PrintableShop): string {
+  const lines = (sale.items || []).map((item) => `• ${item.name} × ${item.quantity} = ${formatInr(item.quantity * item.price)}`);
+  return [
+    `*${shop.name}*`,
+    shop.gstin ? `GSTIN: ${shop.gstin}` : '',
+    `Bill No: *${sale.number}*`,
+    `Date: ${formatDate(sale.date)} ${formatTime(sale.date)}`,
+    `Customer: ${sale.customer}${sale.phone ? ` (${sale.phone})` : ''}`,
+    '',
+    ...lines,
+    '',
+    sale.discount > 0 ? `Discount: -${formatInr(sale.discount)}` : '',
+    sale.gst > 0 ? `Tax (GST): ${formatInr(sale.gst)}` : '',
+    `*Total: ${formatInr(sale.total)}*`,
+    `Payment: ${sale.method}`,
+    shop.upiId ? `UPI ID: ${shop.upiId}` : '',
+    '',
+    shop.footerNote || 'Thank you for your business!',
+  ].filter((line) => line !== undefined && line !== null && !(line === '' && false)).join('\n');
 }
 
 /** Demo sale used for live template previews in settings. */

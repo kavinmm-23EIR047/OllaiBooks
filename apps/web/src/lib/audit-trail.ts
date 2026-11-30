@@ -11,6 +11,9 @@
 export type AuditAction =
   | 'sale.created'
   | 'sale.printed'
+  | 'sale.voided'
+  | 'kot.printed'
+  | 'report.dayend'
   | 'sync.queued'
   | 'sync.success'
   | 'sync.failed'
@@ -98,7 +101,7 @@ export function verifyAuditChain(log: AuditEntry[] | undefined): { ok: boolean; 
 }
 
 export function auditSeverity(action: AuditAction): AuditSeverity {
-  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed') return 'danger';
+  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided') return 'danger';
   if (action === 'sync.blocked_offline' || action === 'network.offline' || action === 'product.archived') return 'warning';
   if (action === 'sync.success' || action === 'sale.created' || action === 'network.online') return 'success';
   return 'info';
@@ -107,6 +110,9 @@ export function auditSeverity(action: AuditAction): AuditSeverity {
 export const AUDIT_LABELS: Record<AuditAction, string> = {
   'sale.created': 'Bill saved',
   'sale.printed': 'Printed',
+  'sale.voided': 'Bill cancelled',
+  'kot.printed': 'KOT sent to kitchen',
+  'report.dayend': 'Day-end report',
   'sync.queued': 'Queued for sync',
   'sync.success': 'Synced to cloud',
   'sync.failed': 'Sync failed',

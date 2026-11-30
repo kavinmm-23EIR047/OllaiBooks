@@ -1,3 +1,5 @@
+import { loadMobileVaultSnapshot, saveMobileVaultSnapshot } from './native-app';
+
 export type OfflinePosData = {
   products?: unknown[];
   sales?: unknown[];
@@ -7,6 +9,8 @@ export type OfflinePosData = {
   businessType?: string;
   auditLog?: unknown[];
   reminders?: unknown[];
+  heldOrders?: unknown[];
+  pendingWebsiteUpdates?: unknown[];
   cloudBackupAt?: string | null;
   lastSyncedAt?: string | null;
   lastBackupAt?: string | null;
@@ -238,23 +242,40 @@ let writeQueue = Promise.resolve();
 
 export async function loadOfflinePosData(explicitTenantId?: string): Promise<{ data: OfflinePosData | null; mode: OfflineStorageMode }> {
   const key = workspaceKey(explicitTenantId);
+  const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
   try {
     const saved = await readIndexedData(key);
     if (saved) return { data: saved, mode: 'indexeddb' };
     const legacy = readLegacyData(explicitTenantId);
     if (legacy) {
-      await writeIndexedData(key, legacy);
+      await writeIndexedData(key, legacy).catch(() => undefined);
       return { data: legacy, mode: 'indexeddb' };
+    }
+    const nativeRaw = await loadMobileVaultSnapshot(tenantId);
+    if (nativeRaw) {
+      const nativeParsed = JSON.parse(nativeRaw) as OfflinePosData;
+      await writeIndexedData(key, nativeParsed).catch(() => undefined);
+      return { data: nativeParsed, mode: 'indexeddb' };
     }
     return { data: null, mode: 'indexeddb' };
   } catch {
-    return { data: readLegacyData(explicitTenantId), mode: 'localStorage' };
+    const legacy = readLegacyData(explicitTenantId);
+    if (legacy) return { data: legacy, mode: 'localStorage' };
+    try {
+      const nativeRaw = await loadMobileVaultSnapshot(tenantId);
+      if (nativeRaw) return { data: JSON.parse(nativeRaw) as OfflinePosData, mode: 'localStorage' };
+    } catch {
+      /* ignore */
+    }
+    return { data: null, mode: 'localStorage' };
   }
 }
 
 export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: string): Promise<OfflineStorageMode> {
   const key = workspaceKey(explicitTenantId);
+  const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
   const save = async (): Promise<OfflineStorageMode> => {
+    void saveMobileVaultSnapshot(tenantId, JSON.stringify(data));
     try {
       await writeIndexedData(key, data);
       return 'indexeddb';

@@ -27,4 +27,21 @@ describe('order invoice generation', () => {
     const service = new OrdersService({ $transaction: jest.fn((callback) => callback(tx)) } as any);
     await expect(service.generateInvoiceFromOrder('tenant-a', 'order-a')).resolves.toBe(linked);
   });
+
+  it('updates website order status and payment status within the tenant', async () => {
+    const updated = { id: 'order-a', orderStatus: 'DELIVERED', paymentStatus: 'PAID' };
+    const prisma: any = {
+      order: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'order-a' }),
+        update: jest.fn().mockResolvedValue(updated),
+      },
+    };
+    const service = new OrdersService(prisma);
+    await expect(service.updateOrderStatus('tenant-a', 'order-a', { orderStatus: 'DELIVERED', paymentStatus: 'PAID' })).resolves.toBe(updated);
+    expect(prisma.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-a' },
+      data: { orderStatus: 'DELIVERED', paymentStatus: 'PAID' },
+      include: { customer: true, items: true, website: true, invoice: true },
+    });
+  });
 });

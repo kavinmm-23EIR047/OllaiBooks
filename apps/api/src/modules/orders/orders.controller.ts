@@ -1,9 +1,16 @@
-import { Controller, Get, Post, Param, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { TenantGuard } from '../../auth/tenant.guard';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { PermissionsGuard, RequirePermissions } from '../../auth/permissions.guard';
 import { CurrentTenantId } from '../../auth/current-user.decorator';
+import { ZodValidationPipe } from '../../common/zod-validation.pipe';
+import { z } from 'zod';
+
+const UpdateOrderStatusSchema = z.object({
+  orderStatus: z.enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED']).optional(),
+  paymentStatus: z.enum(['PENDING', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'FAILED', 'REFUNDED']).optional(),
+}).strict();
 
 @Controller('api/v1/orders')
 @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
@@ -35,5 +42,15 @@ export class OrdersController {
     @Param('id') id: string,
   ) {
     return this.ordersService.generateInvoiceFromOrder(tenantId, id);
+  }
+
+  @Patch(':id/status')
+  @RequirePermissions('order:read')
+  async updateStatus(
+    @CurrentTenantId() tenantId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateOrderStatusSchema)) body: z.infer<typeof UpdateOrderStatusSchema>,
+  ) {
+    return this.ordersService.updateOrderStatus(tenantId, id, body);
   }
 }

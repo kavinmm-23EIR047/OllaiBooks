@@ -55,6 +55,24 @@ export class OrdersService {
     return order;
   }
 
+  async updateOrderStatus(
+    tenantId: string,
+    orderId: string,
+    input: { orderStatus?: 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'RETURNED'; paymentStatus?: 'PENDING' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'FAILED' | 'REFUNDED' },
+  ) {
+    const existing = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { id: true } });
+    if (!existing) throw new NotFoundException('Order not found');
+    const data: Prisma.OrderUpdateInput = {};
+    if (input.orderStatus) data.orderStatus = input.orderStatus;
+    if (input.paymentStatus) data.paymentStatus = input.paymentStatus;
+    if (!Object.keys(data).length) throw new BadRequestException('Provide orderStatus or paymentStatus to update');
+    return this.prisma.order.update({
+      where: { id: existing.id },
+      data,
+      include: { customer: true, items: true, website: true, invoice: true },
+    });
+  }
+
   async generateInvoiceFromOrder(tenantId: string, orderId: string) {
     try {
       return await this.prisma.$transaction(async (tx) => {

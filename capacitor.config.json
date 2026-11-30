@@ -15,5 +15,12 @@
   "ios": {
     "contentInset": "always"
   },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#0169fe",
+      "showSpinner": false
+    }
+  },
   "appendUserAgent": "OllaiBooksApp"
 }

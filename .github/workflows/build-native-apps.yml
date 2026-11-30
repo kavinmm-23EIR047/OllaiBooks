@@ -62,7 +62,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Install Capacitor
-        run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/splash-screen@7
       - name: Add & Sync Android Project
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
@@ -74,8 +74,8 @@ jobs:
           grep -q WRITE_EXTERNAL_STORAGE "$MANIFEST" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n</manifest>#' "$MANIFEST"
           grep -q requestLegacyExternalStorage "$MANIFEST" || sed -i 's#<application#<application android:requestLegacyExternalStorage="true"#' "$MANIFEST"
           grep -n "EXTERNAL_STORAGE\|requestLegacyExternalStorage" "$MANIFEST"
-      - name: Generate Android App Icons
-        run: npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0066ff' --assetPath assets || echo "::warning::App icon generation failed; using default icons"
+      - name: Generate Android App Icons & Splash
+        run: npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0169fe' --splashBackgroundColor '#0169fe' --assetPath assets
       - name: Build Android APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew --init-script ../scripts/android-kotlin-dependencies.gradle assembleDebug
@@ -95,7 +95,7 @@ jobs:
         with:
           node-version: '20'
       - name: Install Capacitor iOS
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 @capacitor/filesystem@7
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/splash-screen@7
       - name: Add & Sync iOS Project
         run: |
           # `cap add` runs `pod install`, which can fail if the template's iOS target
@@ -113,8 +113,8 @@ jobs:
           PLIST=ios/App/App/Info.plist
           /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$PLIST"
-      - name: Generate iOS App Icons
-        run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0066ff' --assetPath assets || echo "::warning::App icon generation failed; using default icons"
+      - name: Generate iOS App Icons & Splash
+        run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0169fe' --splashBackgroundColor '#0169fe' --assetPath assets
       - name: Build Unsigned iOS IPA
         run: |
           if [ -d "ios/App/App.xcworkspace" ]; then

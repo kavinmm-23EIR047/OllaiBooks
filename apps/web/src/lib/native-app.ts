@@ -34,6 +34,14 @@ declare global {
       Plugins?: {
         Filesystem?: {
           writeFile: (opts: { path: string; data: string; directory: string; encoding?: string; recursive?: boolean }) => Promise<{ uri?: string }>;
+          readFile?: (opts: { path: string; directory: string; encoding?: string }) => Promise<{ data?: string }>;
+          readdir?: (opts: { path: string; directory: string }) => Promise<{ files?: Array<string | { name: string; size?: number; mtime?: number; uri?: string }> }>;
+          getUri?: (opts: { path: string; directory: string }) => Promise<{ uri?: string }>;
+          checkPermissions?: () => Promise<{ publicStorage?: string }>;
+          requestPermissions?: () => Promise<{ publicStorage?: string }>;
+        };
+        Share?: {
+          share: (opts: { title?: string; text?: string; url?: string; files?: string[]; dialogTitle?: string }) => Promise<unknown>;
         };
       };
     };
@@ -51,7 +59,7 @@ export async function saveMobileDocumentFile(input: {
   subPath?: string;
   fileName: string;
   data: string;
-}): Promise<{ ok: boolean; path?: string; error?: string }> {
+}): Promise<{ ok: boolean; path?: string; uri?: string; directory?: 'DOCUMENTS' | 'DATA'; error?: string }> {
   if (typeof window === 'undefined' || !isAndroidApp()) return { ok: false, error: 'Not a mobile app' };
   const fs = window.Capacitor?.Plugins?.Filesystem;
   if (!fs || typeof fs.writeFile !== 'function') {
@@ -60,17 +68,163 @@ export async function saveMobileDocumentFile(input: {
   const relPath = ['ollaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
     .filter(Boolean)
     .join('/');
-  try {
-    await fs.writeFile({
+
+  const tryWrite = async (directory: 'DOCUMENTS' | 'DATA') => {
+    const res = await fs.writeFile({
       path: relPath,
       data: input.data,
-      directory: 'DOCUMENTS',
+      directory,
       encoding: 'utf8',
       recursive: true,
     });
-    return { ok: true, path: `Documents/${relPath}` };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Could not write to Documents folder.' };
+    return {
+      ok: true as const,
+      directory,
+      uri: res?.uri,
+      path: directory === 'DOCUMENTS' ? `Documents/${relPath}` : `App Storage/${relPath}`,
+    };
+  };
+
+  try {
+    return await tryWrite('DOCUMENTS');
+  } catch (firstErr) {
+    try {
+      await fs.requestPermissions?.();
+      return await tryWrite('DOCUMENTS');
+    } catch {
+      try {
+        return await tryWrite('DATA');
+      } catch (fallbackErr) {
+        const err = fallbackErr || firstErr;
+        return { ok: false, error: err instanceof Error ? err.message : 'Could not write to phone storage.' };
+      }
+    }
+  }
+}
+
+export interface MobileSavedFile {
+  name: string;
+  path: string;
+  directory: 'DOCUMENTS' | 'DATA';
+  uri?: string;
+  size?: number;
+}
+
+export async function listMobileDocumentFiles(
+  business?: string,
+  folder: 'Invoices' | 'Backups' = 'Backups',
+): Promise<MobileSavedFile[]> {
+  if (typeof window === 'undefined' || !isAndroidApp()) return [];
+  const fs = window.Capacitor?.Plugins?.Filesystem;
+  if (!fs || typeof fs.readdir !== 'function') return [];
+  const basePath = `ollaiBooks/${safeSegment(business, 'My Business')}/${folder}`;
+  const results: MobileSavedFile[] = [];
+  for (const directory of ['DOCUMENTS', 'DATA'] as const) {
+    try {
+      const res = await fs.readdir({ path: basePath, directory });
+      for (const entry of res?.files || []) {
+        const name = typeof entry === 'string' ? entry : entry.name;
+        if (!name || name.startsWith('.')) continue;
+        const fullRel = `${basePath}/${name}`;
+        let uri = typeof entry === 'string' ? undefined : entry.uri;
+        if (!uri && typeof fs.getUri === 'function') {
+          try { uri = (await fs.getUri({ path: fullRel, directory }))?.uri; } catch { /* ignore */ }
+        }
+        results.push({
+          name,
+          path: directory === 'DOCUMENTS' ? `Documents/${fullRel}` : `App Storage/${fullRel}`,
+          directory,
+          uri,
+          size: typeof entry === 'string' ? undefined : entry.size,
+        });
+      }
+    } catch {
+      /* directory may not exist yet */
+    }
+  }
+  return results.reverse();
+}
+
+export async function shareMobileDocumentOrText(input: {
+  title: string;
+  text: string;
+  fileName?: string;
+  fileData?: string;
+  business?: string;
+}): Promise<{ ok: boolean; method: 'capacitor-share' | 'web-share' | 'none' }> {
+  if (typeof window === 'undefined') return { ok: false, method: 'none' };
+  const sharePlugin = window.Capacitor?.Plugins?.Share;
+  const fs = window.Capacitor?.Plugins?.Filesystem;
+  if (sharePlugin && typeof sharePlugin.share === 'function') {
+    let fileUri: string | undefined;
+    if (input.fileName && input.fileData && fs && typeof fs.writeFile === 'function') {
+      try {
+        const cachePath = `share/${safeSegment(input.fileName, 'document.html')}`;
+        const written = await fs.writeFile({
+          path: cachePath,
+          data: input.fileData,
+          directory: 'CACHE',
+          encoding: 'utf8',
+          recursive: true,
+        });
+        fileUri = written?.uri;
+      } catch {
+        /* share text only if cache file write fails */
+      }
+    }
+    try {
+      await sharePlugin.share({
+        title: input.title,
+        text: input.text,
+        ...(fileUri ? { files: [fileUri] } : {}),
+        dialogTitle: input.title,
+      });
+      return { ok: true, method: 'capacitor-share' };
+    } catch {
+      /* user cancelled or unavailable */
+    }
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: input.title, text: input.text });
+      return { ok: true, method: 'web-share' };
+    } catch {
+      /* cancelled */
+    }
+  }
+  return { ok: false, method: 'none' };
+}
+
+export async function saveMobileVaultSnapshot(tenantId: string, payloadJson: string): Promise<void> {
+  if (typeof window === 'undefined' || !isAndroidApp() || !tenantId) return;
+  const fs = window.Capacitor?.Plugins?.Filesystem;
+  if (!fs || typeof fs.writeFile !== 'function') return;
+  try {
+    await fs.writeFile({
+      path: `ollaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      data: payloadJson,
+      directory: 'DATA',
+      encoding: 'utf8',
+      recursive: true,
+    });
+  } catch {
+    /* best effort mirror */
+  }
+}
+
+export async function loadMobileVaultSnapshot(tenantId: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !isAndroidApp() || !tenantId) return null;
+  const fs = window.Capacitor?.Plugins?.Filesystem;
+  if (!fs || typeof fs.readFile !== 'function') return null;
+  try {
+    const res = await fs.readFile({
+      path: `ollaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      directory: 'DATA',
+      encoding: 'utf8',
+    });
+    return typeof res?.data === 'string' && res.data ? res.data : null;
+  } catch {
+    return null;
   }
 }
 
@@ -112,7 +266,11 @@ export function nativePlatformLabel() {
     const p = window.electronAPI!.platform;
     return p === 'darwin' ? 'macOS app' : p === 'win32' ? 'Windows app' : 'Desktop app';
   }
-  if (isAndroidApp()) return 'Android app';
+  if (isAndroidApp()) {
+    const capPlatform = window.Capacitor?.getPlatform?.();
+    return capPlatform === 'ios' ? 'iPhone / iPad app' : 'Android app';
+  }
+  if (isMobileAppShell()) return 'Mobile app';
   return 'Web browser';
 }
 
@@ -128,4 +286,5 @@ export const DOWNLOADS = {
   windows: '/download?platform=windows',
   android: '/download?platform=android',
   mac: '/download?platform=mac',
+  ios: '/download?platform=ios',
 };

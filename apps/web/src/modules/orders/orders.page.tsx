@@ -5,18 +5,18 @@ import { WorkspaceHeader } from '@/components/workspace/header';
 import { WorkspaceTablePanel } from '@/components/workspace/table';
 import { WorkspaceStatusBadge } from '@/components/workspace/status';
 import { formatMoney, formatDate } from '@/lib/utils';
-import { Zap, CheckCircle, ShieldCheck, Search, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Printer, WifiOff } from 'lucide-react';
+import { Zap, CheckCircle, ShieldCheck, Search, ChevronDown, ChevronLeft, ChevronRight, Printer, WifiOff, FileText, Check } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
-import { AiSymbol } from '@/components/ui/ai-symbol';
 import { getOfflineCache, clearOfflineCache } from '@/lib/offline-invoices';
 import { loadOfflinePosData, saveEncryptedCache, loadEncryptedCache } from '@/lib/offline-pos-storage';
-import { printKitchenOrderTicket } from '@/lib/print-documents';
+import { printInvoiceDocument, printKitchenOrderTicket, websiteOrderToPrintableSale } from '@/lib/print-documents';
 import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
 
 export function OrdersPage() {
   const [orders, setOrders] = React.useState<any[]>([]);
   const [shopOrders, setShopOrders] = React.useState<any[]>([]);
+  const [shopMeta, setShopMeta] = React.useState<{ name: string; phone: string; address: string; gstin?: string }>({ name: 'ollaiBooks Store', phone: '', address: '' });
   const [sourceTab, setSourceTab] = React.useState<OrderBookTab | 'all'>('all');
   const [error, setError] = React.useState('');
   const [simulating, setSimulating] = React.useState(false);
@@ -34,34 +34,63 @@ export function OrdersPage() {
   const pageCount = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const pageOrders = filteredOrders.slice((Math.min(page, pageCount) - 1) * pageSize, Math.min(page, pageCount) * pageSize);
 
+  const mergeLocalAndCloudShopOrders = React.useCallback((localList: any[], cloudList: any[]) => {
+    const byId = new Map<string, any>();
+    for (const item of [...cloudList, ...localList]) {
+      if (item?.id) byId.set(String(item.id), item);
+    }
+    return Array.from(byId.values());
+  }, []);
+
   React.useEffect(() => {
-    // Shop/POS bills are read straight from the encrypted offline vault
+    // Shop/POS bills are read from the encrypted offline vault and merged with synced cloud POS sales
     const refreshShopOrders = () => {
       loadOfflinePosData()
-        .then(({ data }) => setShopOrders(Array.isArray(data?.sales) ? data.sales : getOfflineCache<any[]>('shop-orders', [])))
-        .catch(() => setShopOrders(getOfflineCache<any[]>('shop-orders', [])));
+        .then(({ data }) => {
+          const localSales = Array.isArray(data?.sales) ? data.sales : getOfflineCache<any[]>('shop-orders', []);
+          if (data?.shop && typeof data.shop.name === 'string') {
+            setShopMeta({
+              name: String(data.shop.name || 'ollaiBooks Store'),
+              phone: String(data.shop.phone || ''),
+              address: String(data.shop.address || ''),
+              gstin: typeof data.shop.gstin === 'string' ? data.shop.gstin : undefined,
+            });
+          }
+          setShopOrders(prev => mergeLocalAndCloudShopOrders(localSales, prev));
+        })
+        .catch(() => setShopOrders(prev => mergeLocalAndCloudShopOrders(getOfflineCache<any[]>('shop-orders', []), prev)));
     };
     refreshShopOrders();
     window.addEventListener('storage', refreshShopOrders);
     window.addEventListener('focus', refreshShopOrders);
     return () => { window.removeEventListener('storage', refreshShopOrders); window.removeEventListener('focus', refreshShopOrders); };
-  }, []);
+  }, [mergeLocalAndCloudShopOrders]);
 
   const load = React.useCallback(() => {
-    ApiClient.get<any>('/orders?limit=100')
-      .then((data) => {
-        setOrders(data.items || []);
-        void saveEncryptedCache('website-orders', { items: data.items || [], savedAt: new Date().toISOString() }).catch(() => undefined);
+    Promise.allSettled([
+      ApiClient.get<any>('/orders?limit=100'),
+      ApiClient.get<{ items: any[] }>('/offline-pos/sales'),
+    ]).then(async ([ordersRes, posSalesRes]) => {
+      if (ordersRes.status === 'fulfilled') {
+        const items = ordersRes.value.items || [];
+        setOrders(items);
+        void saveEncryptedCache('website-orders', { items, savedAt: new Date().toISOString() }).catch(() => undefined);
         clearOfflineCache('orders');
         setIsOnline(true);
-      })
-      .catch(async (reason) => {
+      } else {
         const cached = await loadEncryptedCache<{ items: any[] } | null>('website-orders', null);
         setOrders(cached?.items || getOfflineCache<any[]>('orders', []));
+        const reason = ordersRes.reason;
         if (!navigator.onLine || reason instanceof TypeError) setIsOnline(false);
-        else setError(reason.message || 'Could not load orders.');
-      });
-  }, []);
+        else setError(reason?.message || 'Could not load orders.');
+      }
+
+      if (posSalesRes.status === 'fulfilled' && Array.isArray(posSalesRes.value?.items)) {
+        const cloudPosSales = posSalesRes.value.items.map((sale: any) => ({ ...sale, sync: 'synced' }));
+        setShopOrders(prev => mergeLocalAndCloudShopOrders(prev, cloudPosSales));
+      }
+    });
+  }, [mergeLocalAndCloudShopOrders]);
 
   React.useEffect(() => {
     load();
@@ -102,6 +131,16 @@ export function OrdersPage() {
     setError('');
     try {
       await ApiClient.post(`/orders/${orderId}/generate-invoice`);
+      await load();
+    } catch (reason: any) {
+      setError(reason.message);
+    }
+  }
+
+  async function updateStatus(orderId: string, orderStatus: string, paymentStatus?: string) {
+    setError('');
+    try {
+      await ApiClient.patch(`/orders/${orderId}/status`, { orderStatus, ...(paymentStatus ? { paymentStatus } : {}) });
       await load();
     } catch (reason: any) {
       setError(reason.message);
@@ -152,7 +191,11 @@ export function OrdersPage() {
       )}
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Order source">
-        {([{ id: 'all', label: `All orders · ${orderBook.length}` }, { id: 'shop', label: `Shop orders · ${shopOrders.length}` }, { id: 'website', label: `Online orders · ${orders.length}` }] as const).map(tab => <button key={tab.id} role="tab" aria-selected={sourceTab === tab.id} onClick={() => setSourceTab(tab.id)} className={`rounded-xl border px-4 py-2 text-xs font-bold transition ${sourceTab === tab.id ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{tab.label}</button>)}
+        {([
+          { id: 'website', label: `Website Orders · ${orders.length}` },
+          { id: 'shop', label: `Shop Orders · ${shopOrders.length}` },
+          { id: 'all', label: `All Orders · ${orderBook.length}` },
+        ] as const).map(tab => <button key={tab.id} role="tab" aria-selected={sourceTab === tab.id} onClick={() => setSourceTab(tab.id)} className={`rounded-xl border px-4 py-2 text-xs font-bold transition ${sourceTab === tab.id ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{tab.label}</button>)}
       </div>
 
       {/* Search & filter toolbar */}
@@ -256,21 +299,48 @@ export function OrdersPage() {
                   >
                     <Printer className="h-3.5 w-3.5" /> Print KOT
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        const printable = entry.source === 'shop' ? entry.raw : websiteOrderToPrintableSale(entry.raw);
+                        printInvoiceDocument(printable, shopMeta, { template: 'classic-gst' });
+                      } catch (reason: any) {
+                        setError(reason.message || 'Could not open invoice preview.');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> Bill
+                  </button>
                   {entry.source === 'shop' ? (
-                    <a href="/offline-pos" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">Open offline POS</a>
-                  ) : entry.raw.invoiceId ? (
-                    <span className="inline-flex items-center text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                      <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
-                      Invoice Linked
-                    </span>
+                    <a href="/offline-pos" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">Open POS</a>
                   ) : (
-                    <button
-                      onClick={() => generate(entry.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition active:scale-95"
-                    >
-                      <Zap className="h-3 w-3" />
-                      1-Click Bill
-                    </button>
+                    <>
+                      {String(entry.raw.orderStatus || '').toUpperCase() !== 'DELIVERED' && (
+                        <button
+                          type="button"
+                          onClick={() => void updateStatus(entry.id, String(entry.raw.orderStatus || '').toUpperCase() === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', String(entry.raw.orderStatus || '').toUpperCase() === 'PENDING' ? undefined : 'PAID')}
+                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <Check className="h-3 w-3" /> {String(entry.raw.orderStatus || '').toUpperCase() === 'PENDING' ? 'Confirm' : 'Mark Paid'}
+                        </button>
+                      )}
+                      {entry.raw.invoiceId ? (
+                        <span className="inline-flex items-center text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                          <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
+                          Invoice Linked
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => generate(entry.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition active:scale-95"
+                        >
+                          <Zap className="h-3 w-3" />
+                          1-Click Bill
+                        </button>
+                      )}
+                    </>
                   )}
                   </div>
                 </td>

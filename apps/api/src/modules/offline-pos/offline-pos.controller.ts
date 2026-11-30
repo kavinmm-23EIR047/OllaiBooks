@@ -23,6 +23,7 @@ const SnapshotSchema = z.object({
     taxEnabled: z.boolean().optional(),
     taxRate: z.number().min(0).max(100).optional(),
     auditLog: z.array(z.unknown()).max(20000).optional(),
+    heldOrders: z.array(z.unknown()).max(1000).optional(),
   }).strict(),
   updatedAt: z.string().datetime().optional(),
 });

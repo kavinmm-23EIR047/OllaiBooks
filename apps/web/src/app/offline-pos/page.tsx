@@ -5,13 +5,13 @@ import { BrandLogo } from '@/components/ui/brand-logo';
 import { useRouter } from 'next/navigation';
 import {
   Activity, Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, BadgeIndianRupee, Banknote,
-  Check, ChevronDown, CircleHelp, Cloud, CloudOff, Download, LogOut,
-  FileSpreadsheet, IndianRupee, Menu, Minus, Package, Plus, Printer,
+  Check, ChevronDown, CircleHelp, Cloud, CloudOff, Download, Globe, LogOut,
+  FileSpreadsheet, IndianRupee, Menu, Minus, Package, PauseCircle, Plus, Printer,
   Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Trash2, Wifi, WifiOff, X,
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
   QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
   Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
-  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound
+  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound, Eye
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import {
@@ -43,6 +43,12 @@ import {
   printKitchenOrderTicket,
   printInvoiceDocument,
   printKotAndBill,
+  printReportDocument,
+  buildKotHtml,
+  registerInvoiceViewer,
+  websiteOrderToPrintableSale,
+  buildInvoiceShareText,
+  type PrintableSale,
   type InvoiceTemplateId,
   type ThermalPaperWidth,
 } from '@/lib/print-documents';
@@ -50,8 +56,19 @@ import { buildInvoiceHtml, buildSampleSale, type GstRegistrationType } from '@/l
 import { INDIAN_GST_STATES, detectGstState, isInterstateGst } from '@/lib/gst-utils';
 import { appendAudit, verifyAuditChain, auditSeverity, AUDIT_LABELS, type AuditEntry, type AuditAction } from '@/lib/audit-trail';
 import { useToasts, ToastStack } from '@/components/ui/pos-toast';
-import { getDesktopBridge, isAndroidApp, isNativeApp, nativePlatformLabel, saveMobileDocumentFile, SUPPORT, type DesktopPaths } from '@/lib/native-app';
+import {
+  getDesktopBridge, isAndroidApp, isNativeApp, nativePlatformLabel,
+  saveMobileDocumentFile, listMobileDocumentFiles, shareMobileDocumentOrText,
+  SUPPORT, type DesktopPaths, type MobileSavedFile,
+} from '@/lib/native-app';
 import { DownloadAppGate } from '@/components/native/download-app-gate';
+import {
+  ItemOptionsModal, SplitPaymentEditor, TablesBoard, DayEndReportModal, BILLING_SHORTCUTS,
+  useKeyboardShortcuts, lineKeyOf, parseOptions, formatOptions, splitRemaining, describePayments,
+  playNewOrderChime,
+  type ConfiguredItem, type ItemOption, type PaymentPart, type RunningTable,
+} from './restaurant-tools';
+import { Ban, LayoutGrid } from 'lucide-react';
 import {
   OfflineCounterIllustration, SyncCloudIllustration, EmptyCartIllustration,
   AuditShieldIllustration, LogoUploadIllustration,
@@ -75,15 +92,27 @@ export interface Product {
   extra?: string;
   purchaseBill?: { name: string; type: string; dataUrl: string };
   stockMovements?: Array<{ id: string; date: string; direction: 'IN' | 'OUT'; quantity: number; reason: string }>;
+  /** Choose-one options that set the price, e.g. Half / Full. */
+  variants?: ItemOption[];
+  /** Optional extras that add to the price, e.g. Cheese +20. */
+  addons?: ItemOption[];
 }
 
 export interface LineItem {
   productId: string;
+  /** Set for lines with a variant / add-ons / note, so they don't merge with plain lines. */
+  lineId?: string;
   name: string;
   quantity: number;
   price: number;
   hsn?: string;
   unit?: string;
+  variant?: string;
+  addons?: ItemOption[];
+  /** Kitchen note, printed on the KOT. */
+  note?: string;
+  /** Quantity already sent to the kitchen (running tables print only the new items). */
+  kotQty?: number;
 }
 
 export interface Sale {
@@ -111,6 +140,37 @@ export interface Sale {
   sync: 'pending' | 'synced';
   syncedAt?: string;
   filePath?: string;
+  websiteOrderId?: string;
+  /** Split payment parts, e.g. Cash ₹200 + UPI ₹150. */
+  payments?: PaymentPart[];
+  /** Cancelled bills stay in history for audit but are excluded from sales totals. */
+  status?: 'void';
+  voidReason?: string;
+  voidedAt?: string;
+}
+
+interface HeldOrder {
+  id: string;
+  label: string;
+  createdAt: string;
+  orderType: string;
+  tableNumber?: string;
+  customer: string;
+  phone: string;
+  note: string;
+  items: LineItem[];
+  discount: number;
+  discountMode?: 'flat' | 'percent';
+  websiteOrderId?: string;
+}
+
+interface PendingWebsiteUpdate {
+  id: string;
+  orderId: string;
+  orderStatus?: 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  paymentStatus?: 'PENDING' | 'PAID';
+  generateInvoice?: boolean;
+  createdAt: string;
 }
 
 interface PosReminder {
@@ -140,6 +200,8 @@ export interface Shop {
   appAccentColor?: string;
   appSurfaceColor?: string;
   appSidebarColor?: string;
+  /** Number of tables on the floor (restaurant mode). */
+  tableCount?: number;
   /** 'auto': bills + workspace copy sync whenever online. 'manual': device only until "Sync & back up now". */
   cloudSync?: 'auto' | 'manual';
   [key: string]: unknown;
@@ -412,6 +474,8 @@ function OfflinePosApp() {
   // POS Inventory, Cart & Sales
   const [products, setProducts] = React.useState<Product[]>([]);
   const [sales, setSales] = React.useState<Sale[]>([]);
+  const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([]);
+  const [pendingWebsiteUpdates, setPendingWebsiteUpdates] = React.useState<PendingWebsiteUpdate[]>([]);
   const [websiteOrders, setWebsiteOrders] = React.useState<any[]>([]);
   const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
   const [orderSearch, setOrderSearch] = React.useState('');
@@ -422,7 +486,7 @@ function OfflinePosApp() {
   const [cart, setCart] = React.useState<LineItem[]>([]);
   const [query, setQuery] = React.useState('');
   const [category, setCategory] = React.useState('All items');
-  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'sales' | 'products' | 'settings' | 'help'>('dashboard');
+  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'products' | 'settings' | 'help'>('dashboard');
 
   // Fast Checkout form fields
   const [customer, setCustomer] = React.useState('');
@@ -437,6 +501,14 @@ function OfflinePosApp() {
   const [showExtraBillFields, setShowExtraBillFields] = React.useState(false);
   const [method, setMethod] = React.useState('UPI');
   const [discount, setDiscount] = React.useState(0);
+  const [discountMode, setDiscountMode] = React.useState<'flat' | 'percent'>('flat');
+  const [cashTendered, setCashTendered] = React.useState<number | ''>('');
+  const [splitParts, setSplitParts] = React.useState<PaymentPart[]>([]);
+  const [optionsProduct, setOptionsProduct] = React.useState<Product | null>(null);
+  const [showTables, setShowTables] = React.useState(false);
+  const [dayEndOpen, setDayEndOpen] = React.useState(false);
+  const [billingWebsiteOrderId, setBillingWebsiteOrderId] = React.useState<string | null>(null);
+  const [billingWebsiteOrderNumber, setBillingWebsiteOrderNumber] = React.useState<string | null>(null);
   const [taxEnabled, setTaxEnabled] = React.useState(true);
   const [taxRate, setTaxRate] = React.useState(5);
 
@@ -493,6 +565,39 @@ function OfflinePosApp() {
   const [pinInput, setPinInput] = React.useState('');
   const [pinError, setPinError] = React.useState('');
   const [newPinInput, setNewPinInput] = React.useState('');
+  const [mobileSavedFiles, setMobileSavedFiles] = React.useState<MobileSavedFile[]>([]);
+  const [invoiceViewer, setInvoiceViewer] = React.useState<{
+    sale: PrintableSale;
+    mode: InvoiceTemplateId | 'kot' | 'kot-and-bill';
+    title: string;
+  } | null>(null);
+  const [workingWebsiteOrderId, setWorkingWebsiteOrderId] = React.useState<string | null>(null);
+
+  const openOrderTab = React.useCallback((nextTab: 'website-orders' | 'shop-orders' | 'all-orders') => {
+    setTab(nextTab);
+    setOrderBookTab(nextTab === 'website-orders' ? 'website' : nextTab === 'shop-orders' ? 'shop' : 'all');
+  }, []);
+
+  const refreshMobileFiles = React.useCallback(async () => {
+    if (!isAndroidApp()) return;
+    const [backups, invoices] = await Promise.all([
+      listMobileDocumentFiles(shop.name, 'Backups'),
+      listMobileDocumentFiles(shop.name, 'Invoices'),
+    ]);
+    setMobileSavedFiles([...backups.slice(0, 8), ...invoices.slice(0, 8)]);
+  }, [shop.name]);
+
+  React.useEffect(() => {
+    registerInvoiceViewer((req) => {
+      if (!req.sale) return;
+      setInvoiceViewer({
+        sale: req.sale,
+        mode: req.kind === 'kot' ? 'kot' : req.kind === 'kot-and-bill' ? 'kot-and-bill' : invoiceTemplate,
+        title: req.title,
+      });
+    });
+    return () => registerInvoiceViewer(null);
+  }, [invoiceTemplate]);
 
   React.useEffect(() => {
     setVaultEncrypted(isOfflineVaultEncrypted());
@@ -543,6 +648,8 @@ function OfflinePosApp() {
   const [newProdPurchasePrice, setNewProdPurchasePrice] = React.useState<number | ''>('');
   const [newProdWeight, setNewProdWeight] = React.useState('');
   const [newProdExtra, setNewProdExtra] = React.useState('');
+  const [newProdVariants, setNewProdVariants] = React.useState('');
+  const [newProdAddons, setNewProdAddons] = React.useState('');
   const [newProdBill, setNewProdBill] = React.useState<Product['purchaseBill']>();
   const [editingProductId, setEditingProductId] = React.useState<string | null>(null);
   const [stockModalProduct, setStockModalProduct] = React.useState<Product | null>(null);
@@ -669,6 +776,8 @@ function OfflinePosApp() {
       } else {
         setSales([]);
       }
+      setHeldOrders(Array.isArray(data?.heldOrders) ? data.heldOrders as HeldOrder[] : []);
+      setPendingWebsiteUpdates(Array.isArray(data?.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates as PendingWebsiteUpdate[] : []);
 
       const workspace = workspaces.find(item => item.tenantId === tenantId);
       setShop({
@@ -696,7 +805,8 @@ function OfflinePosApp() {
     } catch {
       if (generation !== tenantLoadGeneration.current) return;
       setStorageMode('localStorage');
-      setReady(false);
+      setLoadedTenantId(tenantId);
+      setReady(true);
       notify('warning', 'Using backup storage', 'This browser blocked the secure database, so bills are kept in simpler local storage. Export a backup regularly.');
     }
   }, [workspaces, notify]);
@@ -715,10 +825,10 @@ function OfflinePosApp() {
   // 3. Auto-save State to IndexedDB on Changes
   React.useEffect(() => {
     if (!ready || !activeTenantId || loadedTenantId !== activeTenantId) return;
-    saveOfflinePosData({ products, sales, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
+    saveOfflinePosData({ products, sales, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
       .then(mode => setStorageMode(mode))
       .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
-  }, [products, sales, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, notify]);
+  }, [products, sales, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, notify]);
 
   // Record settings edits in the audit trail (debounced so typing doesn't flood the log)
   const settingsSnapshot = React.useRef<string | null>(null);
@@ -793,6 +903,31 @@ function OfflinePosApp() {
   React.useEffect(() => {
     if (ready && loadedTenantId === activeTenantId) void refreshWebsiteOrders();
   }, [ready, loadedTenantId, activeTenantId, refreshWebsiteOrders]);
+
+  // Website orders arrive by themselves while online (every 30s).
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online') return;
+    const timer = window.setInterval(() => { if (navigator.onLine) void refreshWebsiteOrders(); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [ready, loadedTenantId, activeTenantId, posSessionMode, refreshWebsiteOrders]);
+
+  // Alert (sound + message) when a new website order comes in.
+  const knownWebsiteOrders = React.useRef<{ tenant: string; ids: Set<string> } | null>(null);
+  React.useEffect(() => {
+    const ids = new Set(websiteOrders.map(order => String(order.id)));
+    const known = knownWebsiteOrders.current;
+    if (known && known.tenant === activeTenantId) {
+      const fresh = websiteOrders.filter(order => !known.ids.has(String(order.id)) && String(order.orderStatus || 'PENDING').toUpperCase() === 'PENDING');
+      if (fresh.length) {
+        playNewOrderChime();
+        notify('info', `${fresh.length} new website order${fresh.length === 1 ? '' : 's'}`, fresh.map(order => order.orderNumber || order.id).slice(0, 5).join(', '), {
+          duration: 12000,
+          action: { label: 'Open', onClick: () => { setTab('website-orders'); } },
+        });
+      }
+    }
+    knownWebsiteOrders.current = { tenant: activeTenantId, ids };
+  }, [websiteOrders, activeTenantId, notify]);
 
   React.useEffect(() => {
     const refreshOnReconnect = () => { void refreshWebsiteOrders(); };
@@ -882,12 +1017,15 @@ function OfflinePosApp() {
     [shop, customerState, customerGstinClean],
   );
   const subtotal = roundMoney(cart.reduce((sum, item) => sum + item.price * item.quantity, 0));
-  const discountAmount = Math.min(subtotal, roundMoney(Math.max(0, discount)));
+  const discountAmount = discountMode === 'percent'
+    ? Math.min(subtotal, roundMoney((subtotal * Math.min(100, Math.max(0, discount))) / 100))
+    : Math.min(subtotal, roundMoney(Math.max(0, discount)));
   const taxable = roundMoney(subtotal - discountAmount);
   const gst = taxEnabled ? roundMoney(taxable * taxRate / 100) : 0;
   const total = roundMoney(taxable + gst);
+  const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - total) : 0;
   const today = new Date().toDateString();
-  const todaySales = sales.filter(s => new Date(s.date).toDateString() === today);
+  const todaySales = sales.filter(s => s.status !== 'void' && new Date(s.date).toDateString() === today);
   const todayRevenue = todaySales.reduce((sum, sale) => sum + sale.total, 0);
   const averageBill = todaySales.length ? todayRevenue / todaySales.length : 0;
   const todayPaymentTotals = React.useMemo(() => todaySales.reduce<Record<string, number>>((totals, sale) => {
@@ -1138,7 +1276,42 @@ function OfflinePosApp() {
     setToast('Reminder saved on this device.');
   };
 
+  /** Total quantity of a product across all its cart lines (variants count together for stock). */
+  const cartQtyOf = (productId: string, lines: LineItem[] = cart) => lines.filter(item => item.productId === productId).reduce((sum, item) => sum + item.quantity, 0);
+
+  /** Adds a line chosen in the options popup (variant / add-ons / note). */
+  const addConfiguredLine = (p: Product, chosen: ConfiguredItem) => {
+    const tracksStock = p.tracksStock !== false;
+    if (tracksStock && cartQtyOf(p.id) + chosen.quantity > p.stock) {
+      setToast(`Only ${p.stock} ${p.stockUnit || 'units'} of ${p.name} are in stock.`);
+      return;
+    }
+    const addonKey = chosen.addons.map(a => a.name).join('|');
+    setCart(prev => {
+      const same = prev.find(item => item.productId === p.id && item.lineId && item.name === chosen.displayName && (item.note || '') === chosen.note && (item.addons || []).map(a => a.name).join('|') === addonKey);
+      if (same) return prev.map(item => item === same ? { ...item, quantity: item.quantity + chosen.quantity } : item);
+      return [...prev, {
+        productId: p.id,
+        lineId: makeId(),
+        name: chosen.displayName,
+        quantity: chosen.quantity,
+        price: chosen.unitPrice,
+        hsn: p.hsn,
+        unit: tracksStock ? (p.stockUnit || 'pcs') : 'svc',
+        ...(chosen.variant ? { variant: chosen.variant.name } : {}),
+        ...(chosen.addons.length ? { addons: chosen.addons } : {}),
+        ...(chosen.note ? { note: chosen.note } : {}),
+      }];
+    });
+    setOptionsProduct(null);
+  };
+
   const addToCart = (p: Product) => {
+    if (p.variants?.length || p.addons?.length) {
+      if (p.tracksStock !== false && p.stock <= 0) { setToast(`${p.name} is out of stock.`); return; }
+      setOptionsProduct(p);
+      return;
+    }
     const step = p.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
     const tracksStock = p.tracksStock !== false;
     if (tracksStock && p.stock <= 0) {
@@ -1146,30 +1319,277 @@ function OfflinePosApp() {
       return;
     }
     setCart(prev => {
-      const existing = prev.find(item => item.productId === p.id);
+      const existing = prev.find(item => item.productId === p.id && !item.lineId);
       if (existing) {
-        if (tracksStock && existing.quantity + step > p.stock) {
+        if (tracksStock && cartQtyOf(p.id, prev) + step > p.stock) {
           setToast(`Only ${p.stock} ${p.stockUnit || 'units'} of ${p.name} are in stock.`);
           return prev;
         }
-        return prev.map(item => item.productId === p.id ? { ...item, quantity: item.quantity + step } : item);
+        return prev.map(item => item === existing ? { ...item, quantity: item.quantity + step } : item);
       }
       return [...prev, { productId: p.id, name: p.name, quantity: tracksStock ? Math.min(step, p.stock) : step, price: p.price, hsn: p.hsn, unit: tracksStock ? (p.stockUnit || 'pcs') : 'svc' }];
     });
   };
 
-  const setQuantity = (id: string, delta: number) => {
-    const product = products.find(item => item.id === id);
+  /** Changes one cart line's quantity. `key` is the line key (lineId, or productId for plain lines). */
+  const setQuantity = (key: string, delta: number) => {
+    const line = cart.find(item => lineKeyOf(item) === key);
+    const product = products.find(item => item.id === (line?.productId ?? key));
     const step = product?.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
     setCart(prev => prev.map(item => {
-      if (item.productId !== id) return item;
+      if (lineKeyOf(item) !== key) return item;
       const nextQuantity = Math.round((item.quantity + delta * step) * 1000) / 1000;
-      if (product?.tracksStock !== false && nextQuantity > (product?.stock ?? Infinity)) {
+      const otherLines = cartQtyOf(item.productId, prev) - item.quantity;
+      if (delta > 0 && product?.tracksStock !== false && otherLines + nextQuantity > (product?.stock ?? Infinity)) {
         setToast(`Only ${product?.stock} ${product?.stockUnit || 'units'} are in stock.`);
         return item;
       }
       return { ...item, quantity: nextQuantity };
     }).filter(item => item.quantity > 0));
+  };
+
+  // Petpooja-style Hold / Running Tables & KOT helpers
+  const holdCurrentBill = (printKotToo = false) => {
+    if (!cart.length) {
+      notify('warning', 'Cart is empty', 'Add items before putting a bill on hold.');
+      return;
+    }
+    const label = (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${heldOrders.length + 1}`;
+    const held: HeldOrder = {
+      id: makeId(),
+      label,
+      createdAt: new Date().toISOString(),
+      orderType,
+      tableNumber: tableNumber.trim() || undefined,
+      customer: customer.trim(),
+      phone: phone.trim(),
+      note: note.trim(),
+      items: cart,
+      discount,
+      discountMode,
+      websiteOrderId: billingWebsiteOrderId || undefined,
+    };
+    if (printKotToo) {
+      // Running tables: send the kitchen only what is new since the last KOT.
+      const newLines = held.items
+        .map(item => ({ ...item, quantity: Math.round((item.quantity - (item.kotQty || 0)) * 1000) / 1000 }))
+        .filter(item => item.quantity > 0);
+      if (newLines.length) {
+        const isAddOn = held.items.some(item => (item.kotQty || 0) > 0);
+        try {
+          printKitchenOrderTicket({
+            orderNumber: label,
+            orderDate: new Date().toISOString(),
+            customer: { name: held.customer || 'Walk-in' },
+            orderType: held.orderType,
+            tableNumber: held.tableNumber,
+            items: newLines,
+            note: held.note,
+            ...(isAddOn ? { kotTitle: 'ADDED ITEMS' } : {}),
+          }, { paperWidth, shopName: shop.name });
+        } catch {
+          /* ignore popup */
+        }
+        recordAudit('kot.printed', `${label}: ${newLines.length} line(s) sent to kitchen${isAddOn ? ' (added items)' : ''}`);
+        held.items = held.items.map(item => ({ ...item, kotQty: item.quantity }));
+      } else {
+        notify('info', 'Kitchen already has everything', 'No new items since the last KOT.');
+      }
+    }
+    setHeldOrders(prev => [held, ...prev]);
+    setCart([]);
+    setCustomer('');
+    setPhone('');
+    setNote('');
+    setTableNumber('');
+    setDiscount(0);
+    setCashTendered('');
+    setBillingWebsiteOrderId(null);
+    setBillingWebsiteOrderNumber(null);
+    setMobileCartOpen(false);
+    notify('success', `Saved "${label}"`, 'Recall it anytime from the Running / Held bar at the top.');
+  };
+
+  const resumeHeldOrder = (heldId: string) => {
+    const target = heldOrders.find(h => h.id === heldId);
+    if (!target) return;
+    if (cart.length) {
+      const autoHold: HeldOrder = {
+        id: makeId(),
+        label: (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${heldOrders.length + 1}`,
+        createdAt: new Date().toISOString(),
+        orderType,
+        tableNumber: tableNumber.trim() || undefined,
+        customer: customer.trim(),
+        phone: phone.trim(),
+        note: note.trim(),
+        items: cart,
+        discount,
+        discountMode,
+        websiteOrderId: billingWebsiteOrderId || undefined,
+      };
+      setHeldOrders(prev => [autoHold, ...prev.filter(h => h.id !== heldId)]);
+    } else {
+      setHeldOrders(prev => prev.filter(h => h.id !== heldId));
+    }
+    setCart(target.items);
+    setOrderType(target.orderType || industry.orderTypes[0] || 'Counter sale');
+    setTableNumber(target.tableNumber || '');
+    setCustomer(target.customer || '');
+    setPhone(target.phone || '');
+    setNote(target.note || '');
+    setDiscount(target.discount || 0);
+    setDiscountMode(target.discountMode || 'flat');
+    setCashTendered('');
+    setBillingWebsiteOrderId(target.websiteOrderId || null);
+    setBillingWebsiteOrderNumber(null);
+    setTab('billing');
+    notify('info', `Resumed "${target.label}"`, 'Add more items or complete the bill.');
+  };
+
+  const discardHeldOrder = (heldId: string) => {
+    setHeldOrders(prev => prev.filter(h => h.id !== heldId));
+  };
+
+  /** Kitchen note on one cart line. A noted line no longer merges with plain lines. */
+  const setLineNote = (key: string, value: string) => {
+    setCart(prev => prev.map(item => lineKeyOf(item) === key ? { ...item, lineId: item.lineId || makeId(), note: value.trim() || undefined } : item));
+  };
+
+  /** Cancel (void) a bill with a reason: stock comes back, the bill stays in history, totals skip it. */
+  const voidSale = (saleId: string) => {
+    const target = sales.find(s => s.id === saleId);
+    if (!target || target.status === 'void') return;
+    const reason = window.prompt(`Cancel bill ${target.number} (${money(target.total)})?\nEnter the reason:`, '');
+    if (reason === null) return;
+    if (!reason.trim()) { notify('warning', 'Reason needed', 'Enter why this bill is being cancelled.'); return; }
+    const at = new Date().toISOString();
+    const returned = new Map<string, number>();
+    target.items.forEach(item => returned.set(item.productId, (returned.get(item.productId) || 0) + item.quantity));
+    setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: reason.trim(), voidedAt: at, sync: 'pending' } : s));
+    setProducts(current => current.map(p => {
+      const qty = returned.get(p.id);
+      return qty && p.tracksStock !== false ? {
+        ...p,
+        stock: p.stock + qty,
+        stockMovements: [...(p.stockMovements || []), { id: makeId(), date: at, direction: 'IN' as const, quantity: qty, reason: `Cancelled bill ${target.number}` }],
+      } : p;
+    }));
+    recordAudit('sale.voided', `${target.number} cancelled · ${reason.trim()}`, { ref: target.number, amount: target.total });
+    notify('success', `Bill ${target.number} cancelled`, 'Stock returned. It stays in history but is not counted in sales.');
+  };
+
+  const runningTables = React.useMemo<RunningTable[]>(() => heldOrders
+    .filter(order => order.tableNumber)
+    .map(order => ({
+      id: order.id,
+      tableNumber: order.tableNumber!,
+      amount: order.items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+      itemCount: order.items.length,
+      createdAt: order.createdAt,
+      unsentKot: order.items.filter(item => item.quantity > (item.kotQty || 0)).length,
+    })), [heldOrders]);
+
+  /** Tap a table: open its running order, or start a new dine-in bill for it. */
+  const openTable = (table: string) => {
+    const running = heldOrders.find(order => order.tableNumber === table);
+    setShowTables(false);
+    if (running) { resumeHeldOrder(running.id); return; }
+    if (cart.length && tableNumber.trim() !== table) holdCurrentBill(false);
+    setOrderType(industry.orderTypes.find(type => /dine/i.test(type)) || industry.orderTypes[0] || 'Dine-in');
+    setTableNumber(table);
+    setTab('billing');
+  };
+
+  const updateWebsiteOrderStatus = React.useCallback(async (
+    orderId: string,
+    orderStatus: PendingWebsiteUpdate['orderStatus'],
+    paymentStatus?: PendingWebsiteUpdate['paymentStatus'],
+  ) => {
+    setWorkingWebsiteOrderId(orderId);
+    // Update local cached website order immediately so UI reflects the work offline too
+    setWebsiteOrders(current => {
+      const next = current.map(o => o.id === orderId ? { ...o, ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) } : o);
+      void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+      return next;
+    });
+
+    if (!online || posSessionMode !== 'online') {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
+      notify('offline', 'Saved locally for website sync', 'This website order update will sync automatically once internet returns.');
+      setWorkingWebsiteOrderId(null);
+      return;
+    }
+    try {
+      const updated = await ApiClient.patch<any>(`/orders/${orderId}/status`, { ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) });
+      setWebsiteOrders(current => {
+        const next = current.map(o => o.id === orderId ? updated : o);
+        void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+        return next;
+      });
+      notify('success', 'Website order updated', `Status: ${orderStatus || updated.orderStatus}${paymentStatus ? ` · ${paymentStatus}` : ''}`);
+    } catch (err) {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
+      notify('warning', 'Queued for website sync', err instanceof Error ? err.message : 'Will retry syncing status shortly.');
+    } finally {
+      setWorkingWebsiteOrderId(null);
+    }
+  }, [activeTenantId, online, posSessionMode, notify]);
+
+  const generateWebsiteCloudInvoice = React.useCallback(async (order: any) => {
+    setWorkingWebsiteOrderId(order.id);
+    const printable = websiteOrderToPrintableSale(order);
+    if (!online || posSessionMode !== 'online') {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: order.id, generateInvoice: true, createdAt: new Date().toISOString() }]);
+      setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Website Bill · ${printable.number}` });
+      notify('offline', 'Opened offline website bill', 'Cloud tax invoice generation is queued until you are back online.');
+      setWorkingWebsiteOrderId(null);
+      return;
+    }
+    try {
+      const invoice = await ApiClient.post<any>(`/orders/${order.id}/generate-invoice`);
+      await refreshWebsiteOrders();
+      const updatedPrintable: PrintableSale = { ...printable, number: invoice?.invoiceNumber || printable.number };
+      setInvoiceViewer({ sale: updatedPrintable, mode: invoiceTemplate, title: `Invoice · ${updatedPrintable.number}` });
+      notify('success', `Invoice ${updatedPrintable.number} ready`, 'Linked to your website order.');
+    } catch (err) {
+      // Even if cloud BusinessProfile isn't filled yet, still open the formatted POS bill
+      setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Website Bill · ${printable.number}` });
+      notify('warning', 'Opened local bill preview', err instanceof Error ? err.message : 'Could not create cloud invoice; previewing local bill.');
+    } finally {
+      setWorkingWebsiteOrderId(null);
+    }
+  }, [online, posSessionMode, invoiceTemplate, refreshWebsiteOrders, notify]);
+
+  const billWebsiteOrderInPos = (order: any) => {
+    const orderItems = Array.isArray(order?.items) ? order.items : [];
+    const mappedCart: LineItem[] = orderItems.map((item: any) => {
+      const matched = products.find(p =>
+        (item.productId && p.id === item.productId) ||
+        (item.sku && p.hsn && p.hsn === item.sku) ||
+        p.name.toLowerCase() === String(item.name || '').toLowerCase()
+      );
+      return {
+        productId: matched?.id || String(item.productId || item.id || makeId()),
+        name: String(item.name || matched?.name || 'Website item'),
+        quantity: Number(item.quantity || 1),
+        price: Number(item.unitPrice ?? item.price ?? matched?.price ?? 0),
+        hsn: item.sku || matched?.hsn || '',
+        unit: matched?.stockUnit || 'pcs',
+      };
+    });
+    setCart(mappedCart);
+    setCustomer(String(order?.customer?.name || 'Website customer'));
+    setPhone(String(order?.customer?.phone || order?.customer?.mobile || ''));
+    setNote(`Website Order ${order?.orderNumber || ''}`.trim());
+    setOrderType(industry.orderTypes.find(t => /delivery|takeaway/i.test(t)) || industry.orderTypes[0] || 'Counter sale');
+    setDiscount(Number(order?.discountTotal || 0));
+    setDiscountMode('flat');
+    setCashTendered('');
+    setBillingWebsiteOrderId(String(order.id));
+    setBillingWebsiteOrderNumber(String(order.orderNumber || order.id));
+    setTab('billing');
+    notify('info', `Loaded ${order?.orderNumber || 'website order'} into billing`, 'Review items, collect payment, and complete the bill.');
   };
 
   // Complete & Save Bill Offline
@@ -1179,9 +1599,15 @@ function OfflinePosApp() {
       notify('warning', 'Check the customer GSTIN', 'A GSTIN has 15 characters, like 33ABCDE1234F1Z5. Fix it or leave it empty for a B2C bill.');
       return;
     }
+    const isSplit = method === 'Split';
+    if (isSplit && (splitParts.length < 1 || Math.abs(splitRemaining(total, splitParts)) >= 0.01)) {
+      notify('warning', 'Split payment doesn’t match the bill', `Enter amounts that add up to ${money(total)}.`);
+      return;
+    }
     saleInProgress.current = true;
     setSavingSale(true);
     const date = new Date().toISOString();
+    const methodLabel = isSplit ? describePayments(splitParts, money) : method;
     // Unique, consecutive per-day invoice series (GST Rule 46: ≤16 chars, unique per financial year)
     const datePrefix = `INV-${date.slice(2, 10).replaceAll('-', '')}-`;
     const nextSeq = sales.reduce((max, s) => {
@@ -1190,6 +1616,7 @@ function OfflinePosApp() {
       return Number.isFinite(seq) && seq > max ? seq : max;
     }, 0) + 1;
     const number = `${datePrefix}${String(nextSeq).padStart(3, '0')}`;
+    const linkedWebsiteId = billingWebsiteOrderId || undefined;
     const sale: Sale = {
       id: makeId(),
       number,
@@ -1203,7 +1630,8 @@ function OfflinePosApp() {
       gst,
       total,
       paid: total,
-      method,
+      method: isSplit ? 'Split' : method,
+      ...(isSplit ? { payments: splitParts } : {}),
       note: note.trim(),
       pickup,
       orderType,
@@ -1212,11 +1640,12 @@ function OfflinePosApp() {
       isInterstate: isInterstateSale,
       ...(customerGstinClean ? { customerGstin: customerGstinClean } : {}),
       ...(customerAddress.trim() ? { customerAddress: customerAddress.trim() } : {}),
+      ...(linkedWebsiteId ? { websiteOrderId: linkedWebsiteId } : {}),
       sync: 'pending',
     };
     const nextAudit = appendAudit(auditLog, {
       action: 'sale.created',
-      summary: `${number} · ${sale.customer} · ${sale.items.length} item${sale.items.length === 1 ? '' : 's'} · ${method}`,
+      summary: `${number} · ${sale.customer} · ${sale.items.length} item${sale.items.length === 1 ? '' : 's'} · ${methodLabel}`,
       actor: auditActor,
       ref: number,
       amount: total,
@@ -1224,19 +1653,19 @@ function OfflinePosApp() {
 
     const nextSales = [sale, ...sales];
     const nextProducts = products.map(p => {
-      const line = cart.find(item => item.productId === p.id);
-      return line && p.tracksStock !== false ? {
+      const soldQty = cartQtyOf(p.id);
+      return soldQty > 0 && p.tracksStock !== false ? {
         ...p,
-        stock: Math.max(0, p.stock - line.quantity),
+        stock: Math.max(0, p.stock - soldQty),
         stockMovements: [...(p.stockMovements || []), {
-          id: makeId(), date, direction: 'OUT' as const, quantity: line.quantity,
+          id: makeId(), date, direction: 'OUT' as const, quantity: soldQty,
           reason: `Offline sale ${number}`,
         }],
       } : p;
     });
 
     try {
-      const mode = await saveOfflinePosData({ products: nextProducts, sales: nextSales, shop, taxEnabled, taxRate, auditLog: nextAudit, lastSyncedAt, lastBackupAt }, activeTenantId);
+      const mode = await saveOfflinePosData({ products: nextProducts, sales: nextSales, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
       setStorageMode(mode);
     } catch (error) {
       notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.');
@@ -1260,15 +1689,37 @@ function OfflinePosApp() {
     setCustomerAddress('');
     setShowExtraBillFields(false);
     setDiscount(0);
+    setDiscountMode('flat');
+    setCashTendered('');
+    setSplitParts([]);
+    if (isSplit) setMethod('UPI');
+    setBillingWebsiteOrderId(null);
+    setBillingWebsiteOrderNumber(null);
     setMobileCartOpen(false);
     setCompletedSale(sale);
     void saveInvoiceToLaptop(sale);
+
+    if (linkedWebsiteId) {
+      setWebsiteOrders(current => {
+        const next = current.map(o => o.id === linkedWebsiteId ? { ...o, orderStatus: 'DELIVERED', paymentStatus: 'PAID' } : o);
+        void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+        return next;
+      });
+      if (online && posSessionMode === 'online') {
+        void Promise.allSettled([
+          ApiClient.post(`/orders/${linkedWebsiteId}/generate-invoice`),
+          ApiClient.patch(`/orders/${linkedWebsiteId}/status`, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' }),
+        ]).then(() => refreshWebsiteOrders());
+      } else {
+        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: linkedWebsiteId, orderStatus: 'DELIVERED', paymentStatus: 'PAID', generateInvoice: true, createdAt: date }]);
+      }
+    }
     notify(
       'success',
       `Bill ${number} saved`,
       online && posSessionMode === 'online'
-        ? `${money(total)} received via ${method}. Syncing to the cloud in the background.`
-        : `${money(total)} received via ${method}. Saved securely on this device — it will sync when you’re back online.`,
+        ? `${money(total)} received via ${methodLabel}. Syncing to the cloud in the background.`
+        : `${money(total)} received via ${methodLabel}. Saved securely on this device — it will sync when you’re back online.`,
     );
     if (autoPrintOnComplete === 'bill') {
       try {
@@ -1301,6 +1752,8 @@ function OfflinePosApp() {
     setNewProdPurchasePrice('');
     setNewProdWeight('');
     setNewProdExtra('');
+    setNewProdVariants('');
+    setNewProdAddons('');
     setNewProdBill(undefined);
   };
 
@@ -1318,6 +1771,8 @@ function OfflinePosApp() {
     setNewProdPurchasePrice(product.purchasePrice ?? '');
     setNewProdWeight(product.weight || '');
     setNewProdExtra(product.extra || '');
+    setNewProdVariants(formatOptions(product.variants));
+    setNewProdAddons(formatOptions(product.addons));
     setNewProdBill(product.purchaseBill);
     setAddProductModalOpen(true);
   };
@@ -1360,6 +1815,8 @@ function OfflinePosApp() {
         purchasePrice: Number(newProdPurchasePrice || 0),
         weight: newProdWeight.trim() || undefined,
         extra: newProdExtra.trim() || undefined,
+        variants: parseOptions(newProdVariants).length ? parseOptions(newProdVariants) : undefined,
+        addons: parseOptions(newProdAddons).length ? parseOptions(newProdAddons) : undefined,
         purchaseBill: newProdBill,
         stockMovements,
       };
@@ -1386,6 +1843,8 @@ function OfflinePosApp() {
       purchasePrice: Number(newProdPurchasePrice || 0),
       weight: newProdWeight.trim() || undefined,
       extra: newProdExtra.trim() || undefined,
+      ...(parseOptions(newProdVariants).length ? { variants: parseOptions(newProdVariants) } : {}),
+      ...(parseOptions(newProdAddons).length ? { addons: parseOptions(newProdAddons) } : {}),
       ...(newProdBill ? { purchaseBill: newProdBill } : {}),
       stockMovements: newProdTracksStock && newProdStock ? [{
         id: makeId(), date: new Date().toISOString(), direction: 'IN',
@@ -1602,6 +2061,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       });
       if (mobileRes.ok) {
         setLastBackupAt(at);
+        void refreshMobileFiles();
         recordAudit('backup.exported', `${options?.silent ? 'Automatic' : 'Manual'} mobile backup saved (${sales.length} bills)`);
         notify('success', options?.silent ? 'Daily backup saved on phone' : 'Backup saved on phone', mobileRes.path);
         return;
@@ -1631,6 +2091,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         });
         if (mobileRes.ok && mobileRes.path) {
           setSales(current => current.map(s => (s.id === sale.id ? { ...s, filePath: mobileRes.path } : s)));
+          void refreshMobileFiles();
           if (options?.announce) notify('success', 'Invoice saved on phone', mobileRes.path);
         }
       }
@@ -1648,12 +2109,41 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     }
   };
 
-  // Desktop paths + signed-in account details for the "Account, Data & Help" tab
+  // Desktop paths + mobile files + signed-in account details for the "Account, Data & Help" tab
   React.useEffect(() => {
     try { setAccount(JSON.parse(sessionStorage.getItem('ollaibooks_account') || 'null')); } catch { setAccount(null); }
     const bridge = getDesktopBridge();
     if (bridge) void bridge.getPaths(shop.name).then(setDesktopPaths).catch(() => setDesktopPaths(null));
-  }, [shop.name]);
+    void refreshMobileFiles();
+  }, [shop.name, refreshMobileFiles]);
+
+  // Flush queued website order updates when back online
+  React.useEffect(() => {
+    if (!online || posSessionMode !== 'online' || !authReady || !ready || loadedTenantId !== activeTenantId || !pendingWebsiteUpdates.length) return;
+    let cancelled = false;
+    const flush = async () => {
+      const remaining: PendingWebsiteUpdate[] = [];
+      for (const item of pendingWebsiteUpdates) {
+        try {
+          if (item.generateInvoice) await ApiClient.post(`/orders/${item.orderId}/generate-invoice`).catch(() => undefined);
+          if (item.orderStatus || item.paymentStatus) {
+            await ApiClient.patch(`/orders/${item.orderId}/status`, {
+              ...(item.orderStatus ? { orderStatus: item.orderStatus } : {}),
+              ...(item.paymentStatus ? { paymentStatus: item.paymentStatus } : {}),
+            });
+          }
+        } catch {
+          remaining.push(item);
+        }
+      }
+      if (!cancelled) {
+        setPendingWebsiteUpdates(remaining);
+        if (remaining.length < pendingWebsiteUpdates.length) void refreshWebsiteOrders();
+      }
+    };
+    void flush();
+    return () => { cancelled = true; };
+  }, [online, posSessionMode, authReady, ready, loadedTenantId, activeTenantId, pendingWebsiteUpdates, refreshWebsiteOrders]);
 
   // Automatic daily backup file in the desktop and phone apps (desktop keeps the newest 30)
   const autoBackupDone = React.useRef(false);
@@ -1678,11 +2168,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     try { localStorage.setItem(STORAGE_CONSENT_KEY, 'granted'); } catch { /* ignore */ }
     setStorageConsent('granted');
     setStoragePersistence(await requestPersistentStorage());
-    const fs = window.Capacitor?.Plugins?.Filesystem as unknown as { requestPermissions?: () => Promise<unknown> } | undefined;
+    const fs = window.Capacitor?.Plugins?.Filesystem as unknown as { requestPermissions?: () => Promise<{ publicStorage?: string }> } | undefined;
     try { await fs?.requestPermissions?.(); } catch { /* user can allow later in phone settings */ }
     recordAudit('settings.updated', 'Device storage allowed: automatic local backups on');
-    if (canWriteDeviceFiles()) void exportBackup({ silent: true });
-    else notify('success', 'Saved on this device', 'All your data is kept on this device. Sync to the cloud whenever you like.');
+    if (canWriteDeviceFiles()) {
+      await exportBackup({ silent: false });
+      await refreshMobileFiles();
+    } else {
+      notify('success', 'Saved on this device', 'All your data is kept in encrypted offline storage on this device.');
+    }
   };
   const deferDeviceStorage = () => {
     try { localStorage.setItem(STORAGE_CONSENT_KEY, 'later'); } catch { /* ignore */ }
@@ -1695,8 +2189,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   // cloud is for backup, sync and moving to a new device.
   // ---------------------------------------------------------------------------
   const cloudPayload = React.useMemo(
-    () => ({ shop, products, reminders, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
-    [shop, products, reminders, taxEnabled, taxRate, auditLog],
+    () => ({ shop, products, reminders, heldOrders, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
+    [shop, products, reminders, heldOrders, taxEnabled, taxRate, auditLog],
   );
   const lastCloudPayload = React.useRef<string | null>(null);
   // Set once the cloud copy was checked/restored for this workspace. Until then an
@@ -1869,14 +2363,33 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     }
   };
 
+  useKeyboardShortcuts({
+    F1: () => { setTab('billing'); window.setTimeout(() => document.querySelector<HTMLInputElement>('.pos-search input')?.focus(), 0); },
+    F2: () => {
+      if (cart.length && !window.confirm('Start a new bill? The current items will be cleared.')) return;
+      setCart([]); setCustomer(''); setPhone(''); setNote(''); setTableNumber(''); setDiscount(0); setSplitParts([]); setCashTendered('');
+      setBillingWebsiteOrderId(null); setBillingWebsiteOrderNumber(null); setTab('billing');
+    },
+    F3: () => { if (tab === 'billing') holdCurrentBill(false); },
+    F4: () => { if (tab === 'billing') holdCurrentBill(true); },
+    F6: industry.key === 'restaurant' ? () => { setTab('billing'); setShowTables(v => !v); } : undefined,
+    F8: () => { if (tab === 'billing') setMethod('Split'); },
+    F9: () => { if (tab === 'billing') void finishSale(); },
+    F10: () => setDayEndOpen(true),
+  }, authReady && ready);
+
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Activity },
     { id: 'billing', label: industry.key === 'salon' ? 'Appointments & Billing' : industry.key === 'restaurant' ? 'Restaurant Billing' : 'Fast Billing', icon: ShoppingCart },
-    { id: 'sales', label: 'Sales & Invoices', icon: FileSpreadsheet },
+    { id: 'website-orders', label: 'Website Orders', icon: Globe },
+    { id: 'shop-orders', label: 'Shop Orders', icon: Receipt },
+    { id: 'all-orders', label: 'All Orders', icon: FileSpreadsheet },
     { id: 'products', label: industry.key === 'salon' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu & Stock' : industry.key === 'bakery' ? 'Bakery Catalog' : 'Catalog & Stock', icon: Package },
     { id: 'settings', label: 'Store & Tax Setup', icon: Settings2 },
     { id: 'help', label: 'Account, Data & Help', icon: CircleHelp },
   ] as const;
+
+  const isOrderTab = tab === 'website-orders' || tab === 'shop-orders' || tab === 'all-orders';
 
   return !authReady || !ready || loadedTenantId !== activeTenantId ? (
     <main className="pos-auth-loading">
@@ -1938,15 +2451,29 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         <nav className="pos-nav">
           {navItems.map(item => {
             const Icon = item.icon;
+            const badge = item.id === 'shop-orders'
+              ? pendingCount
+              : item.id === 'website-orders'
+                ? websiteOrders.length
+                : item.id === 'all-orders'
+                  ? orderBook.length
+                  : 0;
             return (
               <button
                 key={item.id}
-                onClick={() => { setTab(item.id); setMobileMenu(false); }}
+                onClick={() => {
+                  if (item.id === 'website-orders' || item.id === 'shop-orders' || item.id === 'all-orders') {
+                    openOrderTab(item.id);
+                  } else {
+                    setTab(item.id);
+                  }
+                  setMobileMenu(false);
+                }}
                 className={`pos-nav-item ${tab === item.id ? 'active' : ''}`}
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
-                {item.id === 'sales' && pendingCount > 0 && <i>{pendingCount}</i>}
+                {badge > 0 && <i>{badge}</i>}
               </button>
             );
           })}
@@ -2024,12 +2551,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           {/* Quick Mobile Cart Pill Button */}
           {cart.length > 0 && (
             <button
-              onClick={() => setMobileCartOpen(!mobileCartOpen)}
-              className="pos-mobile-cart-toggle md:hidden flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm whitespace-nowrap"
+              onClick={() => { setTab('billing'); setMobileCartOpen(prev => (tab === 'billing' ? !prev : true)); }}
+              className="pos-mobile-cart-toggle md:hidden flex items-center gap-2 rounded-full bg-[var(--brand-blue)] px-4 py-2 text-xs font-bold text-white shadow-lg whitespace-nowrap"
             >
-              <ShoppingCart size={14} />
-              <span>{cart.reduce((a, b) => a + b.quantity, 0)}</span>
+              <ShoppingCart size={15} />
+              <span>{cart.reduce((a, b) => a + b.quantity, 0)} items</span>
               <span>· {money(total)}</span>
+              <span className="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Bill &amp; Pay →</span>
             </button>
           )}
 
@@ -2080,6 +2608,30 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <CircleHelp size={17} />
           </button>
         </header>
+
+        {/* Mobile Quick-Switch Strip (1-tap access on phone/tablet) */}
+        <div className="pos-mobile-quick-tabs md:hidden" role="navigation" aria-label="Quick tabs">
+          {([
+            { id: 'billing', label: 'Billing' },
+            { id: 'website-orders', label: `Website (${websiteOrders.length})` },
+            { id: 'shop-orders', label: `Shop (${sales.length})` },
+            { id: 'all-orders', label: `All (${orderBook.length})` },
+            { id: 'products', label: 'Stock' },
+            { id: 'help', label: 'Data' },
+          ] as const).map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'website-orders' || item.id === 'shop-orders' || item.id === 'all-orders') openOrderTab(item.id);
+                else setTab(item.id);
+              }}
+              className={`pos-mobile-quick-pill ${tab === item.id ? 'active' : ''}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
 
         {!online && (
           <div className="pos-offline-banner" role="status">
@@ -2145,7 +2697,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <p>{industry.title} workspace · local sales, payment totals, and stock alerts on this device.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button className="pos-secondary-action" onClick={() => { setTab('sales'); setOrderBookTab('all'); }}><Receipt size={15} /> Open order book</button>
+                <button className="pos-secondary-action" onClick={() => setDayEndOpen(true)}><FileSpreadsheet size={15} /> Day-end report</button>
+                <button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}><Receipt size={15} /> All orders</button>
+                <button className="pos-secondary-action" onClick={() => openOrderTab('website-orders')}><Globe size={15} /> Website orders</button>
                 <button className="pos-primary-action" onClick={() => setTab('billing')}><ShoppingCart size={15} /> Start a bill</button>
               </div>
             </div>
@@ -2231,7 +2785,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
               </div>
               <div className="pos-data-card">
-                <div className="pos-data-heading"><div><h2>Current order book</h2><span>Combined view · shop and website orders stay labelled by source</span></div><button className="pos-secondary-action" onClick={() => setTab('sales')}>View all <span>→</span></button></div>
+                <div className="pos-data-heading"><div><h2>Current order book</h2><span>Combined view · shop and website orders stay labelled by source</span></div><button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}>View all <span>→</span></button></div>
                 <div className="pos-card-body">
                   {orderBook.slice(0, 6).length ? <div className="divide-y divide-slate-100">{orderBook.slice(0, 6).map(order => <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"><div className="min-w-0"><b className="text-slate-900">{order.orderNumber}</b><span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${order.source === 'shop' ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'bg-violet-50 text-violet-700'}`}>{order.source === 'shop' ? 'SHOP' : 'WEBSITE'}</span><small className="mt-1 block truncate text-slate-500">{order.customerName} · {new Date(order.date).toLocaleString('en-IN')}</small>{order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-0.5 block text-[var(--brand-blue-hover)]">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}</div><b className="text-sm text-slate-900 tabular-nums">{money(order.total)}</b></div>)}</div> : (
                     <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
@@ -2285,6 +2839,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <h1>{industry.key === 'salon' ? 'Create an appointment bill' : industry.key === 'restaurant' ? 'Create a restaurant bill' : industry.key === 'bakery' ? 'Create a bakery bill' : 'Let’s make a bill'}<span>.</span></h1>
                 <p>Every sale is saved safely on this device, even without internet.</p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {industry.key === 'restaurant' && (
+                  <button type="button" className={`pos-secondary-action ${showTables ? 'pos-rt-active' : ''}`} onClick={() => setShowTables(v => !v)} title="Tables (F6)">
+                    <LayoutGrid size={15} /> Tables{runningTables.length ? ` (${runningTables.length})` : ''}
+                  </button>
+                )}
+                <button type="button" className="pos-secondary-action" onClick={() => setDayEndOpen(true)} title="Day-end report (F10)">
+                  <FileSpreadsheet size={15} /> Day-end
+                </button>
+              </div>
               <div className="pos-heading-stats">
                 <div>
                   <span>Today’s sales</span>
@@ -2297,6 +2861,85 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
               </div>
             </div>
+
+            {industry.key === 'restaurant' && showTables && (
+              <TablesBoard
+                tableCount={shop.tableCount || 12}
+                running={runningTables}
+                money={money}
+                onOpen={openTable}
+                onTableCountChange={count => setShop(prev => ({ ...prev, tableCount: count }))}
+              />
+            )}
+
+            <div className="pos-rt-shortcuts" aria-label="Keyboard shortcuts">
+              {BILLING_SHORTCUTS.filter(([key]) => key !== 'F6' || industry.key === 'restaurant').map(([key, label]) => (
+                <span key={key}><kbd>{key}</kbd>{label}</span>
+              ))}
+            </div>
+
+            {billingWebsiteOrderNumber && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs text-violet-950">
+                <span className="flex items-center gap-2 font-semibold">
+                  <Globe size={15} className="text-violet-700" />
+                  Billing Website Order <b>{billingWebsiteOrderNumber}</b> — completing this bill will automatically mark the website order Paid &amp; Delivered.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setBillingWebsiteOrderId(null); setBillingWebsiteOrderNumber(null); }}
+                  className="rounded-lg border border-violet-300 bg-white px-2.5 py-1 font-bold text-violet-800 hover:bg-violet-100"
+                >
+                  Unlink
+                </button>
+              </div>
+            )}
+
+            {heldOrders.length > 0 && (
+              <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold text-amber-900">
+                    <PauseCircle size={14} /> Running / Held Bills ({heldOrders.length})
+                  </span>
+                  <span className="text-[11px] text-amber-800">Tap any bill to resume or print KOT</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {heldOrders.map(h => {
+                    const heldTotal = h.items.reduce((s, i) => s + i.price * i.quantity, 0);
+                    return (
+                      <div key={h.id} className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs shadow-xs">
+                        <button
+                          type="button"
+                          onClick={() => resumeHeldOrder(h.id)}
+                          className="text-left font-bold text-slate-900 hover:text-[var(--brand-blue)]"
+                        >
+                          {h.label} · {h.items.length} item{h.items.length === 1 ? '' : 's'} · {money(heldTotal)}
+                        </button>
+                        <button
+                          type="button"
+                          title="Print KOT"
+                          onClick={() => {
+                            try {
+                              printKitchenOrderTicket({ orderNumber: h.label, orderDate: h.createdAt, customer: { name: h.customer || 'Walk-in' }, orderType: h.orderType, tableNumber: h.tableNumber, items: h.items, note: h.note }, { paperWidth, shopName: shop.name });
+                            } catch { /* ignore */ }
+                          }}
+                          className="rounded p-1 text-amber-700 hover:bg-amber-50"
+                        >
+                          <Printer size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove held bill"
+                          onClick={() => discardHeldOrder(h.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="pos-billing-layout">
               {/* Left Column: Product Catalog */}
@@ -2313,6 +2956,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <input
                         value={query}
                         onChange={e => setQuery(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key !== 'Enter' || !query.trim()) return;
+                          e.preventDefault();
+                          const q = query.trim().toLowerCase();
+                          const exact = activeProducts.find(p => (p.hsn && p.hsn.toLowerCase() === q) || p.name.toLowerCase() === q) || (filteredProducts.length === 1 ? filteredProducts[0] : null);
+                          if (exact) {
+                            addToCart(exact);
+                            setQuery('');
+                          }
+                        }}
                         placeholder={industry.searchPlaceholder}
                       />
                     </div>
@@ -2344,25 +2997,42 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   ))}
                 </div>
 
-                {/* Product Grid with Icons */}
+                {/* Product Grid with Icons & Petpooja inline qty controls */}
                 <div className="pos-product-grid">
-                  {filteredProducts.map(p => (
-                    <button
-                      className="pos-product"
-                      key={p.id}
-                      onClick={() => addToCart(p)}
-                    >
-                      <span className="pos-product-art">
-                        {renderProductCardArt(p)}
-                        <i><Plus size={14} /></i>
-                      </span>
-                      <span className="pos-product-name">{p.name}</span>
-                      <span className="pos-product-meta">
-                        <b>{money(p.price)}</b>
-                         <small>{p.tracksStock === false ? 'Service · no stock limit' : `${p.stock} ${p.stockUnit || 'pcs'} in stock`}</small>
-                      </span>
-                    </button>
-                  ))}
+                  {filteredProducts.map(p => {
+                    const inCart = cart.find(item => item.productId === p.id);
+                    return (
+                      <div
+                        className={`pos-product ${inCart ? 'in-cart' : ''}`}
+                        key={p.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => addToCart(p)}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addToCart(p); } }}
+                      >
+                        <span className="pos-product-art">
+                          {renderProductCardArt(p)}
+                          {inCart ? (
+                            <span className="pos-card-qty-badge">{Number(inCart.quantity.toFixed(3))}</span>
+                          ) : (
+                            <i><Plus size={14} /></i>
+                          )}
+                        </span>
+                        <span className="pos-product-name">{p.name}</span>
+                        <span className="pos-product-meta">
+                          <b>{money(p.price)}</b>
+                          <small>{p.tracksStock === false ? 'Service · no stock limit' : `${p.stock} ${p.stockUnit || 'pcs'} in stock`}</small>
+                        </span>
+                        {inCart && (
+                          <div className="pos-card-stepper" onClick={e => e.stopPropagation()}>
+                            <button type="button" aria-label={`Remove ${p.name}`} onClick={() => setQuantity(p.id, -1)}><Minus size={12} /></button>
+                            <span>{Number(inCart.quantity.toFixed(3))}</span>
+                            <button type="button" aria-label={`Add ${p.name}`} onClick={() => setQuantity(p.id, 1)}><Plus size={12} /></button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {filteredProducts.length === 0 && activeProducts.length > 0 && (
@@ -2425,17 +3095,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="pos-cart-lines">
                   {cart.length ? (
                     cart.map(item => (
-                      <div className="pos-cart-line" key={item.productId}>
+                      <div className="pos-cart-line" key={lineKeyOf(item)}>
                         <div className="pos-cart-line-name">
                           <b>{item.name}</b>
+                          {item.note && <small className="pos-line-note">Note: {item.note}</small>}
+                          <button
+                            type="button"
+                            className="pos-line-note-btn"
+                            onClick={() => { const value = window.prompt(`Kitchen note for ${item.name}`, item.note || ''); if (value !== null) setLineNote(lineKeyOf(item), value); }}
+                          >
+                            {item.note ? 'Edit note' : '+ Note'}
+                          </button>
                           <span>{money(item.price)} / {products.find(p => p.id === item.productId)?.tracksStock === false ? 'service' : products.find(p => p.id === item.productId)?.stockUnit || 'pcs'} {item.hsn ? `· HSN: ${item.hsn}` : ''}</span>
                         </div>
                         <div className="pos-quantity">
-                          <button onClick={() => setQuantity(item.productId, -1)} aria-label="Decrease">
+                          <button onClick={() => setQuantity(lineKeyOf(item), -1)} aria-label="Decrease">
                             <Minus size={13} />
                           </button>
                           <b>{Number(item.quantity.toFixed(3))}</b>
-                          <button onClick={() => setQuantity(item.productId, 1)} aria-label="Increase">
+                          <button onClick={() => setQuantity(lineKeyOf(item), 1)} aria-label="Increase">
                             <Plus size={13} />
                           </button>
                         </div>
@@ -2608,19 +3286,35 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <b>{money(gst)}</b>
                   </div>
                   <div className="pos-discount-input">
-                    <span>Discount</span>
+                    <span className="flex items-center gap-1.5">
+                      Discount
+                      <button
+                        type="button"
+                        onClick={() => setDiscountMode(m => (m === 'flat' ? 'percent' : 'flat'))}
+                        className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                        title="Switch between ₹ and % discount"
+                      >
+                        {discountMode === 'flat' ? '₹' : '%'}
+                      </button>
+                    </span>
                     <label>
-                      ₹{' '}
+                      {discountMode === 'flat' ? '₹ ' : '% '}
                       <input
                         type="number"
                         min="0"
-                        max={subtotal}
+                        max={discountMode === 'percent' ? 100 : subtotal}
                         value={discount || ''}
                         onChange={e => setDiscount(Number(e.target.value))}
                         placeholder="0"
                       />
                     </label>
                   </div>
+                  {discountMode === 'percent' && discountAmount > 0 && (
+                    <div>
+                      <span>Discount ({discount}%)</span>
+                      <b>−{money(discountAmount)}</b>
+                    </div>
+                  )}
                   <div className="pos-grand-total">
                     <span>Total Due</span>
                     <b>{money(total)}</b>
@@ -2633,6 +3327,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     { id: 'UPI', label: 'UPI Instant', icon: QrCode },
                     { id: 'Cash', label: 'Cash', icon: Banknote },
                     { id: 'Card', label: 'Card (POS)', icon: CreditCard },
+                    { id: 'Split', label: 'Split', icon: Layers },
                   ].map(m => {
                     const Icon = m.icon;
                     return (
@@ -2648,9 +3343,67 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   })}
                 </div>
 
+                {method === 'Split' && total > 0 && (
+                  <SplitPaymentEditor total={total} parts={splitParts} onChange={setSplitParts} money={money} />
+                )}
+
+                {method === 'Cash' && total > 0 && (
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700">Cash received</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={cashTendered}
+                        onChange={e => setCashTendered(e.target.value === '' ? '' : Number(e.target.value))}
+                        placeholder={String(Math.ceil(total))}
+                        className="h-8 w-24 rounded-lg border border-slate-300 bg-white px-2 text-right font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[Math.ceil(total), 100, 200, 500, 2000].filter((v, idx, arr) => v >= total && arr.indexOf(v) === idx).slice(0, 4).map(amt => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setCashTendered(amt)}
+                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue)]"
+                        >
+                          {amt === Math.ceil(total) ? 'Exact' : `₹${amt}`}
+                        </button>
+                      ))}
+                    </div>
+                    {typeof cashTendered === 'number' && cashTendered > 0 && (
+                      <div className={`flex items-center justify-between font-bold ${cashChange >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <span>{cashChange >= 0 ? 'Change to return' : 'Balance remaining'}</span>
+                        <span>{money(Math.abs(cashChange))}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Petpooja-style Action Row: Hold / KOT / Save & Bill */}
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!cart.length}
+                    onClick={() => holdCurrentBill(false)}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-45 transition"
+                  >
+                    <PauseCircle size={15} /> Hold / Table
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!cart.length}
+                    onClick={() => holdCurrentBill(true)}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-45 transition"
+                  >
+                    <Printer size={15} /> KOT &amp; Hold
+                  </button>
+                </div>
+
                 {/* Submit Checkout Button */}
                 <button
-                  className="pos-charge-button"
+                  className="pos-charge-button mt-2"
                   disabled={!cart.length || savingSale}
                   onClick={finishSale}
                 >
@@ -2670,18 +3423,36 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           </>
         )}
 
-        {/* TAB 2: Sales & Invoices History */}
-        {tab === 'sales' && (
+        {/* TAB 2A / 2B / 2C: Website Orders, Shop Orders, All Orders (Three Dedicated Tabs) */}
+        {isOrderTab && (
           <section className="pos-section">
             <div className="pos-page-heading">
               <div>
                 <div className="pos-eyebrow">
-                  <Activity size={14} /> SALES & INVOICE LEDGER
+                  {tab === 'website-orders' ? <><Globe size={14} /> CONNECTED WEBSITE ORDERS</> : tab === 'shop-orders' ? <><Receipt size={14} /> SHOP / COUNTER BILLS</> : <><FileSpreadsheet size={14} /> UNIFIED ORDER BOOK</>}
                 </div>
-                <h1>Sales & Invoices<span>.</span></h1>
-                <p>Every local sale, customer receipt and payment record stored in device memory.</p>
+                <h1>
+                  {tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}
+                  <span>.</span>
+                </h1>
+                <p>
+                  {tab === 'website-orders'
+                    ? 'Orders from your connected website — confirm, mark paid, generate GST invoice, or load directly into POS billing.'
+                    : tab === 'shop-orders'
+                      ? 'Every counter bill created in this app (stored encrypted offline and synced to your cloud workspace).'
+                      : 'Combined live feed of both Website Orders and Shop / POS bills.'}
+                </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {tab !== 'shop-orders' && (
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    onClick={() => { void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
+                  >
+                    <RefreshCw size={15} /> Refresh Website
+                  </button>
+                )}
                 <button className="pos-primary-action" onClick={exportSales}>
                   <FileSpreadsheet size={17} /> Export for Excel
                 </button>
@@ -2692,32 +3463,32 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="pos-metric-card">
                 <span>Sales today</span>
                 <b>{money(todayRevenue)}</b>
-                <small>{todaySales.length} bills today</small>
+                <small>{todaySales.length} shop · {todayWebsiteOrders.length} website today</small>
               </div>
               <div className="pos-metric-card">
-                <span>All-time revenue</span>
-                <b>{money(sales.reduce((s, v) => s + v.total, 0))}</b>
-                <small>{sales.length} total bills</small>
+                <span>Website orders</span>
+                <b>{websiteOrders.length}</b>
+                <small>{pendingWebsiteUpdates.length ? `${pendingWebsiteUpdates.length} update queued offline` : online ? 'Connected live' : 'Offline cached copy'}</small>
               </div>
               <div className="pos-metric-card">
-                <span>Pending online sync</span>
-                <b>{pendingCount}</b>
-                <small>{syncMessage}</small>
+                <span>Shop bills</span>
+                <b>{sales.length}</b>
+                <small>{pendingCount ? `${pendingCount} waiting to sync` : 'All synced'}</small>
                 <button type="button" className="mt-2 inline-flex items-center gap-1 self-start text-left text-xs font-bold text-[var(--brand-blue-hover)] hover:underline" onClick={requestSync}>
                   {syncingSales ? <><RefreshCw size={12} className="animate-spin" /> Syncing…</> : !online ? <><CloudOff size={12} /> Sync (offline)</> : posSessionMode === 'offline' ? 'Sign in online to sync' : pendingCount ? 'Sync now →' : <><CheckCircle2 size={12} /> All synced</>}
                 </button>
               </div>
               <div className="pos-metric-card">
-                <span>Catalog items</span>
-                <b>{products.length}</b>
-                <small>{products.reduce((n, p) => n + p.stock, 0)} units in stock</small>
+                <span>All-time shop revenue</span>
+                <b>{money(sales.reduce((s, v) => s + (v.status === 'void' ? 0 : v.total), 0))}</b>
+                <small>{orderBook.length} total combined orders</small>
               </div>
             </div>
 
             <div className="pos-data-card">
               <div className="pos-data-heading">
                 <div>
-                  <h2>Order book</h2>
+                  <h2>{tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
                   <span>Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
                 </div>
                 <button className="pos-secondary-action" onClick={() => void exportBackup()}>
@@ -2727,96 +3498,240 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
               <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap gap-2" role="tablist" aria-label="Order source">
-                  {([{ id: 'all', label: `All orders (${orderBook.length})` }, { id: 'shop', label: `Shop (${sales.length})` }, { id: 'website', label: `Website (${websiteOrders.length})` }] as const).map(item => <button key={item.id} role="tab" aria-selected={orderBookTab === item.id} onClick={() => setOrderBookTab(item.id)} className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition whitespace-nowrap ${orderBookTab === item.id ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{item.label}</button>)}
+                  {([
+                    { tabId: 'website-orders', bookId: 'website', label: `Website Orders (${websiteOrders.length})` },
+                    { tabId: 'shop-orders', bookId: 'shop', label: `Shop Orders (${sales.length})` },
+                    { tabId: 'all-orders', bookId: 'all', label: `All Orders (${orderBook.length})` },
+                  ] as const).map(item => (
+                    <button
+                      key={item.tabId}
+                      role="tab"
+                      aria-selected={orderBookTab === item.bookId}
+                      onClick={() => openOrderTab(item.tabId)}
+                      className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition whitespace-nowrap ${orderBookTab === item.bookId ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
                 <label className="pos-search sm:w-64"><Search size={15} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order, customer, item…" /></label>
               </div>
 
               {visibleOrderBook.length ? (
-                <div className="pos-table-scroll">
-                  <table className="pos-table">
-                    <thead>
-                      <tr>
-                        <th>ORDER</th>
-                        <th>SOURCE</th>
-                        <th>CUSTOMER</th>
-                        <th>DATE</th>
-                        <th>PAYMENT / SYNC</th>
-                        <th className="right">TOTAL</th>
-                        <th>PRINT</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleOrderBook.map(order => (
-                        <tr key={`${order.source}:${order.id}`}>
-                          <td>
-                            <b>{order.orderNumber}</b>
-                            <small>{order.items.length} item types</small>
-                          </td>
-                          <td>
-                            <span className={`pos-method-pill ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>{order.source === 'website' ? 'Website' : 'Shop / POS'}</span>
-                          </td>
-                          <td>
-                            <b>{order.customerName}</b>
-                            <small>{order.customerPhone || 'No phone'}</small>
-                          </td>
-                          <td>
-                            {order.date ? dateLabel(order.date) : '—'}
-                            {order.date && <small>{new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>}
-                          </td>
-                          <td>
-                            <span className="pos-method-pill">{order.paymentMethod} · {order.paymentStatus}</span>
-                            {order.source === 'shop' && (
-                              (order.raw as Sale).sync === 'synced'
-                                ? <span className="pos-sync-chip synced" title={(order.raw as Sale).syncedAt ? `Synced ${new Date((order.raw as Sale).syncedAt!).toLocaleString('en-IN')}` : 'Synced'}><Cloud size={11} /> Synced</span>
-                                : <span className="pos-sync-chip pending" title="Saved on this device; waiting to sync"><CloudOff size={11} /> On device</span>
-                            )}
-                            {order.source === 'website' && <span className="pos-sync-chip cached" title="Copy of the online order kept on this device for offline viewing"><Download size={11} /> Cached copy</span>}
-                            {order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-1 block text-slate-500">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}
-                          </td>
-                          <td className="right">
-                            <b>{money(order.total)}</b>
-                          </td>
-                          <td>
-                            <div className="flex items-center gap-1">
-                              <button
-                                className="pos-row-action"
-                                title="Print KOT on machine"
-                                onClick={() => {
-                                  try {
-                                    printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name });
-                                  } catch (error) {
-                                    setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.');
-                                  }
-                                }}
-                              >
-                                <Printer size={15} />
-                              </button>
-                              {order.source === 'shop' && (
-                                <>
+                <>
+                  {/* Desktop Table */}
+                  <div className="pos-table-scroll hidden md:block">
+                    <table className="pos-table">
+                      <thead>
+                        <tr>
+                          <th>ORDER</th>
+                          <th>SOURCE</th>
+                          <th>CUSTOMER</th>
+                          <th>DATE</th>
+                          <th>PAYMENT / STATUS</th>
+                          <th className="right">TOTAL</th>
+                          <th>BILL &amp; ACTIONS</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleOrderBook.map(order => {
+                          const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
+                          const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
+                          const isBusy = workingWebsiteOrderId === order.id;
+                          return (
+                            <tr key={`${order.source}:${order.id}`}>
+                              <td>
+                                <b>{order.orderNumber}</b>
+                                <small>{order.items.length} item{order.items.length === 1 ? '' : 's'}</small>
+                              </td>
+                              <td>
+                                <span className={`pos-method-pill ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>{order.source === 'website' ? order.sourceLabel : 'Shop / POS'}</span>
+                              </td>
+                              <td>
+                                <b>{order.customerName}</b>
+                                <small>{order.customerPhone || 'No phone'}</small>
+                              </td>
+                              <td>
+                                {order.date ? dateLabel(order.date) : '—'}
+                                {order.date && <small>{new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>}
+                              </td>
+                              <td>
+                                <span className="pos-method-pill">{order.paymentMethod} · {order.paymentStatus}</span>
+                                {order.source === 'website' && (
+                                  <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{webStatus}</span>
+                                )}
+                                {order.source === 'shop' && (
+                                  (order.raw as Sale).sync === 'synced'
+                                    ? <span className="pos-sync-chip synced" title={(order.raw as Sale).syncedAt ? `Synced ${new Date((order.raw as Sale).syncedAt!).toLocaleString('en-IN')}` : 'Synced'}><Cloud size={11} /> Synced</span>
+                                    : <span className="pos-sync-chip pending" title="Saved on this device; waiting to sync"><CloudOff size={11} /> On device</span>
+                                )}
+                                {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
+                                {order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-1 block text-slate-500">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}
+                              </td>
+                              <td className="right">
+                                <b>{money(order.total)}</b>
+                              </td>
+                              <td>
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <button
+                                    type="button"
                                     className="pos-row-action"
-                                    title="Print customer bill (current template)"
-                                    onClick={() => printReceipt(order.raw as Sale)}
+                                    title="View / Print Customer Bill"
+                                    onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
                                   >
-                                    <Receipt size={15} />
+                                    <Eye size={15} />
                                   </button>
                                   <button
+                                    type="button"
                                     className="pos-row-action"
-                                    title="Print Modern Branded GST Invoice (Extra Template)"
-                                    onClick={() => printReceipt(order.raw as Sale, 'modern-gst')}
+                                    title="Print KOT"
+                                    onClick={() => {
+                                      try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); }
+                                      catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); }
+                                    }}
+                                  >
+                                    <Printer size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="pos-row-action"
+                                    title="Print Modern GST Invoice"
+                                    onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${order.orderNumber}` })}
                                   >
                                     <FileText size={15} />
                                   </button>
-                                </>
-                              )}
+                                  {order.source === 'shop' && (order.raw as Sale).status !== 'void' && (
+                                    <button type="button" className="pos-row-action" title="Cancel bill" onClick={() => voidSale((order.raw as Sale).id)}>
+                                      <Ban size={15} />
+                                    </button>
+                                  )}
+                                  {order.source === 'website' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => billWebsiteOrderInPos(order.raw)}
+                                        className="rounded-lg bg-[var(--brand-blue)] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[var(--brand-blue-hover)]"
+                                        title="Load items into Fast Billing to collect payment & issue GST bill"
+                                      >
+                                        Bill in POS
+                                      </button>
+                                      {webStatus !== 'DELIVERED' && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => void updateWebsiteOrderStatus(order.id, webStatus === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', webStatus === 'PENDING' ? undefined : 'PAID')}
+                                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                                        >
+                                          {webStatus === 'PENDING' ? 'Confirm' : 'Mark Paid'}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => void generateWebsiteCloudInvoice(order.raw)}
+                                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                                      >
+                                        {order.raw?.invoice?.invoiceNumber ? 'Cloud Bill' : '1-Click Bill'}
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile Cards (clean touch layout with all buttons visible) */}
+                  <div className="divide-y divide-slate-100 md:hidden">
+                    {visibleOrderBook.map(order => {
+                      const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
+                      const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
+                      const isBusy = workingWebsiteOrderId === order.id;
+                      return (
+                        <div key={`m:${order.source}:${order.id}`} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <b className="text-sm text-slate-900">{order.orderNumber}</b>
+                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>
+                                  {order.source === 'website' ? 'Website' : 'Shop'}
+                                </span>
+                                {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
+                                {order.source === 'website' && (
+                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{webStatus}</span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs font-semibold text-slate-700">{order.customerName}{order.customerPhone ? ` · ${order.customerPhone}` : ''}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {order.items.length} item{order.items.length === 1 ? '' : 's'} · {order.paymentMethod} · {order.paymentStatus}
+                                {order.date ? ` · ${dateLabel(order.date)} ${new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                              </p>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                            <b className="text-base font-extrabold text-slate-900 tabular-nums">{money(order.total)}</b>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-2 text-xs font-bold text-white"
+                            >
+                              <Eye size={14} /> View Bill
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${order.orderNumber}` })}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                            >
+                              <FileText size={14} /> GST Invoice
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'kot', title: `KOT · ${order.orderNumber}` })}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
+                            >
+                              <Printer size={14} /> KOT
+                            </button>
+                            {order.source === 'shop' && (order.raw as Sale).status !== 'void' && (
+                              <button
+                                type="button"
+                                onClick={() => voidSale((order.raw as Sale).id)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700"
+                              >
+                                <Ban size={14} /> Cancel bill
+                              </button>
+                            )}
+                            {order.source === 'website' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => billWebsiteOrderInPos(order.raw)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white"
+                                >
+                                  <ShoppingCart size={14} /> Bill in POS
+                                </button>
+                                {webStatus !== 'DELIVERED' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void updateWebsiteOrderStatus(order.id, webStatus === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', webStatus === 'PENDING' ? undefined : 'PAID')}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"
+                                  >
+                                    <Check size={14} /> {webStatus === 'PENDING' ? 'Confirm' : 'Mark Paid & Done'}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               ) : (
                 <div className="pos-empty pos-empty-large">
                   <span className="pos-empty-illustration flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
@@ -2983,6 +3898,76 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </button>
                     )}
                   </>
+                ) : isAndroidApp() ? (
+                  <div className="space-y-2.5">
+                    <div className="pos-path-row">
+                      <div>
+                        <b>Mobile Encrypted Vault (active now)</b>
+                        <code>{storageMode === 'indexeddb' ? 'AES-256 IndexedDB + App Storage Mirror' : 'Device Local Storage + App Storage Mirror'}</code>
+                        <small>{sales.length} bill{sales.length === 1 ? '' : 's'}, {products.length} product{products.length === 1 ? '' : 's'}, {websiteOrders.length} cached website order{websiteOrders.length === 1 ? '' : 's'} stored offline on this phone.</small>
+                      </div>
+                    </div>
+                    <div className="pos-path-row">
+                      <div>
+                        <b>Phone Invoices &amp; Backups Folder</b>
+                        <code>{`Documents/ollaiBooks/${shop.name || 'My Business'}`}</code>
+                        <small>{sales.filter(s => s.filePath).length} of {sales.length} bill files saved on phone. If Documents is restricted on your phone model, files automatically save in App Storage.</small>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="pos-primary-action"
+                        onClick={() => void exportBackup({ silent: false })}
+                      >
+                        <Download size={14} /> Back up to phone now
+                      </button>
+                      {sales.some(s => !s.filePath) && (
+                        <button
+                          type="button"
+                          className="pos-secondary-action"
+                          onClick={async () => {
+                            const missing = sales.filter(s => !s.filePath).slice(0, 100);
+                            notify('sync', `Saving ${missing.length} bill${missing.length === 1 ? '' : 's'} to phone…`, 'You can keep billing meanwhile.');
+                            for (const s of missing) await saveInvoiceToLaptop(s);
+                            await refreshMobileFiles();
+                            notify('success', 'Offline invoices saved on phone', `Saved ${missing.length} bill file${missing.length === 1 ? '' : 's'}.`);
+                          }}
+                        >
+                          <FileText size={14} /> Save missing invoices
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="pos-secondary-action"
+                        onClick={() => void refreshMobileFiles()}
+                      >
+                        <RefreshCw size={14} /> Refresh files
+                      </button>
+                    </div>
+                    {mobileSavedFiles.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                        <b className="block text-xs text-slate-800">Saved files on this phone ({mobileSavedFiles.length})</b>
+                        <div className="divide-y divide-slate-200/70">
+                          {mobileSavedFiles.map(file => (
+                            <div key={file.path} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                              <div className="min-w-0">
+                                <b className="block truncate text-slate-900">{file.name}</b>
+                                <small className="block truncate text-[11px] text-slate-500">{file.path}</small>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void shareMobileDocumentOrText({ title: file.name, text: `ollaiBooks offline file: ${file.path}` })}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
+                              >
+                                Share
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <div className="space-y-2.5">
                     <div className="pos-path-row">
@@ -3722,6 +4707,47 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 >
                   <Printer size={16} /> Print KOT + Customer Bill Together (1-Click Machine Job)
                 </button>
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceViewer({ sale: completedSale, mode: invoiceTemplate, title: `Bill · ${completedSale.number}` })}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-3 py-2.5 text-xs font-bold text-[var(--brand-blue-hover)] hover:bg-blue-100 transition"
+                  >
+                    <Eye size={14} /> View Bill
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const html = buildInvoiceHtml(completedSale, shop, { template: invoiceTemplate, paperWidth, autoPrint: false });
+                      if (isAndroidApp()) {
+                        const res = await saveMobileDocumentFile({ business: shop.name, folder: 'Invoices', fileName: `${completedSale.number}.html`, data: html });
+                        if (res.ok) notify('success', 'Saved on phone', res.path);
+                        else download(`${completedSale.number}.html`, html, 'text/html;charset=utf-8');
+                      } else {
+                        download(`${completedSale.number}.html`, html, 'text/html;charset=utf-8');
+                        notify('success', 'Invoice downloaded', `${completedSale.number}.html`);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                  >
+                    <Download size={14} /> Save File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const text = buildInvoiceShareText(completedSale, shop);
+                      const html = buildInvoiceHtml(completedSale, shop, { template: invoiceTemplate, paperWidth, autoPrint: false });
+                      const shared = await shareMobileDocumentOrText({ title: `Invoice ${completedSale.number}`, text, fileName: `${completedSale.number}.html`, fileData: html, business: shop.name });
+                      if (!shared.ok) {
+                        const phoneClean = (completedSale.phone || '').replace(/\D/g, '');
+                        window.open(`https://wa.me/${phoneClean}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition"
+                  >
+                    <Share2 size={14} /> Share
+                  </button>
+                </div>
               </div>
 
               {/* Invoice Template Picker (includes Extra Template) */}
@@ -3768,6 +4794,150 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           </section>
         </div>
       )}
+
+      {/* In-App Responsive Invoice & KOT Viewer (Mobile & Desktop Friendly with All Action Buttons) */}
+      {invoiceViewer && (() => {
+        const viewerHtml = invoiceViewer.mode === 'kot'
+          ? buildKotHtml(invoiceViewer.sale, { paperWidth, shopName: shop.name, autoPrint: false })
+          : invoiceViewer.mode === 'kot-and-bill'
+            ? buildInvoiceHtml(invoiceViewer.sale, shop, { template: 'thermal', paperWidth, autoPrint: false })
+            : buildInvoiceHtml(invoiceViewer.sale, shop, { template: invoiceViewer.mode, paperWidth, autoPrint: false });
+        return (
+          <div
+            className="pos-modal-overlay fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/75 p-2 sm:p-4 backdrop-blur-sm"
+            role="presentation"
+            onMouseDown={e => { if (e.target === e.currentTarget) setInvoiceViewer(null); }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label={invoiceViewer.title}
+              className="flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-slate-900">{invoiceViewer.title}</h2>
+                  <p className="text-[11px] text-slate-500">{invoiceViewer.sale.customer} · {money(invoiceViewer.sale.total)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceViewer(null)}
+                  aria-label="Close invoice viewer"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 border-b border-slate-200 bg-white px-4 py-2 text-xs">
+                {([
+                  { id: 'thermal', label: `Thermal (${paperWidth})` },
+                  { id: 'classic-gst', label: 'Classic GST' },
+                  { id: 'modern-gst', label: 'Modern GST' },
+                  { id: 'kot', label: 'KOT' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setInvoiceViewer(prev => prev ? { ...prev, mode: opt.id } : null)}
+                    className={`rounded-lg border px-3 py-1.5 font-bold transition ${invoiceViewer.mode === opt.id ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white' : 'border-slate-300 bg-slate-50 text-slate-700'}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 bg-slate-200/70 p-2 sm:p-4 overflow-hidden">
+                <iframe
+                  id="pos-invoice-viewer-frame"
+                  title={invoiceViewer.title}
+                  srcDoc={viewerHtml}
+                  className="h-full w-full rounded-xl border border-slate-300 bg-white shadow-inner"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-3">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const frame = document.getElementById('pos-invoice-viewer-frame') as HTMLIFrameElement | null;
+                      try {
+                        if (frame?.contentWindow && !isAndroidApp()) {
+                          frame.contentWindow.focus();
+                          frame.contentWindow.print();
+                          return;
+                        }
+                      } catch { /* fallback below */ }
+                      try {
+                        const w = window.open('', '_blank', 'width=800,height=900');
+                        if (w) {
+                          w.document.open();
+                          w.document.write(viewerHtml);
+                          w.document.close();
+                          w.focus();
+                          setTimeout(() => { try { w.print(); } catch { /* ignore */ } }, 200);
+                          return;
+                        }
+                      } catch { /* ignore */ }
+                      notify('info', 'Use Save or Share on mobile', 'Android/iOS apps do not use desktop printer popups directly — tap Save or Share to print/export.');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-blue)] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[var(--brand-blue-hover)]"
+                  >
+                    <Printer size={14} /> Print / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const fileName = `${invoiceViewer.sale.number}-${invoiceViewer.mode}.html`;
+                      if (isAndroidApp()) {
+                        const res = await saveMobileDocumentFile({ business: shop.name, folder: 'Invoices', fileName, data: viewerHtml });
+                        if (res.ok) {
+                          void refreshMobileFiles();
+                          notify('success', 'Invoice saved on phone', res.path);
+                          return;
+                        }
+                      }
+                      download(fileName, viewerHtml, 'text/html;charset=utf-8');
+                      notify('success', 'Invoice downloaded', fileName);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    <Download size={14} /> Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const text = buildInvoiceShareText(invoiceViewer.sale, shop);
+                      const shared = await shareMobileDocumentOrText({
+                        title: invoiceViewer.title,
+                        text,
+                        fileName: `${invoiceViewer.sale.number}.html`,
+                        fileData: viewerHtml,
+                        business: shop.name,
+                      });
+                      if (!shared.ok) {
+                        const phoneClean = (invoiceViewer.sale.phone || '').replace(/\D/g, '');
+                        window.open(`https://wa.me/${phoneClean}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <Share2 size={14} /> Share / WhatsApp
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceViewer(null)}
+                  className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  Close
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
       {calculatorOpen && (
         <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCalculatorOpen(false); }}>
@@ -4138,6 +5308,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </label>
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block font-semibold text-slate-700">
+                  Variants <span className="font-normal text-slate-400">(choose one · sets price)</span>
+                  <input value={newProdVariants} onChange={e => setNewProdVariants(e.target.value)} placeholder="Half:120, Full:200" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Add-ons <span className="font-normal text-slate-400">(extra price)</span>
+                  <input value={newProdAddons} onChange={e => setNewProdAddons(e.target.value)} placeholder="Cheese:20, Extra sauce:10" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+              </div>
+
               <label className="block font-semibold text-slate-700">
                 Extra details
                 <textarea rows={2} maxLength={1000} value={newProdExtra} onChange={e => setNewProdExtra(e.target.value)} placeholder="Supplier, batch, expiry, flavor, or other notes" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
@@ -4352,6 +5533,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       )}
 
       {/* Toast Notification */}
+      {optionsProduct && (
+        <ItemOptionsModal product={optionsProduct} money={money} onAdd={chosen => addConfiguredLine(optionsProduct, chosen)} onClose={() => setOptionsProduct(null)} />
+      )}
+      {dayEndOpen && (
+        <DayEndReportModal
+          sales={sales}
+          shopName={shop.name}
+          money={money}
+          onClose={() => setDayEndOpen(false)}
+          onPrint={(body, day) => {
+            try {
+              printReportDocument(`Day-end ${day}`, body, { paperWidth });
+              recordAudit('report.dayend', `Day-end report printed for ${day}`);
+            } catch (error) {
+              setToast(error instanceof Error ? error.message : 'Allow pop-ups to print the report.');
+            }
+          }}
+        />
+      )}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </main>
   );

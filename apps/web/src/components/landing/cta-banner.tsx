@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Sparkles, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, Sparkles, CheckCircle2, Download } from 'lucide-react';
 
 export function CtaBanner() {
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
@@ -64,6 +64,13 @@ export function CtaBanner() {
                   </Link>
                 </>
               )}
+              <a
+                href="#download-app"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/60 bg-blue-900/35 px-5 py-3.5 text-base font-bold text-white hover:bg-blue-900/55 active:scale-95 transition-all"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download Offline POS</span>
+              </a>
             </div>
 
             {/* Guarantee checklist */}

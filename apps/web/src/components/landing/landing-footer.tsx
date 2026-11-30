@@ -33,7 +33,7 @@ export function LandingFooter() {
             <ul className="mt-3 space-y-2 text-xs">
               <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">Smart Invoicing</a></li>
               <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">CRM & Deals</a></li>
-              <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">AI Telephony Bot</a></li>
+              <li><a href="#voice-agent-app" className="hover:text-white transition-colors">AI Voice Agent App</a></li>
               <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">WhatsApp Engine</a></li>
               <li><a href="#what-ollaibooks-does" className="hover:text-white transition-colors">Visual Automations</a></li>
             </ul>

@@ -10,6 +10,7 @@ import { FaqSection } from '@/components/landing/faq-section';
 import { CtaBanner } from '@/components/landing/cta-banner';
 import { LandingFooter } from '@/components/landing/landing-footer';
 import { DownloadAppSection } from '@/components/landing/download-app-section';
+import { VoiceAgentAppSection } from '@/components/landing/voice-agent-app-section';
 
 export const metadata: Metadata = {
   title: 'OllaiBooks — Autonomous Billing, Smart Invoicing & Enterprise CRM',
@@ -38,14 +39,17 @@ export default function RootLandingPage() {
       {/* 6. Interactive Tour with 4 Custom Vector Illustrations */}
       <InteractiveTour />
 
+      {/* Offline-first POS App Showcase & Direct Downloads (Windows, Mac, Android, iOS) */}
+      <DownloadAppSection />
+
+      {/* Dedicated AI Voice Agent Companion App Showcase (Separate from Offline POS) */}
+      <VoiceAgentAppSection />
+
       {/* 7. Transparent High-ROI Pricing */}
       <PricingSection />
 
       {/* 8. Frequently Asked Questions */}
       <FaqSection />
-
-      {/* Offline-first POS downloads for shop teams */}
-      <DownloadAppSection />
 
       {/* 9. High-Conversion Final CTA Banner */}
       <CtaBanner />
