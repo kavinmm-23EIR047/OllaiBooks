@@ -2,6 +2,8 @@ name: Build Native Apps (Windows, macOS, Android)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -62,7 +64,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Install Capacitor
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/splash-screen@7
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/splash-screen@7
       - name: Add & Sync Android Project
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
@@ -95,7 +97,7 @@ jobs:
         with:
           node-version: '20'
       - name: Install Capacitor iOS
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/splash-screen@7
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/splash-screen@7
       - name: Add & Sync iOS Project
         run: |
           # `cap add` runs `pod install`, which can fail if the template's iOS target
