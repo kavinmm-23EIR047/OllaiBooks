@@ -153,11 +153,19 @@ async function getPosUrl() {
 
   posUrlPromise = (async () => {
     await verifyPortAvailable(POS_PORT);
-    const serverPath = path.join(__dirname, 'pos-server', 'apps', 'web', 'server.js');
+    const resourceServerPath = path.join(process.resourcesPath, 'pos-server', 'apps', 'web', 'server.js');
+    const localServerPath = path.join(__dirname, 'pos-server', 'apps', 'web', 'server.js');
+    const serverPath = fs.existsSync(resourceServerPath) ? resourceServerPath : localServerPath;
+    if (!fs.existsSync(serverPath)) {
+      throw new Error(`Bundled offline POS server not found at ${serverPath}`);
+    }
     posServer = utilityProcess.fork(serverPath, [], {
+      cwd: path.dirname(serverPath),
       env: { ...process.env, NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: String(POS_PORT) },
       stdio: 'pipe',
     });
+    posServer.stdout?.on('data', (chunk) => console.log(`[pos-server] ${chunk.toString().trimEnd()}`));
+    posServer.stderr?.on('data', (chunk) => console.error(`[pos-server] ${chunk.toString().trimEnd()}`));
     posServer.on('exit', (code) => {
       if (code && app.isReady()) console.error(`Offline POS server exited with code ${code}.`);
     });

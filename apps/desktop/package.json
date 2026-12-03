@@ -24,11 +24,20 @@
       "main.js",
       "preload.js",
       "package.json",
-      "pos-server/**",
-      "!pos-server/**/*.map",
-      "!pos-server/**/README*",
-      "!pos-server/**/*.md",
-      "!pos-server/**/*.d.ts"
+      "!node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "pos-server",
+        "to": "pos-server",
+        "filter": [
+          "**/*",
+          "!**/*.map",
+          "!**/README*",
+          "!**/*.md",
+          "!**/*.d.ts"
+        ]
+      }
     ],
     "win": {
       "target": [
