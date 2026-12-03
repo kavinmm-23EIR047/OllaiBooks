@@ -5,7 +5,7 @@ import { BrandLogo } from '@/components/ui/brand-logo';
 import { useRouter } from 'next/navigation';
 import {
   Activity, Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, BadgeIndianRupee, Banknote,
-  Check, ChevronDown, CircleHelp, Cloud, CloudOff, Download, Globe, LogOut,
+  Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, CloudOff, Download, Globe, LogOut,
   FileSpreadsheet, IndianRupee, Menu, Minus, Package, PauseCircle, Plus, Printer,
   Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Trash2, Wifi, WifiOff, X,
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
@@ -523,6 +523,7 @@ function OfflinePosApp() {
   const [auditFilter, setAuditFilter] = React.useState<'all' | 'sale' | 'sync' | 'stock' | 'settings'>('all');
   const [showTemplatePreview, setShowTemplatePreview] = React.useState(false);
   const [mobileMenu, setMobileMenu] = React.useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [mobileCartOpen, setMobileCartOpen] = React.useState(false);
   const [storageMode, setStorageMode] = React.useState<OfflineStorageMode>('indexeddb');
   const [storagePersistence, setStoragePersistence] = React.useState<StoragePersistence | 'checking'>('checking');
@@ -2399,15 +2400,29 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       </div>
     </main>
   ) : (
-    <main className="pos-app" style={buildAppThemeVars()}>
+    <main className={`pos-app ${sidebarCollapsed ? 'pos-sidebar-is-collapsed' : ''}`} style={buildAppThemeVars()}>
       {/* 1. Sidebar Navigation */}
-      <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''}`}>
-        <a className="pos-brand" href="/offline-pos">
-          <BrandLogo className="pos-brand-logo" />
-          <span>
-            <b>OllaiBooks</b>
-          </span>
-        </a>
+      <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
+        <div className="pos-sidebar-header">
+          <a className="pos-brand" href="/offline-pos">
+            <BrandLogo className="pos-brand-logo" />
+            <span>
+              <b>OllaiBooks</b>
+            </span>
+          </a>
+          <button
+            type="button"
+            className="pos-icon-button pos-sidebar-toggle"
+            onClick={() => {
+              setSidebarCollapsed(true);
+              setMobileMenu(false);
+            }}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+          >
+            <ChevronLeft size={18} />
+          </button>
+        </div>
 
         {/* Multi-Tenant Workspace Selector */}
         <div className="relative mb-5">
@@ -2515,11 +2530,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         <header className="pos-topbar">
           <button
             className="pos-icon-button pos-menu-button"
-            onClick={() => setMobileMenu(!mobileMenu)}
+            onClick={() => {
+              setSidebarCollapsed(false);
+              setMobileMenu(!mobileMenu);
+            }}
             aria-label="Toggle menu"
           >
             <Menu size={20} />
           </button>
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              className="pos-icon-button pos-sidebar-expand"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label="Expand sidebar"
+              title="Open sidebar"
+            >
+              <ChevronRight size={18} />
+            </button>
+          )}
           <div className="pos-crumb">
             Workspace <span>/</span> <b>{navItems.find(n => n.id === tab)?.label}</b>
           </div>
