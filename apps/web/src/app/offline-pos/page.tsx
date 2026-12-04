@@ -38,6 +38,11 @@ import {
   type StoragePersistence,
 } from '@/lib/offline-pos-storage';
 import { getOfflineCache, clearOfflineCache } from '@/lib/offline-invoices';
+import {
+  parseCatalogImportFile,
+  type CatalogImportParseResult,
+  type ParsedCatalogRow,
+} from '@/lib/catalog-import';
 import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
 import {
   printKitchenOrderTicket,
@@ -379,71 +384,6 @@ function renderProductCardArt(p: Product) {
   return <Package size={26} className="text-slate-600" />;
 }
 
-// Zero-dependency, standards-compliant CSV parser for Excel & Google Sheets
-function parseCsv(text: string): Record<string, string>[] {
-  const cleanText = text.replace(/^\uFEFF/, ''); // Strip BOM if present
-  const lines: string[] = [];
-  let current = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < cleanText.length; i++) {
-    const char = cleanText[i];
-    if (char === '"') {
-      if (inQuotes && cleanText[i + 1] === '"') {
-        current += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if ((char === '\r' || char === '\n') && !inQuotes) {
-      if (char === '\r' && cleanText[i + 1] === '\n') i++;
-      lines.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  if (current.trim()) lines.push(current);
-  if (lines.length < 2) return [];
-
-  const parseRow = (line: string): string[] => {
-    const cells: string[] = [];
-    let cell = '';
-    let inQ = false;
-    for (let j = 0; j < line.length; j++) {
-      const c = line[j];
-      if (c === '"') {
-        if (inQ && line[j + 1] === '"') {
-          cell += '"';
-          j++;
-        } else {
-          inQ = !inQ;
-        }
-      } else if (c === ',' && !inQ) {
-        cells.push(cell.trim());
-        cell = '';
-      } else {
-        cell += c;
-      }
-    }
-    cells.push(cell.trim());
-    return cells;
-  };
-
-  const headers = parseRow(lines[0]).map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
-  const results: Record<string, string>[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    const values = parseRow(lines[i]);
-    const obj: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      obj[h] = values[idx] || '';
-    });
-    results.push(obj);
-  }
-  return results;
-}
-
 /** Browser = online only. The offline counter runs only inside the installed desktop / Android app. */
 export default function OfflinePosPage() {
   const [native, setNative] = React.useState<boolean | null>(null);
@@ -556,6 +496,9 @@ function OfflinePosApp() {
   // Modals state
   const [addProductModalOpen, setAddProductModalOpen] = React.useState(false);
   const [importExcelModalOpen, setImportExcelModalOpen] = React.useState(false);
+  const [importPreview, setImportPreview] = React.useState<CatalogImportParseResult | null>(null);
+  const [importParsing, setImportParsing] = React.useState(false);
+  const [importError, setImportError] = React.useState('');
   const [completedSale, setCompletedSale] = React.useState<Sale | null>(null);
   const [invoiceTemplate, setInvoiceTemplate] = React.useState<InvoiceTemplateId>('thermal');
   const [paperWidth, setPaperWidth] = React.useState<ThermalPaperWidth>('80mm');
@@ -1963,73 +1906,96 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     setToast('Sample multi-tenant CSV template downloaded');
   };
 
-  // Import Products from Excel / CSV
+  const closeImportModal = () => {
+    setImportExcelModalOpen(false);
+    setImportPreview(null);
+    setImportError('');
+    setImportParsing(false);
+  };
+
+  const productImportKey = (name: string, category: string) =>
+    `${name.trim().toLocaleLowerCase()}::${(category || 'General').trim().toLocaleLowerCase()}`;
+
+  // Parse uploaded Excel (.xlsx), CSV, or PDF stock sheet for review
   const handleImportExcel = async (file?: File) => {
     if (!file) return;
+    setImportParsing(true);
+    setImportError('');
     try {
-      const text = await file.text();
-      const parsedRows = parseCsv(text);
-      if (!parsedRows.length) {
-        throw new Error('No valid product rows found in the CSV spreadsheet.');
-      }
-
-      const importedProducts: Product[] = [];
-      for (const row of parsedRows) {
-        const name = row.name || row.product || row.productname || row.item || row.itemname || row.title;
-        if (!name || !name.trim()) continue;
-
-        const price = Number(row.price || row.sellingprice || row.rate || row.unitprice || row.mrp || 0);
-        const stock = Number(row.stock || row.qty || row.quantity || row.count || 50);
-        const category = row.category || row.cat || row.type || 'General';
-        const hsn = row.hsn || row.hsncode || row.sac || undefined;
-        const unit = row.unit || row.stockunit || row.sellingunit || 'pcs';
-        const purchaseDate = row.purchasedate || row.dateofpurchase || undefined;
-        const purchasePrice = Number(row.purchaseprice || row.costprice || row.cost || 0);
-        const weight = row.weight || row.packsize || row.weightpacksize || undefined;
-        const extra = row.extra || row.extradetails || row.notes || undefined;
-
-        importedProducts.push({
-          id: makeId(),
-          name: name.trim(),
-          category: category.trim(),
-          price: isNaN(price) ? 100 : price,
-          stock: isNaN(stock) ? 50 : stock,
-          emoji: 'icon:package',
-          color: '#f0f9ff',
-          hsn: hsn ? String(hsn).trim() : undefined,
-          stockUnit: String(unit).trim() || 'pcs',
-          purchaseDate: purchaseDate ? String(purchaseDate).trim() : undefined,
-          purchasePrice: Number.isFinite(purchasePrice) ? purchasePrice : 0,
-          weight: weight ? String(weight).trim() : undefined,
-          extra: extra ? String(extra).trim() : undefined,
-          stockMovements: stock > 0 ? [{ id: makeId(), date: new Date().toISOString(), direction: 'IN', quantity: stock, reason: 'Imported opening stock' }] : [],
-        });
-      }
-
-      if (!importedProducts.length) {
-        throw new Error('Could not find product columns (Name, Price, Category). Use the sample template.');
-      }
-
-      const productKey = (product: Product) => `${product.name.trim().toLocaleLowerCase()}::${product.category.trim().toLocaleLowerCase()}`;
-      const seenProductKeys = new Set(products.map(productKey));
-      const newProducts = importedProducts.filter(product => {
-        const key = productKey(product);
-        if (seenProductKeys.has(key)) return false;
-        seenProductKeys.add(key);
-        return true;
-      });
-      if (!newProducts.length) {
-        setToast('No new products added; matching products already exist. Existing stock and records were kept.');
-        return;
-      }
-      setProducts(prev => [...newProducts, ...prev]);
-      setImportExcelModalOpen(false);
-      const skipped = importedProducts.length - newProducts.length;
-      setToast(`Added ${newProducts.length} products offline${skipped ? ` · skipped ${skipped} duplicates` : ''}. Existing products were kept.`);
-      recordAudit('product.imported', `Imported ${newProducts.length} products${skipped ? `, skipped ${skipped}` : ''}`);
+      const parsed = await parseCatalogImportFile(file);
+      setImportPreview(parsed);
     } catch (err: any) {
-      setToast(err.message || 'Could not parse spreadsheet file. Please upload a standard CSV.');
+      const msg = err?.message || 'Could not parse file. Please upload a valid Excel (.xlsx), CSV, or text-based PDF.';
+      setImportError(msg);
+      setImportPreview(null);
+      setToast(msg);
+    } finally {
+      setImportParsing(false);
     }
+  };
+
+  const updatePreviewRow = (tempId: string, patch: Partial<ParsedCatalogRow>) => {
+    setImportPreview(prev => prev ? {
+      ...prev,
+      rows: prev.rows.map(row => row.tempId === tempId ? { ...row, ...patch } : row),
+    } : null);
+  };
+
+  const toggleAllPreviewRows = (selected: boolean) => {
+    setImportPreview(prev => prev ? {
+      ...prev,
+      rows: prev.rows.map(row => ({ ...row, selected })),
+    } : null);
+  };
+
+  const confirmImportProducts = () => {
+    if (!importPreview) return;
+    const selectedRows = importPreview.rows.filter(r => r.selected && r.name.trim());
+    if (!selectedRows.length) {
+      setImportError('Select at least one valid product row to import.');
+      return;
+    }
+
+    const importedProducts: Product[] = selectedRows.map(row => ({
+      id: makeId(),
+      name: row.name.trim(),
+      category: (row.category || 'General').trim(),
+      price: Number.isFinite(row.price) && row.price >= 0 ? row.price : 0,
+      stock: Number.isFinite(row.stock) && row.stock >= 0 ? row.stock : 0,
+      emoji: 'icon:package',
+      color: '#f0f9ff',
+      hsn: row.hsn ? row.hsn.trim() : undefined,
+      stockUnit: row.unit.trim() || 'pcs',
+      purchaseDate: row.purchaseDate ? row.purchaseDate.trim() : undefined,
+      purchasePrice: Number.isFinite(row.purchasePrice) ? row.purchasePrice : 0,
+      weight: row.weight ? row.weight.trim() : undefined,
+      extra: row.extra ? row.extra.trim() : undefined,
+      stockMovements: row.stock > 0 ? [{
+        id: makeId(),
+        date: new Date().toISOString(),
+        direction: 'IN',
+        quantity: row.stock,
+        reason: `Imported from ${importPreview.sourceType.toUpperCase()}`,
+      }] : [],
+    }));
+
+    const seenProductKeys = new Set(products.map(p => productImportKey(p.name, p.category)));
+    const newProducts = importedProducts.filter(product => {
+      const key = productImportKey(product.name, product.category);
+      if (seenProductKeys.has(key)) return false;
+      seenProductKeys.add(key);
+      return true;
+    });
+    if (!newProducts.length) {
+      setToast('No new products added; matching products already exist. Existing stock and records were kept.');
+      return;
+    }
+    setProducts(prev => [...newProducts, ...prev]);
+    const skipped = importedProducts.length - newProducts.length;
+    const sourceLabel = importPreview.sourceType.toUpperCase();
+    closeImportModal();
+    setToast(`Added ${newProducts.length} products offline from ${sourceLabel}${skipped ? ` · skipped ${skipped} duplicates` : ''}. Existing products were kept.`);
+    recordAudit('product.imported', `Imported ${newProducts.length} products (${sourceLabel})${skipped ? `, skipped ${skipped}` : ''}`);
   };
 
   // Full Device Backup & Restore (JSON)
@@ -3076,10 +3042,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <div className="pos-empty">
                     <Package size={24} />
                     <b>Your catalog is empty</b>
-                    <span>Add {industry.itemPlural} or import your Excel / CSV catalog. All entries remain saved offline; archived items can be restored from the catalog.</span>
+                    <span>Add {industry.itemPlural} or import your Excel, CSV, or PDF catalog. All entries remain saved offline; archived items can be restored from the catalog.</span>
                     <div className="flex flex-wrap justify-center gap-2">
                       <button type="button" className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}><Plus size={15} /> {industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</button>
-                      <button type="button" className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}><Upload size={15} /> Import Excel</button>
+                      <button type="button" className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}><Upload size={15} /> Import Excel / PDF</button>
                     </div>
                   </div>
                 )}
@@ -3092,7 +3058,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <div className="flex items-center gap-2">
                     <button onClick={() => setImportExcelModalOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">
                       <FileSpreadsheet size={13} />
-                      <span>Import Excel</span>
+                      <span>Import Excel / PDF</span>
                     </button>
                     <button onClick={() => setTab('products')} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--brand-blue-hover)] hover:bg-[var(--brand-blue-soft)] transition">
                        {industry.key === 'salon' ? 'Manage Services & Stock' : industry.key === 'restaurant' ? 'Manage Menu & Stock' : 'Manage Stock'} <span>→</span>
@@ -3793,7 +3759,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <FileSpreadsheet size={15} /> Export Catalog CSV
                 </button>
                 <button className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}>
-                  <Upload size={15} /> Connect Excel / CSV
+                  <Upload size={15} /> Import Excel / PDF
                 </button>
                 <button className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}>
                   <Plus size={17} /> {industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}
@@ -5481,76 +5447,276 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         </div>
       )}
 
-      {/* 4. In-App Modal: Import Excel / CSV */}
-      {importExcelModalOpen && (
-        <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="pos-modal-card w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
-                  <FileSpreadsheet size={18} />
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Connect & Import Excel / CSV</h3>
-              </div>
-              <button
-                onClick={() => setImportExcelModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X size={18} />
-              </button>
-            </div>
+      {/* 4. In-App Modal: Import Excel / CSV / PDF */}
+      {importExcelModalOpen && (() => {
+        const existingKeys = new Set(products.map(p => productImportKey(p.name, p.category)));
+        const batchKeys = new Set<string>();
+        const duplicateIds = new Set<string>();
+        if (importPreview) {
+          for (const row of importPreview.rows) {
+            const key = productImportKey(row.name, row.category);
+            if (existingKeys.has(key) || batchKeys.has(key)) {
+              duplicateIds.add(row.tempId);
+            } else if (row.selected && row.name.trim()) {
+              batchKeys.add(key);
+            }
+          }
+        }
+        const newImportCount = importPreview
+          ? importPreview.rows.filter(r => r.selected && r.name.trim() && !duplicateIds.has(r.tempId)).length
+          : 0;
+        const allSelected = Boolean(importPreview && importPreview.rows.length > 0 && importPreview.rows.every(r => r.selected));
 
-            <div className="mt-4 space-y-4 text-xs">
-              <p className="text-slate-600 leading-relaxed">
-                Import your product catalog from any spreadsheet (Excel, Google Sheets, or CSV). All imported items are saved directly into your device's offline IndexedDB.
-              </p>
-
-              {/* Sample Template Download */}
-              <div className="flex items-center justify-between rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] p-3.5">
-                <div>
-                  <b className="text-[var(--ink)] text-xs">Need a starting template?</b>
-                  <p className="text-[11px] text-[var(--brand-blue-hover)] mt-0.5">
-                  Columns: Name, Category, Price, Stock, Unit, Purchase Date, Purchase Price, Weight, Extra, HSN
-                  </p>
+        return (
+          <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className={`pos-modal-card w-full ${importPreview ? 'max-w-4xl' : 'max-w-lg'} rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in zoom-in-95 max-h-[90vh] flex flex-col`}>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-none">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                    {importPreview?.sourceType === 'pdf' ? <FileText size={18} /> : <FileSpreadsheet size={18} />}
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">Import Stock &amp; Catalog (Excel / CSV / PDF)</h3>
                 </div>
                 <button
-                  onClick={downloadSampleTemplate}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-1.5 font-bold text-white shadow-xs hover:bg-[var(--brand-blue-hover)]"
+                  onClick={closeImportModal}
+                  className="text-slate-400 hover:text-slate-600"
                 >
-                  <Download size={13} />
-                  <span>Sample CSV</span>
+                  <X size={18} />
                 </button>
               </div>
 
-              {/* File Upload Box */}
-              <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 p-8 text-center cursor-pointer hover:border-[var(--brand-blue)] hover:bg-[var(--brand-blue-soft)] transition">
-                <Upload size={32} className="text-slate-400 mb-2" />
-                <span className="font-bold text-sm text-slate-800">
-                  Select CSV / Excel file
-                </span>
-                <span className="text-[11px] text-slate-500 mt-1">
-                  Supports .csv, .xlsx, .txt
-                </span>
-                <input
-                  type="file"
-                  accept=".csv,.txt,text/csv"
-                  className="hidden"
-                  onChange={e => handleImportExcel(e.target.files?.[0])}
-                />
-              </label>
+              <div className="mt-4 space-y-4 text-xs overflow-y-auto pr-1 flex-1 min-h-0">
+                {!importPreview ? (
+                  <>
+                    <p className="text-slate-600 leading-relaxed">
+                      Import your product catalog &amp; opening stock from Excel (<code>.xlsx</code>), CSV, or a text-based PDF stock sheet. Everything parses locally on your device and saves offline.
+                    </p>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  onClick={() => setImportExcelModalOpen(false)}
-                  className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Close
-                </button>
+                    {/* Sample Template Download */}
+                    <div className="flex items-center justify-between rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] p-3.5 gap-3">
+                      <div>
+                        <b className="text-[var(--ink)] text-xs">Need a starting template?</b>
+                        <p className="text-[11px] text-[var(--brand-blue-hover)] mt-0.5">
+                          Columns: Name, Category, Price, Stock, Unit, Purchase Date, Purchase Price, Weight, Extra, HSN
+                        </p>
+                      </div>
+                      <button
+                        onClick={downloadSampleTemplate}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-1.5 font-bold text-white shadow-xs hover:bg-[var(--brand-blue-hover)] flex-none"
+                      >
+                        <Download size={13} />
+                        <span>Sample CSV</span>
+                      </button>
+                    </div>
+
+                    {/* File Upload Box */}
+                    <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 p-8 text-center cursor-pointer hover:border-[var(--brand-blue)] hover:bg-[var(--brand-blue-soft)] transition">
+                      {importParsing ? (
+                        <>
+                          <RefreshCw size={30} className="text-[var(--brand-blue)] mb-2 animate-spin" />
+                          <span className="font-bold text-sm text-slate-800">Reading stock items…</span>
+                          <span className="text-[11px] text-slate-500 mt-1">Extracting product rows locally on your device</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={32} className="text-slate-400 mb-2" />
+                          <span className="font-bold text-sm text-slate-800">
+                            Select Excel, CSV, or PDF file
+                          </span>
+                          <span className="text-[11px] text-slate-500 mt-1">
+                            Supports .xlsx, .csv, .txt, and text-based .pdf
+                          </span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        disabled={importParsing}
+                        accept=".csv,.txt,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        className="hidden"
+                        onChange={e => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          handleImportExcel(f);
+                        }}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="rounded-md bg-[var(--brand-blue)] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                          {importPreview.sourceType}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate">{importPreview.fileName}</span>
+                        {importPreview.pageCount ? (
+                          <span className="text-slate-500">· {importPreview.pageCount} page{importPreview.pageCount === 1 ? '' : 's'}</span>
+                        ) : null}
+                        <span className="text-slate-500">· {importPreview.rows.length} row{importPreview.rows.length === 1 ? '' : 's'} found</span>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        <Upload size={12} />
+                        <span>Choose another file</span>
+                        <input
+                          type="file"
+                          disabled={importParsing}
+                          accept=".csv,.txt,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                          className="hidden"
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            handleImportExcel(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {importPreview.warnings.map((w, idx) => (
+                      <div key={idx} className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
+                        <AlertCircle size={15} className="flex-none mt-0.5" />
+                        <span>{w}</span>
+                      </div>
+                    ))}
+
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
+                          <tr>
+                            <th className="p-2.5 w-8">
+                              <input
+                                type="checkbox"
+                                checked={allSelected}
+                                onChange={e => toggleAllPreviewRows(e.target.checked)}
+                                aria-label="Select all rows"
+                              />
+                            </th>
+                            <th className="p-2.5">Product Name</th>
+                            <th className="p-2.5">Category</th>
+                            <th className="p-2.5 w-24">Price</th>
+                            <th className="p-2.5 w-20">Stock</th>
+                            <th className="p-2.5 w-20">Unit</th>
+                            <th className="p-2.5 w-24">HSN</th>
+                            <th className="p-2.5 w-24">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {importPreview.rows.map(row => {
+                            const isDup = duplicateIds.has(row.tempId);
+                            return (
+                              <tr key={row.tempId} className={!row.selected ? 'opacity-50 bg-slate-50/60' : 'hover:bg-slate-50/70'}>
+                                <td className="p-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={row.selected}
+                                    onChange={e => updatePreviewRow(row.tempId, { selected: e.target.checked })}
+                                    aria-label={`Include ${row.name}`}
+                                  />
+                                </td>
+                                <td className="p-2 min-w-[170px]">
+                                  <input
+                                    type="text"
+                                    value={row.name}
+                                    onChange={e => updatePreviewRow(row.tempId, { name: e.target.value })}
+                                    className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2 min-w-[110px]">
+                                  <input
+                                    type="text"
+                                    value={row.category}
+                                    onChange={e => updatePreviewRow(row.tempId, { category: e.target.value })}
+                                    className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={row.price}
+                                    onChange={e => updatePreviewRow(row.tempId, { price: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={row.stock}
+                                    onChange={e => updatePreviewRow(row.tempId, { stock: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="w-16 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="text"
+                                    value={row.unit}
+                                    onChange={e => updatePreviewRow(row.tempId, { unit: e.target.value })}
+                                    className="w-16 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="text"
+                                    value={row.hsn || ''}
+                                    onChange={e => updatePreviewRow(row.tempId, { hsn: e.target.value || undefined })}
+                                    placeholder="—"
+                                    className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  {isDup ? (
+                                    <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Duplicate</span>
+                                  ) : (
+                                    <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">New</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+
+                {importError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+                    <AlertCircle size={15} className="flex-none mt-0.5" />
+                    <span>{importError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-[11px] text-slate-500">
+                    {importPreview ? `${newImportCount} new product${newImportCount === 1 ? '' : 's'} ready to import` : ''}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={closeImportModal}
+                      className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      Close
+                    </button>
+                    {importPreview && (
+                      <button
+                        type="button"
+                        disabled={newImportCount === 0}
+                        onClick={confirmImportProducts}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white shadow-xs hover:bg-[var(--brand-blue-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Check size={14} />
+                        <span>Import {newImportCount} Product{newImportCount === 1 ? '' : 's'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Mobile Drawer Backdrop */}
       {mobileMenu && (
