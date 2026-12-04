@@ -44,6 +44,7 @@ import {
   type ParsedCatalogRow,
 } from '@/lib/catalog-import';
 import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
+import { buildOrdersCsv, exportOrdersPdfReport, scopeReportTitle } from '@/lib/order-export';
 import {
   printKitchenOrderTicket,
   printInvoiceDocument,
@@ -499,6 +500,7 @@ function OfflinePosApp() {
   const [importPreview, setImportPreview] = React.useState<CatalogImportParseResult | null>(null);
   const [importParsing, setImportParsing] = React.useState(false);
   const [importError, setImportError] = React.useState('');
+  const [exportingOrdersPdf, setExportingOrdersPdf] = React.useState(false);
   const [completedSale, setCompletedSale] = React.useState<Sale | null>(null);
   const [invoiceTemplate, setInvoiceTemplate] = React.useState<InvoiceTemplateId>('thermal');
   const [paperWidth, setPaperWidth] = React.useState<ThermalPaperWidth>('80mm');
@@ -1879,6 +1881,43 @@ function OfflinePosApp() {
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
     download(`ollaibooks-sales-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Sales CSV exported for Excel / Google Sheets');
+  };
+
+  // Export active Orders tab (Shop / Website / All) to Excel CSV
+  const exportOrderTabCsv = () => {
+    if (!visibleOrderBook.length) {
+      setToast('No orders to export in this view');
+      return;
+    }
+    const csv = buildOrdersCsv(visibleOrderBook);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    download(`ollaibooks-${orderBookTab}-orders-${activeTenantId}-${dateStamp}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setToast(`${scopeReportTitle(orderBookTab)} exported to Excel CSV (${visibleOrderBook.length})`);
+  };
+
+  // Export active Orders tab (Shop / Website / All) to PDF
+  const exportOrderTabPdf = async () => {
+    if (!visibleOrderBook.length) {
+      setToast('No orders to export in this view');
+      return;
+    }
+    setExportingOrdersPdf(true);
+    try {
+      const filename = await exportOrdersPdfReport(visibleOrderBook, {
+        scope: orderBookTab,
+        shopName: shop.name,
+        shopGstin: shop.gstin,
+        shopPhone: shop.phone,
+        shopAddress: shop.address,
+        query: orderSearch,
+        tenantId: activeTenantId,
+      });
+      setToast(`${scopeReportTitle(orderBookTab)} PDF downloaded (${filename})`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not generate orders PDF.');
+    } finally {
+      setExportingOrdersPdf(false);
+    }
   };
 
   // Export Product Catalog to CSV
@@ -3448,8 +3487,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <RefreshCw size={15} /> Refresh Website
                   </button>
                 )}
-                <button className="pos-primary-action" onClick={exportSales}>
-                  <FileSpreadsheet size={17} /> Export for Excel
+                <button type="button" className="pos-secondary-action" onClick={exportOrderTabCsv}>
+                  <FileSpreadsheet size={16} /> Export for Excel
+                </button>
+                <button
+                  type="button"
+                  className="pos-primary-action"
+                  disabled={exportingOrdersPdf}
+                  onClick={() => void exportOrderTabPdf()}
+                >
+                  <FileText size={16} /> {exportingOrdersPdf ? 'Generating PDF…' : 'Export PDF'}
                 </button>
               </div>
             </div>
