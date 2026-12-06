@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { isInterstateSupply } from '../../common/gst-state.util';
+import { AutomationsService } from '../automations/automations.service';
 
 const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const amount = (value: string | number | Prisma.Decimal | undefined) => new Prisma.Decimal(String(value ?? 0));
@@ -12,7 +13,11 @@ const amount = (value: string | number | Prisma.Decimal | undefined) => new Pris
 export class IntegrationsService {
   private readonly logger = new Logger(IntegrationsService.name);
 
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    @Optional() private readonly automations?: AutomationsService,
+  ) {}
 
   async listWebsites(tenantId: string) {
     return this.prisma.connectedWebsite.findMany({
@@ -86,7 +91,7 @@ export class IntegrationsService {
     if (duplicate) return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const accepted = await this.prisma.$transaction(async (tx) => {
         const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: website.tenantId }, select: { currency: true } });
         if (tenant.currency !== payload.currency) throw new BadRequestException('Order currency does not match the connected workspace');
         const profile = await tx.businessProfile.findUnique({ where: { tenantId: website.tenantId } });
@@ -198,8 +203,29 @@ export class IntegrationsService {
             details: { invoiceId: invoice.id, websiteId: website.id, externalOrderId: payload.externalOrderId },
           },
         });
-        return { status: 'ACCEPTED', orderId: order.id, invoiceId: invoice.id };
+        return { status: 'ACCEPTED', orderId: order.id, invoiceId: invoice.id, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      await this.automations
+        ?.dispatchTrigger(website.tenantId, 'ORDER_CREATED', {
+          orderId: accepted.orderId,
+          invoiceId: accepted.invoiceId,
+          customerId: accepted.customerId,
+          customerEmail: accepted.customerEmail ?? undefined,
+          customerPhone: accepted.customerPhone ?? undefined,
+          total: accepted.total,
+        })
+        .catch(() => undefined);
+      await this.automations
+        ?.dispatchTrigger(website.tenantId, 'INVOICE_CREATED', {
+          orderId: accepted.orderId,
+          invoiceId: accepted.invoiceId,
+          customerId: accepted.customerId,
+          customerEmail: accepted.customerEmail ?? undefined,
+          customerPhone: accepted.customerPhone ?? undefined,
+          total: accepted.total,
+        })
+        .catch(() => undefined);
+      return { status: accepted.status, orderId: accepted.orderId, invoiceId: accepted.invoiceId };
     } catch (error: any) {
       if (error?.code === 'P2002') {
         const existingOrder = await this.prisma.order.findFirst({ where: { websiteId: website.id, externalOrderId: payload.externalOrderId }, select: { id: true, invoiceId: true } });

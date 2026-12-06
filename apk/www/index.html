@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0169fe" />
+    <title>OllaiBooks POS</title>
+    <style>
+      body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0169fe;color:#ffffff;font:16px system-ui,sans-serif}
+      main{max-width:360px;padding:28px;text-align:center}
+      img{width:76px;height:76px;border-radius:18px;margin-bottom:14px;background:#ffffff;padding:6px}
+      h1{font-size:20px;margin:0 0 8px}
+      p{font-size:14px;opacity:0.9;line-height:1.5;margin:0 0 18px}
+      a{display:inline-block;padding:11px 18px;border-radius:10px;background:#ffffff;color:#0169fe;text-decoration:none;font-weight:700}
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="./ollaibooks-logo.png" alt="OllaiBooks" />
+      <h1>OllaiBooks Offline POS</h1>
+      <p>Connecting to your billing counter workspace...</p>
+      <a href="https://ollai-books.vercel.app/offline-pos">Open POS Counter</a>
+    </main>
+    <script>
+      if (navigator.onLine) {
+        window.location.replace("https://ollai-books.vercel.app/offline-pos");
+      }
+    </script>
+  </body>
+</html>

@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InvoiceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { isInterstateSupply } from '../../common/gst-state.util';
+import { AutomationsService } from '../automations/automations.service';
 
 type ItemInput = {
   productId?: string;
@@ -30,7 +31,10 @@ const cents = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal
 
 @Injectable()
 export class InvoicesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly automations?: AutomationsService,
+  ) {}
 
   async listInvoices(tenantId: string, filter: any = {}) {
     const page = Math.max(1, Number.parseInt(filter.page, 10) || 1);
@@ -181,7 +185,7 @@ export class InvoicesService {
     if (!profile || [profile.legalName, profile.email, profile.phone, profile.streetAddress, profile.city, profile.state, profile.postalCode].some((field) => !field?.trim())) {
       throw new BadRequestException('Complete the business profile before issuing invoices');
     }
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const issued = await tx.invoice.updateMany({
         where: { id, tenantId, status: 'DRAFT' },
         data: { status: 'ISSUED', issueDate: new Date() },
@@ -190,6 +194,17 @@ export class InvoicesService {
       await tx.auditLog.create({ data: { tenantId, userId, action: 'INVOICE_ISSUED', entityType: 'invoice', entityId: id } });
       return tx.invoice.findFirstOrThrow({ where: { id, tenantId }, include: { items: true, customer: true } });
     });
+    await this.automations
+      ?.dispatchTrigger(tenantId, 'INVOICE_CREATED', {
+        invoiceId: result.id,
+        invoiceNumber: result.invoiceNumber,
+        customerId: result.customerId ?? undefined,
+        customerEmail: result.customer?.email ?? undefined,
+        customerPhone: result.customer?.phone ?? undefined,
+        total: Number(result.grandTotal),
+      })
+      .catch(() => undefined);
+    return result;
   }
 
   async createCreditNote(tenantId: string, userId: string, invoiceId: string, amountInput: string | number, reason: string) {

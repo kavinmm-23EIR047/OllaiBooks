@@ -4,7 +4,18 @@ import * as React from 'react';
 import { WorkspaceHeader } from '@/components/workspace/header';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Zap, Plus, Play, Loader2, CircleAlert, Workflow } from 'lucide-react';
+import {
+  Zap,
+  Plus,
+  Play,
+  Loader2,
+  CircleAlert,
+  Workflow,
+  Power,
+  Trash2,
+  FlaskConical,
+  CheckCircle2,
+} from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
 import { Modal, FormField } from '@/components/ui/modal';
@@ -15,14 +26,19 @@ export function AutomationsPage() {
   const [workflows, setWorkflows] = React.useState<any[]>([]);
   const [open, setOpen] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [notice, setNotice] = React.useState('');
   const [name, setName] = React.useState('');
   const [triggerType, setTriggerType] = React.useState('ORDER_CREATED');
   const [selectedActions, setSelectedActions] = React.useState<string[]>(['GENERATE_INVOICE']);
+  const [createActive, setCreateActive] = React.useState(true);
   const [aiPrompt, setAiPrompt] = React.useState('');
   const [aiGenerating, setAiGenerating] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [runningId, setRunningId] = React.useState<string | null>(null);
+  const [dryRunningId, setDryRunningId] = React.useState<string | null>(null);
+  const [togglingId, setTogglingId] = React.useState<string | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [workflowOptions, setWorkflowOptions] = React.useState<{ triggers: string[]; actions: string[] }>({
     triggers: ['ORDER_CREATED', 'ORDER_CONFIRMED', 'ORDER_PAID', 'INVOICE_CREATED', 'INVOICE_OVERDUE', 'PAYMENT_RECEIVED', 'CALL_COMPLETED'],
     actions: ['GENERATE_INVOICE', 'SEND_WHATSAPP', 'SEND_EMAIL', 'CREATE_TASK'],
@@ -46,30 +62,64 @@ export function AutomationsPage() {
       .catch(() => undefined);
   }, []);
 
+  const applyDraftToForm = React.useCallback((draft: any) => {
+    setName(draft?.name || 'AI Automation Rule');
+    if (draft?.triggerType) setTriggerType(draft.triggerType);
+    if (Array.isArray(draft?.actions) && draft.actions.length > 0) {
+      setSelectedActions(draft.actions.map((action: any) => action.type || action));
+    }
+    setCreateActive(true);
+    setOpen(true);
+  }, []);
+
   // Autonomous Agent Listeners for Visual Automations
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const handleWorkflowEvent = () => {
-      setOpen(true);
+    const handleWorkflowEvent = (event: any) => {
+      const detail = event?.detail;
+      if (detail && (detail.name || detail.triggerType || Array.isArray(detail.actions))) {
+        applyDraftToForm(detail);
+        setNotice('AI synthesized your automation workflow. Review and click Save Workflow to activate.');
+        setError('');
+      } else {
+        setOpen(true);
+      }
     };
 
     window.addEventListener('billpilot:create-workflow', handleWorkflowEvent);
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('synthesize') === 'true') {
-      setOpen(true);
-      setName('Automated Overdue Payment Reminder');
+      const prompt = params.get('prompt');
+      if (prompt) {
+        setAiPrompt(prompt);
+        ApiClient.post<any>('/ai/generate-workflow', { prompt })
+          .then((generated) => {
+            applyDraftToForm(generated);
+            setNotice('AI prepared your workflow rule from voice/chat command. Review and save to activate.');
+          })
+          .catch(() => {
+            setName(prompt.slice(0, 80));
+            setOpen(true);
+          });
+      } else {
+        setName('Automated Overdue Payment Reminder');
+        setCreateActive(true);
+        setOpen(true);
+      }
+      window.history.replaceState(null, '', window.location.pathname);
     }
 
     return () => {
       window.removeEventListener('billpilot:create-workflow', handleWorkflowEvent);
     };
-  }, []);
+  }, [applyDraftToForm]);
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
     setError('');
+    setNotice('');
     setSaving(true);
     try {
       await ApiClient.post('/automations', {
@@ -77,12 +127,18 @@ export function AutomationsPage() {
         triggerType,
         conditions: [],
         actions: selectedActions.map((type) => ({ type })),
-        isActive: false,
+        isActive: createActive,
       });
       setName('');
       setTriggerType('ORDER_CREATED');
       setSelectedActions(['GENERATE_INVOICE']);
+      setCreateActive(true);
       setOpen(false);
+      setNotice(
+        createActive
+          ? 'Workflow saved and activated! It will run automatically on matching workspace events or manual triggers.'
+          : 'Workflow draft saved as paused.',
+      );
       await load();
     } catch (reason: any) {
       setError(reason.message || 'Could not create this workflow.');
@@ -96,15 +152,13 @@ export function AutomationsPage() {
     if (!aiPrompt.trim() || aiGenerating) return;
     setAiGenerating(true);
     setError('');
+    setNotice('');
     try {
       const generated = await ApiClient.post<any>('/ai/generate-workflow', {
         prompt: aiPrompt,
       });
-      setName(generated.name || 'AI workflow draft');
-      setTriggerType(generated.triggerType || 'ORDER_CREATED');
-      setSelectedActions((generated.actions || []).map((action: any) => action.type));
-      setOpen(true);
-      setError('AI prepared a draft. Review it and choose Save Workflow to store it. Runs currently validate only; they do not execute external actions.');
+      applyDraftToForm(generated);
+      setNotice(generated?.explanation || 'AI built your workflow draft. Review and click Save Workflow to activate.');
       setAiPrompt('');
     } catch (reason: any) {
       setError(reason.message || 'Could not synthesize this workflow. Please try again.');
@@ -113,17 +167,64 @@ export function AutomationsPage() {
     }
   }
 
-  async function dryRun(id: string) {
-    setRunningId(id);
+  async function toggleActive(workflow: any) {
+    setTogglingId(workflow.id);
     setError('');
+    setNotice('');
+    try {
+      const next = !workflow.isActive;
+      await ApiClient.patch(`/automations/${workflow.id}`, { isActive: next });
+      setNotice(`Workflow "${workflow.name}" is now ${next ? 'ACTIVE' : 'PAUSED'}.`);
+      await load();
+    } catch (reason: any) {
+      setError(reason.message || 'Could not update workflow status.');
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  async function runLive(workflow: any) {
+    setRunningId(workflow.id);
+    setError('');
+    setNotice('');
+    try {
+      const run = await ApiClient.post<any>(`/automations/${workflow.id}/run`, {});
+      setNotice(`Executed "${workflow.name}" · Status: ${run.status}.`);
+      await load();
+    } catch (reason: any) {
+      setError(reason.message || 'Workflow execution failed.');
+    } finally {
+      setRunningId(null);
+    }
+  }
+
+  async function dryRun(id: string) {
+    setDryRunningId(id);
+    setError('');
+    setNotice('');
     try {
       const run = await ApiClient.post<any>(`/automations/${id}/test`);
-      setError(`Dry run ${run.status}: validated actions only; no external action was executed.`);
+      setNotice(`Dry run ${run.status}: schema and trigger validated with zero side effects.`);
       await load();
     } catch (reason: any) {
       setError(reason.message || 'The dry run could not be completed.');
     } finally {
-      setRunningId(null);
+      setDryRunningId(null);
+    }
+  }
+
+  async function removeWorkflow(workflow: any) {
+    setDeletingId(workflow.id);
+    setError('');
+    setNotice('');
+    try {
+      await ApiClient.request(`/automations/${workflow.id}`, { method: 'DELETE' });
+      setNotice(`Deleted workflow "${workflow.name}".`);
+      await load();
+    } catch (reason: any) {
+      setError(reason.message || 'Could not delete this workflow.');
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -131,7 +232,7 @@ export function AutomationsPage() {
     <div className="space-y-6">
       <WorkspaceHeader
         title="Automation Rules"
-        description="Build, review, and safely validate billing workflows."
+        description="Automate invoicing, WhatsApp reminders, CRM follow-ups, and event-driven billing workflows."
         primaryAction={{
           label: 'Create Workflow',
           onClick: () => setOpen((value) => !value),
@@ -165,7 +266,9 @@ export function AutomationsPage() {
             <span>{aiGenerating ? 'Building workflow…' : 'Synthesize Workflow'}</span>
           </button>
         </form>
-        <p className="mt-2 text-[11px] text-slate-500">Generated workflows need your review. Saved rules are inactive drafts; dry runs validate the configuration only.</p>
+        <p className="mt-2 text-[11px] text-slate-500">
+          Active rules trigger automatically when orders, invoices, payments, or calls occur, and can also be run manually anytime.
+        </p>
         {aiGenerating && (
           <div className="mt-3 flex items-center gap-2 text-[11px] font-medium text-blue-700" role="status" aria-live="polite">
             <span className="flex items-center gap-1" aria-hidden="true">
@@ -173,7 +276,7 @@ export function AutomationsPage() {
               <i className="h-1.5 w-1.5 animate-bounce rounded-full bg-blue-600 [animation-delay:-0.1s]" />
               <i className="h-1.5 w-1.5 animate-bounce rounded-full bg-blue-600" />
             </span>
-            Turning your description into a reviewable workflow…
+            Turning your description into an actionable workflow…
           </div>
         )}
       </Card>
@@ -222,6 +325,16 @@ export function AutomationsPage() {
             {!selectedActions.length && <p className="text-[11px] text-rose-600">Choose at least one action.</p>}
           </fieldset>
 
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-900">
+            <input
+              type="checkbox"
+              checked={createActive}
+              onChange={(event) => setCreateActive(event.target.checked)}
+              className="h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            Activate workflow immediately upon saving
+          </label>
+
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
             <Button
               type="button"
@@ -242,8 +355,15 @@ export function AutomationsPage() {
         </form>
       </Modal>
 
+      {notice && (
+        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-xl p-3.5 text-xs font-semibold border bg-emerald-50 text-emerald-800 border-emerald-200">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
       {error && (
-        <div role="status" aria-live="polite" className={`flex items-start gap-2 rounded-xl p-3.5 text-xs font-semibold border ${error.startsWith('Dry run') ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>
+        <div role="alert" className="flex items-start gap-2 rounded-xl p-3.5 text-xs font-semibold border bg-rose-50 text-rose-800 border-rose-200">
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -255,36 +375,92 @@ export function AutomationsPage() {
             <Loader2 className="h-4 w-4 animate-spin text-blue-600" /> Loading workflows…
           </div>
         )}
-        {workflows.map((workflow) => (
-          <Card key={workflow.id} className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                    <Zap className="h-4 w-4" />
-                  </span>
-                  <h4 className="font-bold text-slate-900 text-sm">{workflow.name}</h4>
-                  <Badge variant={workflow.isActive ? 'success' : 'secondary'}>
-                    {workflow.isActive ? 'ACTIVE' : 'INACTIVE'}
-                  </Badge>
+        {workflows.map((workflow) => {
+          const latestRun = workflow.runs?.[0];
+          return (
+            <Card key={workflow.id} className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-3">
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                <div>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                      <Zap className="h-4 w-4" />
+                    </span>
+                    <h4 className="font-bold text-slate-900 text-sm">{workflow.name}</h4>
+                    <Badge variant={workflow.isActive ? 'success' : 'secondary'}>
+                      {workflow.isActive ? 'ACTIVE' : 'PAUSED'}
+                    </Badge>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 font-medium">
+                    <span>Trigger: <span className="font-bold text-slate-800">{String(workflow.triggerType || 'Manual').replaceAll('_', ' ')}</span></span>
+                    <span>Actions: <span className="font-bold text-slate-800">{(workflow.actions || []).map((action: any) => String(action.type).replaceAll('_', ' ')).join(' · ') || 'None'}</span></span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Runs executed: {workflow.executionCount || 0}
+                    {workflow.lastExecutedAt ? ` · Last run ${new Date(workflow.lastExecutedAt).toLocaleString('en-IN')}` : ''}
+                  </p>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 font-medium">
-                  <span>Trigger: <span className="font-bold text-slate-800">{String(workflow.triggerType || 'Manual').replaceAll('_', ' ')}</span></span>
-                  <span>Actions: <span className="font-bold text-slate-800">{(workflow.actions || []).map((action: any) => String(action.type).replaceAll('_', ' ')).join(' · ') || 'None'}</span></span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleActive(workflow)}
+                    disabled={togglingId === workflow.id}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-3xs transition cursor-pointer disabled:opacity-60 ${
+                      workflow.isActive
+                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    }`}
+                  >
+                    {togglingId === workflow.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />}
+                    {workflow.isActive ? 'Pause' : 'Activate'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => runLive(workflow)}
+                    disabled={runningId === workflow.id}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700 shadow-3xs transition cursor-pointer disabled:opacity-60"
+                  >
+                    {runningId === workflow.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-white" />}
+                    {runningId === workflow.id ? 'Running…' : 'Run Now'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => dryRun(workflow.id)}
+                    disabled={dryRunningId === workflow.id}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-3xs transition cursor-pointer disabled:opacity-60"
+                  >
+                    {dryRunningId === workflow.id ? <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500" /> : <FlaskConical className="h-3.5 w-3.5 text-slate-500" />}
+                    Dry Run
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => removeWorkflow(workflow)}
+                    disabled={deletingId === workflow.id}
+                    aria-label={`Delete ${workflow.name}`}
+                    className="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-white p-2 text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-60"
+                  >
+                    {deletingId === workflow.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                  </button>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-400">Runs executed: {workflow.executionCount || 0}</p>
               </div>
-              <button
-                onClick={() => dryRun(workflow.id)}
-                disabled={runningId === workflow.id}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-3xs disabled:cursor-wait disabled:opacity-60"
-              >
-                {runningId === workflow.id ? <Loader2 className="h-3 w-3 animate-spin text-emerald-600" /> : <Play className="h-3 w-3 text-emerald-600 fill-emerald-600" />}
-                {runningId === workflow.id ? 'Validating…' : 'Validate Dry Run'}
-              </button>
-            </div>
-          </Card>
-        ))}
+
+              {latestRun && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-[11px] text-slate-700">
+                  <div className="flex items-center justify-between gap-2 font-semibold">
+                    <span>Latest Run Status: <span className="text-slate-900">{latestRun.status}</span></span>
+                    {latestRun.createdAt && <span className="text-slate-400">{new Date(latestRun.createdAt).toLocaleString('en-IN')}</span>}
+                  </div>
+                  {latestRun.executionLogs && (
+                    <pre className="mt-1 whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-slate-600">{latestRun.executionLogs}</pre>
+                  )}
+                </div>
+              )}
+            </Card>
+          );
+        })}
       </div>
       {!loading && !workflows.length && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-xs">

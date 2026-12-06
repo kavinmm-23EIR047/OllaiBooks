@@ -7,18 +7,22 @@ This guide details how to package and convert the **ollaiBooks Universal Offline
 ## 1. 🤖 Android APK Conversion
 
 ### Option A: Local Build with Capacitor & Android Studio (Production APK)
-1. **Initialize Capacitor Android**:
+1. **Enter the dedicated APK folder and prepare/build**:
    ```bash
-   npx @capacitor/cli add android
-   npx @capacitor/cli sync android
+   cd apk
+   npm install
+   npm run build:apk
    ```
-2. **Build Debug or Release APK**:
+   Or step-by-step:
    ```bash
+   cd apk
+   npm run prepare:web
+   npx cap add android
+   npx cap sync android
    cd android
-   ./gradlew assembleDebug
+   ./gradlew --init-script ../android-kotlin-dependencies.gradle assembleDebug
    ```
-   The generated APK will be at:
-   `android/app/build/outputs/apk/debug/app-debug.apk`
+   The generated APK will be at `apk/OllaiBooks.apk` (and `apk/android/app/build/outputs/apk/debug/app-debug.apk`).
 3. Sideload this `.apk` directly onto any Android phone, tablet, Sunmi POS, or billing terminal.
 
 ### Option B: Cloud 1-Minute APK (No Android Studio Needed)

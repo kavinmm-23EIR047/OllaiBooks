@@ -84,11 +84,11 @@ npm run build:win
 ```
 
 ### Android App (`.apk`)
-Update `capacitor.config.json`:
+Update `apk/capacitor.config.json`:
 ```json
 "server": {
-  "url": "https://ollaibooks.vercel.app/offline-pos",
+  "url": "https://ollai-books.vercel.app/offline-pos",
   "cleartext": false
 }
 ```
-Then run `npx cap sync android` and build the `.apk` in Android Studio.
+Then run `cd apk && npm run build:apk` (or `npx cap sync android` and build the `.apk` in Android Studio).

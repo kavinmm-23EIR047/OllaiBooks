@@ -1,14 +1,18 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
-import { Logger } from '@nestjs/common';
 import { VoiceCallQueue } from '../voice-agent/voice-call.queue';
+import { AutomationsService } from '../automations/automations.service';
 
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
-  constructor(private readonly prisma: PrismaService, private readonly voiceCalls: VoiceCallQueue) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly voiceCalls: VoiceCallQueue,
+    @Optional() private readonly automations?: AutomationsService,
+  ) {}
 
   async recordPayment(tenantId: string, userId: string, dto: any, idempotencyKey: string) {
     if (!idempotencyKey || idempotencyKey.length > 128) throw new BadRequestException('A valid Idempotency-Key header is required');
@@ -63,6 +67,15 @@ export class PaymentsService {
       if (paidInvoice?.status === 'PAID') {
         await this.voiceCalls.cancelCallsForInvoice(tenantId, paidInvoice.id).catch((error) => this.logger.warn(`Could not remove queued calls for paid invoice ${paidInvoice.id}: ${error.message}`));
       }
+      await this.automations
+        ?.dispatchTrigger(tenantId, 'PAYMENT_RECEIVED', {
+          paymentId: payment.id,
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          customerId: payment.customerId ?? undefined,
+          amount: Number(payment.amount),
+        })
+        .catch(() => undefined);
       return payment;
     } catch (error: any) {
       if (error?.code === 'P2002') {

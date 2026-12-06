@@ -32,15 +32,14 @@ switch (target) {
   case 'apk':
   case 'android':
     console.log('📱 [TARGET: Android APK]');
-    console.log('Preparing Android application package...\n');
-    console.log('Method 1: Capacitor Native Android Project');
-    console.log('1. Ensure Android Studio and JDK 17+ are installed.');
-    console.log('2. Run: npx @capacitor/cli add android');
-    console.log('3. Run: npx @capacitor/cli sync android');
-    console.log('4. Run: npx @capacitor/cli open android (or run "gradlew assembleDebug" in android folder to produce app-debug.apk)\n');
+    console.log('All Android APK configuration, icons, splash assets, and Gradle scripts live in ./apk/\n');
+    console.log('Method 1: Build APK cleanly from ./apk/');
+    console.log('1. Ensure Android Studio / Android SDK and JDK 17-21 are installed.');
+    console.log('2. Run: cd apk && npm install && npm run build:apk');
+    console.log('   (Generates apk/OllaiBooks.apk via Capacitor + Gradle)\n');
     console.log('Method 2: 1-Minute Cloud APK via PWABuilder (No Android Studio required)');
     console.log('1. Open: https://www.pwabuilder.com');
-    console.log('2. Enter your live app URL or ngrok tunnel URL.');
+    console.log('2. Enter your live app URL (https://ollai-books.vercel.app/offline-pos).');
     console.log('3. Click "Package for Android" -> generates ready-to-install signed APK & Google Play AAB bundle.\n');
     break;
 

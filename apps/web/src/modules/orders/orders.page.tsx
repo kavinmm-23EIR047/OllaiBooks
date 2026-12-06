@@ -273,8 +273,11 @@ export function OrdersPage() {
                 </td>
                 <td className="px-4 py-4">
                   <span className={`inline-flex rounded-lg px-2 py-0.5 text-[11px] font-bold ${entry.source === 'shop' ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>
-                    {entry.source === 'shop' ? 'Shop / POS' : entry.sourceLabel}
+                    {entry.source === 'shop' ? (entry.raw?.orderType || 'Shop / POS') : entry.sourceLabel}
                   </span>
+                  {entry.source === 'shop' && entry.raw?.deliveryDate && (
+                    <p className="mt-1 text-[10px] font-semibold text-blue-700">Delivery: {entry.raw.deliveryDate}</p>
+                  )}
                 </td>
                 <td className="px-4 py-4">
                   {entry.source === 'website' ? <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700"><ShieldCheck className="h-3 w-3" /> Verified</span> : <span className="text-[10px] text-slate-400">Local sale</span>}
@@ -284,7 +287,12 @@ export function OrdersPage() {
                   <WorkspaceStatusBadge status={entry.paymentStatus} />
                 </td>
                 <td className="px-4 py-4 font-bold text-slate-900">
-                  {formatMoney(entry.total)}
+                  <div>{formatMoney(entry.total)}</div>
+                  {entry.source === 'shop' && Number(entry.raw?.balanceDue ?? 0) > 0.01 && (
+                    <p className="text-[10px] font-semibold text-amber-700">
+                      Adv {formatMoney(Number(entry.raw?.paid || 0))} · Bal {formatMoney(Number(entry.raw?.balanceDue))}
+                    </p>
+                  )}
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex flex-wrap items-center justify-end gap-2">

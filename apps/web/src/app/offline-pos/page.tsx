@@ -11,7 +11,7 @@ import {
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
   QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
   Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
-  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound, Eye
+  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import {
@@ -119,6 +119,9 @@ export interface Sale {
   id: string;
   number: string;
   date: string;
+  orderDate?: string;
+  deliveryDate?: string;
+  deliveryAddress?: string;
   customer: string;
   phone: string;
   items: LineItem[];
@@ -128,6 +131,8 @@ export interface Sale {
   gst: number;
   total: number;
   paid: number;
+  advanceAmount?: number;
+  balanceDue?: number;
   method: string;
   note: string;
   pickup: string;
@@ -137,6 +142,8 @@ export interface Sale {
   isInterstate?: boolean;
   customerGstin?: string;
   customerAddress?: string;
+  customisationDescription?: string;
+  customisationImage?: string;
   sync: 'pending' | 'synced';
   syncedAt?: string;
   filePath?: string;
@@ -158,6 +165,11 @@ interface HeldOrder {
   customer: string;
   phone: string;
   note: string;
+  deliveryDate?: string;
+  deliveryAddress?: string;
+  customisationDescription?: string;
+  customisationImage?: string;
+  advanceAmount?: number | '';
   items: LineItem[];
   discount: number;
   discountMode?: 'flat' | 'percent';
@@ -245,14 +257,21 @@ function buildAppThemeVars(): React.CSSProperties {
 
 const GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/;
 
-/** Resize an uploaded logo to max 320px and return a compact data URL, safe for offline storage and printing. */
-async function resizeLogo(file: File): Promise<string> {
-  if (!/^image\/(png|jpe?g|webp|svg\+xml)$/.test(file.type)) throw new Error('Please choose a PNG, JPG, WebP or SVG image.');
-  if (file.size > 4 * 1024 * 1024) throw new Error('Logo must be 4 MB or smaller.');
+/** Resize and compress an uploaded image into a compact data URL, safe for offline storage and printing. */
+async function compressImageFile(
+  file: File,
+  options: { maxPx: number; mimeType: 'image/png' | 'image/jpeg'; quality?: number; maxMb: number; label: string },
+): Promise<string> {
+  if (!/^image\/(png|jpe?g|webp|svg\+xml)$/.test(file.type)) {
+    throw new Error('Please choose a PNG, JPG, WebP or SVG image.');
+  }
+  if (file.size > options.maxMb * 1024 * 1024) {
+    throw new Error(`${options.label} must be ${options.maxMb} MB or smaller.`);
+  }
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Could not read the logo file.'));
+    reader.onerror = () => reject(new Error(`Could not read the ${options.label.toLowerCase()} file.`));
     reader.readAsDataURL(file);
   });
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -261,7 +280,7 @@ async function resizeLogo(file: File): Promise<string> {
     el.onerror = () => reject(new Error('That image could not be opened.'));
     el.src = dataUrl;
   });
-  const max = 320;
+  const max = options.maxPx;
   const scale = Math.min(1, max / Math.max(img.naturalWidth || max, img.naturalHeight || max));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round((img.naturalWidth || max) * scale));
@@ -269,7 +288,21 @@ async function resizeLogo(file: File): Promise<string> {
   const ctx = canvas.getContext('2d');
   if (!ctx) return dataUrl;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/png');
+  return canvas.toDataURL(options.mimeType, options.quality);
+}
+
+async function resizeLogo(file: File): Promise<string> {
+  return compressImageFile(file, { maxPx: 320, mimeType: 'image/png', maxMb: 4, label: 'Logo' });
+}
+
+async function resizeCustomisationImage(file: File): Promise<string> {
+  return compressImageFile(file, {
+    maxPx: 480,
+    mimeType: 'image/jpeg',
+    quality: 0.78,
+    maxMb: 6,
+    label: 'Customisation image',
+  });
 }
 
 export interface WorkspaceItem {
@@ -313,22 +346,22 @@ function getIndustryProfile(businessType: string): {
   if (/salon|spa|beauty|barber/.test(type)) return {
     key: 'salon', title: 'Salon & Spa', catalogTitle: 'Services & products', itemSingular: 'service or product', itemPlural: 'services and products',
     dateLabel: 'Appointment time', dateTitle: 'Appointment date and time', notesLabel: 'Service notes', notesPlaceholder: 'Stylist, treatment, or customer instructions',
-    orderTypes: ['Appointment', 'Walk-in service', 'Retail product'], customerLabel: 'Client', searchPlaceholder: 'Search service, product, or code…',
+    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Client', searchPlaceholder: 'Search service, product, or code…',
   };
   if (/restaurant|cafe|café|hotel|food service/.test(type)) return {
     key: 'restaurant', title: 'Restaurant', catalogTitle: 'Menu & dishes', itemSingular: 'menu item', itemPlural: 'menu items',
     dateLabel: 'Pickup / delivery time', dateTitle: 'Pickup or delivery time', notesLabel: 'Kitchen notes', notesPlaceholder: 'Dietary requests or kitchen instructions',
-    orderTypes: ['Dine-in', 'Takeaway', 'Delivery'], customerLabel: 'Guest', searchPlaceholder: 'Search menu or item code…',
+    orderTypes: ['Counter sale', 'Preorder sale', 'Dine-in', 'Delivery'], customerLabel: 'Guest', searchPlaceholder: 'Search menu or item code…',
   };
   if (/bakery|confectionery|patisserie|cake/.test(type)) return {
     key: 'bakery', title: 'Bakery', catalogTitle: 'Bakery products', itemSingular: 'bakery item', itemPlural: 'bakery items',
     dateLabel: 'Pickup / due time', dateTitle: 'Cake pickup or delivery time', notesLabel: 'Order details', notesPlaceholder: 'Cake message, flavor, size, or pickup notes',
-    orderTypes: ['Counter sale', 'Pre-order', 'Pickup'], customerLabel: 'Customer', searchPlaceholder: 'Search bakery item or code…',
+    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Customer', searchPlaceholder: 'Search bakery item or code…',
   };
   return {
     key: 'general', title: businessType.trim() || 'General business', catalogTitle: 'Products & services', itemSingular: 'item', itemPlural: 'items',
     dateLabel: 'Delivery / due', dateTitle: 'Delivery or due time', notesLabel: 'Order notes / reference', notesPlaceholder: 'Special instructions or bill notes',
-    orderTypes: ['Counter sale', 'Pickup', 'Delivery'], customerLabel: 'Customer', searchPlaceholder: 'Search item name or code…',
+    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Customer', searchPlaceholder: 'Search item name or code…',
   };
 }
 
@@ -498,6 +531,14 @@ function OfflinePosApp() {
   const [customerState, setCustomerState] = React.useState('');
   const [customerGstin, setCustomerGstin] = React.useState('');
   const [customerAddress, setCustomerAddress] = React.useState('');
+  const todayIsoDate = React.useMemo(() => new Date().toLocaleDateString('en-CA'), []);
+  const [deliveryDate, setDeliveryDate] = React.useState('');
+  const [customisationDescription, setCustomisationDescription] = React.useState('');
+  const [customisationImage, setCustomisationImage] = React.useState('');
+  const [advanceAmount, setAdvanceAmount] = React.useState<number | ''>('');
+  const [collectBalanceSale, setCollectBalanceSale] = React.useState<Sale | null>(null);
+  const [collectBalanceMethod, setCollectBalanceMethod] = React.useState('UPI');
+  const [collectBalanceAmount, setCollectBalanceAmount] = React.useState<number | ''>('');
   const [showExtraBillFields, setShowExtraBillFields] = React.useState(false);
   const [method, setMethod] = React.useState('UPI');
   const [discount, setDiscount] = React.useState(0);
@@ -1023,7 +1064,13 @@ function OfflinePosApp() {
   const taxable = roundMoney(subtotal - discountAmount);
   const gst = taxEnabled ? roundMoney(taxable * taxRate / 100) : 0;
   const total = roundMoney(taxable + gst);
-  const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - total) : 0;
+  const isPreorder = /preorder|pre-order/i.test(orderType);
+  const effectiveAdvance = isPreorder
+    ? roundMoney(Math.min(total, Math.max(0, Number(advanceAmount || 0))))
+    : total;
+  const preorderBalance = isPreorder ? roundMoney(Math.max(0, total - effectiveAdvance)) : 0;
+  const amountCollectedNow = isPreorder ? effectiveAdvance : total;
+  const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - amountCollectedNow) : 0;
   const today = new Date().toDateString();
   const todaySales = sales.filter(s => s.status !== 'void' && new Date(s.date).toDateString() === today);
   const todayRevenue = todaySales.reduce((sum, sale) => sum + sale.total, 0);
@@ -1364,6 +1411,11 @@ function OfflinePosApp() {
       customer: customer.trim(),
       phone: phone.trim(),
       note: note.trim(),
+      ...(deliveryDate ? { deliveryDate } : {}),
+      ...(customerAddress.trim() ? { deliveryAddress: customerAddress.trim() } : {}),
+      ...(customisationDescription.trim() ? { customisationDescription: customisationDescription.trim() } : {}),
+      ...(customisationImage ? { customisationImage } : {}),
+      ...(isPreorder && advanceAmount !== '' ? { advanceAmount } : {}),
       items: cart,
       discount,
       discountMode,
@@ -1402,6 +1454,11 @@ function OfflinePosApp() {
     setPhone('');
     setNote('');
     setTableNumber('');
+    setCustomerAddress('');
+    setDeliveryDate('');
+    setCustomisationDescription('');
+    setCustomisationImage('');
+    setAdvanceAmount('');
     setDiscount(0);
     setCashTendered('');
     setBillingWebsiteOrderId(null);
@@ -1423,6 +1480,11 @@ function OfflinePosApp() {
         customer: customer.trim(),
         phone: phone.trim(),
         note: note.trim(),
+        ...(deliveryDate ? { deliveryDate } : {}),
+        ...(customerAddress.trim() ? { deliveryAddress: customerAddress.trim() } : {}),
+        ...(customisationDescription.trim() ? { customisationDescription: customisationDescription.trim() } : {}),
+        ...(customisationImage ? { customisationImage } : {}),
+        ...(isPreorder && advanceAmount !== '' ? { advanceAmount } : {}),
         items: cart,
         discount,
         discountMode,
@@ -1438,6 +1500,11 @@ function OfflinePosApp() {
     setCustomer(target.customer || '');
     setPhone(target.phone || '');
     setNote(target.note || '');
+    setDeliveryDate(target.deliveryDate || '');
+    setCustomerAddress(target.deliveryAddress || '');
+    setCustomisationDescription(target.customisationDescription || '');
+    setCustomisationImage(target.customisationImage || '');
+    setAdvanceAmount(target.advanceAmount ?? '');
     setDiscount(target.discount || 0);
     setDiscountMode(target.discountMode || 'flat');
     setCashTendered('');
@@ -1599,15 +1666,19 @@ function OfflinePosApp() {
       notify('warning', 'Check the customer GSTIN', 'A GSTIN has 15 characters, like 33ABCDE1234F1Z5. Fix it or leave it empty for a B2C bill.');
       return;
     }
+    if (isPreorder && !deliveryDate) {
+      notify('warning', 'Select delivery date', 'Choose the delivery date for this preorder sale.');
+      return;
+    }
     const isSplit = method === 'Split';
-    if (isSplit && (splitParts.length < 1 || Math.abs(splitRemaining(total, splitParts)) >= 0.01)) {
-      notify('warning', 'Split payment doesn’t match the bill', `Enter amounts that add up to ${money(total)}.`);
+    if (isSplit && amountCollectedNow > 0 && (splitParts.length < 1 || Math.abs(splitRemaining(amountCollectedNow, splitParts)) >= 0.01)) {
+      notify('warning', 'Split payment doesn’t match the amount collected', `Enter amounts that add up to ${money(amountCollectedNow)}.`);
       return;
     }
     saleInProgress.current = true;
     setSavingSale(true);
     const date = new Date().toISOString();
-    const methodLabel = isSplit ? describePayments(splitParts, money) : method;
+    const effectiveMethodLabel = amountCollectedNow === 0 ? 'Unpaid (On Delivery)' : isSplit ? describePayments(splitParts, money) : method;
     // Unique, consecutive per-day invoice series (GST Rule 46: ≤16 chars, unique per financial year)
     const datePrefix = `INV-${date.slice(2, 10).replaceAll('-', '')}-`;
     const nextSeq = sales.reduce((max, s) => {
@@ -1617,10 +1688,13 @@ function OfflinePosApp() {
     }, 0) + 1;
     const number = `${datePrefix}${String(nextSeq).padStart(3, '0')}`;
     const linkedWebsiteId = billingWebsiteOrderId || undefined;
+    const cleanAddr = customerAddress.trim();
+    const cleanCustomDesc = customisationDescription.trim();
     const sale: Sale = {
       id: makeId(),
       number,
       date,
+      ...(isPreorder ? { orderDate: todayIsoDate, deliveryDate } : {}),
       customer: customer.trim() || 'Walk-in customer',
       phone: phone.trim(),
       items: cart,
@@ -1629,26 +1703,29 @@ function OfflinePosApp() {
       taxRate: taxEnabled ? taxRate : 0,
       gst,
       total,
-      paid: total,
-      method: isSplit ? 'Split' : method,
-      ...(isSplit ? { payments: splitParts } : {}),
+      paid: amountCollectedNow,
+      ...(isPreorder ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
+      method: amountCollectedNow === 0 ? 'Unpaid (Book)' : isSplit ? 'Split' : method,
+      ...(isSplit && amountCollectedNow > 0 ? { payments: splitParts } : {}),
       note: note.trim(),
-      pickup,
+      pickup: deliveryDate || pickup,
       orderType,
       ...(industry.key === 'restaurant' && tableNumber.trim() ? { tableNumber: tableNumber.trim() } : {}),
       ...(resolvedCustomerState ? { placeOfSupply: `${resolvedCustomerState.name} (${resolvedCustomerState.code})` } : {}),
       isInterstate: isInterstateSale,
       ...(customerGstinClean ? { customerGstin: customerGstinClean } : {}),
-      ...(customerAddress.trim() ? { customerAddress: customerAddress.trim() } : {}),
+      ...(cleanAddr ? { customerAddress: cleanAddr, deliveryAddress: cleanAddr } : {}),
+      ...(cleanCustomDesc ? { customisationDescription: cleanCustomDesc } : {}),
+      ...(customisationImage ? { customisationImage } : {}),
       ...(linkedWebsiteId ? { websiteOrderId: linkedWebsiteId } : {}),
       sync: 'pending',
     };
     const nextAudit = appendAudit(auditLog, {
       action: 'sale.created',
-      summary: `${number} · ${sale.customer} · ${sale.items.length} item${sale.items.length === 1 ? '' : 's'} · ${methodLabel}`,
+      summary: `${number} · ${sale.customer} · ${sale.items.length} item${sale.items.length === 1 ? '' : 's'} · ${effectiveMethodLabel}`,
       actor: auditActor,
       ref: number,
-      amount: total,
+      amount: amountCollectedNow,
     });
 
     const nextSales = [sale, ...sales];
@@ -1687,6 +1764,10 @@ function OfflinePosApp() {
     setCustomerState('');
     setCustomerGstin('');
     setCustomerAddress('');
+    setDeliveryDate('');
+    setCustomisationDescription('');
+    setCustomisationImage('');
+    setAdvanceAmount('');
     setShowExtraBillFields(false);
     setDiscount(0);
     setDiscountMode('flat');
@@ -1716,10 +1797,12 @@ function OfflinePosApp() {
     }
     notify(
       'success',
-      `Bill ${number} saved`,
-      online && posSessionMode === 'online'
-        ? `${money(total)} received via ${methodLabel}. Syncing to the cloud in the background.`
-        : `${money(total)} received via ${methodLabel}. Saved securely on this device — it will sync when you’re back online.`,
+      isPreorder ? `Preorder ${number} booked` : `Bill ${number} saved`,
+      isPreorder
+        ? `Total ${money(total)} · Advance ${money(amountCollectedNow)} · Balance ${money(preorderBalance)} (Delivery ${deliveryDate}).`
+        : online && posSessionMode === 'online'
+          ? `${money(total)} received via ${effectiveMethodLabel}. Syncing to the cloud in the background.`
+          : `${money(total)} received via ${effectiveMethodLabel}. Saved securely on this device — it will sync when you’re back online.`,
     );
     if (autoPrintOnComplete === 'bill') {
       try {
@@ -1736,6 +1819,42 @@ function OfflinePosApp() {
     }
     saleInProgress.current = false;
     setSavingSale(false);
+  };
+
+  const settlePreorderBalance = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!collectBalanceSale) return;
+    const due = roundMoney(collectBalanceSale.balanceDue ?? Math.max(0, collectBalanceSale.total - collectBalanceSale.paid));
+    const collected = roundMoney(Math.min(due, Math.max(0, Number(collectBalanceAmount || 0))));
+    if (collected <= 0) {
+      notify('warning', 'Enter payment amount', 'Enter an amount greater than zero.');
+      return;
+    }
+    const nextPaid = roundMoney(collectBalanceSale.paid + collected);
+    const nextBalance = roundMoney(Math.max(0, collectBalanceSale.total - nextPaid));
+    const updatedSale: Sale = {
+      ...collectBalanceSale,
+      paid: nextPaid,
+      balanceDue: nextBalance,
+      method: collectBalanceSale.paid === 0 ? collectBalanceMethod : `${collectBalanceSale.method} + ${collectBalanceMethod}`,
+      sync: 'pending',
+    };
+    const nextSales = sales.map(s => (s.id === collectBalanceSale.id ? updatedSale : s));
+    const nextAudit = appendAudit(auditLog, {
+      action: 'sale.created',
+      summary: `Balance payment ${money(collected)} via ${collectBalanceMethod} on ${collectBalanceSale.number} (Balance left: ${money(nextBalance)})`,
+      actor: auditActor,
+      ref: collectBalanceSale.number,
+      amount: collected,
+    });
+    const mode = await saveOfflinePosData({ products, sales: nextSales, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    setStorageMode(mode);
+    setSales(nextSales);
+    setAuditLog(nextAudit);
+    setCollectBalanceSale(null);
+    setCollectBalanceAmount('');
+    setCompletedSale(updatedSale);
+    notify('success', `Collected ${money(collected)}`, nextBalance === 0 ? `${updatedSale.number} is now fully paid.` : `Remaining balance: ${money(nextBalance)}.`);
   };
 
   const resetProductForm = () => {
@@ -1874,6 +1993,18 @@ function OfflinePosApp() {
     setNewProdBill({ name: file.name, type: file.type || 'application/octet-stream', dataUrl });
   };
 
+  const handleCustomisationFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const compressed = await resizeCustomisationImage(file);
+      setCustomisationImage(compressed);
+    } catch (err) {
+      notify('error', 'Image upload failed', err instanceof Error ? err.message : 'Choose a valid image file.');
+    }
+  };
+
   const saveStockMovement = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!stockModalProduct || typeof stockChange !== 'number' || !Number.isFinite(stockChange) || stockChange <= 0) {
@@ -1923,14 +2054,17 @@ function OfflinePosApp() {
   // Export Sales Report to CSV (Excel / Sheets)
   const exportSales = () => {
     const header = [
-      'Invoice no.', 'Date (ISO)', 'Customer', 'Phone', 'Items Breakdown',
+      'Invoice no.', 'Date (ISO)', 'Order Date', 'Delivery Date', 'Customer', 'Phone', 'Address', 'Customisation', 'Items Breakdown',
       'Subtotal (INR)', 'Discount (INR)', 'GST Rate (%)', 'GST Amount (INR)',
-      'Grand Total (INR)', 'Amount Paid (INR)', 'Payment Method', 'Order Type', 'Table', 'Pickup / Appointment', 'Notes', 'Sync Status'
+      'Grand Total (INR)', 'Advance / Paid (INR)', 'Balance Due (INR)', 'Payment Method', 'Order Type', 'Table', 'Pickup / Appointment', 'Notes', 'Sync Status'
     ];
     const rows = sales.map(s => [
-      s.number, s.date, s.customer, s.phone,
+      s.number, s.date, s.orderDate || s.date.slice(0, 10), s.deliveryDate || '', s.customer, s.phone,
+      s.deliveryAddress || s.customerAddress || '', s.customisationDescription || '',
       s.items.map(i => `${i.name} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
-      s.subtotal, s.discount, s.taxRate, s.gst, s.total, s.paid, s.method, s.orderType || '', s.tableNumber || '', s.pickup || '', s.note, s.sync
+      s.subtotal, s.discount, s.taxRate, s.gst, s.total, s.paid,
+      s.balanceDue ?? Math.max(0, roundMoney(s.total - s.paid)),
+      s.method, s.orderType || '', s.tableNumber || '', s.pickup || '', s.note, s.sync
     ]);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
     download(`ollaibooks-sales-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
@@ -3194,6 +3328,116 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </label>
                   </div>
 
+                  {isPreorder && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-extrabold text-blue-900">
+                          <Calendar size={13} className="text-[var(--brand-blue)]" />
+                          Preorder Details
+                        </span>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-600 border border-blue-200">
+                          Order Date: Today ({new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">Booking Date</span>
+                          <b className="text-xs font-bold text-slate-800">Today · {todayIsoDate}</b>
+                        </div>
+
+                        <label className="rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 block">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                            Delivery Date <span className="text-rose-600">*</span>
+                          </span>
+                          <input
+                            type="date"
+                            min={todayIsoDate}
+                            value={deliveryDate}
+                            onChange={e => setDeliveryDate(e.target.value)}
+                            className="mt-0.5 w-full bg-transparent text-xs font-bold text-slate-900 outline-none"
+                          />
+                        </label>
+                      </div>
+
+                      <label className="block">
+                        <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                          <MapPin size={12} className="text-[var(--brand-blue)]" />
+                          Delivery / Customer Address
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={customerAddress}
+                          onChange={e => setCustomerAddress(e.target.value)}
+                          placeholder="Door / shop no., street, landmark, area, PIN"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
+                        />
+                      </label>
+
+                      <label className="block">
+                        <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                          <FileText size={12} className="text-[var(--brand-blue)]" />
+                          Customisation Description
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={customisationDescription}
+                          onChange={e => setCustomisationDescription(e.target.value)}
+                          placeholder="Message, flavor, weight, color, custom embroidery/print notes…"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
+                        />
+                      </label>
+
+                      <div>
+                        <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                          <ImageIcon size={12} className="text-[var(--brand-blue)]" />
+                          Customisation Design Image
+                        </span>
+                        {customisationImage ? (
+                          <div className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-white p-2">
+                            <img
+                              src={customisationImage}
+                              alt="Customisation preview"
+                              className="h-14 w-14 rounded-lg border border-slate-200 object-cover flex-shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-bold text-slate-800 truncate">Reference image attached</p>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                <label className="cursor-pointer text-[11px] font-bold text-[var(--brand-blue)] hover:underline">
+                                  Change photo
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={handleCustomisationFileChange}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setCustomisationImage('')}
+                                  className="text-[11px] font-bold text-rose-600 hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-blue-300 bg-white px-3 py-2.5 text-[11px] font-bold text-blue-700 hover:bg-blue-50 transition">
+                            <Upload size={14} />
+                            <span>Upload customisation / reference image</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={handleCustomisationFileChange}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setShowExtraBillFields(prev => !prev)}
@@ -3207,7 +3451,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </span>
                   </button>
 
-                  {(showExtraBillFields || pickup || note || customerState || customerGstin || customerAddress) && (
+                  {(showExtraBillFields || pickup || note || customerState || customerGstin || (!isPreorder && customerAddress)) && (
                     <div className="pos-extra-fields">
                       <label className="pos-field-label">
                         <span>Customer GSTIN <small className="pos-label-muted">(for B2C bills, leave this empty)</small></span>
@@ -3316,9 +3560,64 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </div>
                   )}
                   <div className="pos-grand-total">
-                    <span>Total Due</span>
+                    <span>{isPreorder ? 'Amount Total' : 'Total Due'}</span>
                     <b>{money(total)}</b>
                   </div>
+                  {isPreorder && (
+                    <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50/90 p-2.5 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700">Advance Paid</span>
+                        <label className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold text-slate-900">
+                          <span>₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max={total}
+                            value={advanceAmount === '' ? '' : advanceAmount}
+                            onChange={e => {
+                              const raw = e.target.value;
+                              if (raw === '') { setAdvanceAmount(''); return; }
+                              const numVal = Number(raw);
+                              setAdvanceAmount(Number.isFinite(numVal) ? Math.min(total, Math.max(0, numVal)) : 0);
+                            }}
+                            placeholder="0"
+                            className="w-20 bg-transparent text-right font-bold outline-none"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: '₹0 Book', val: 0 },
+                          { label: '25%', val: roundMoney(total * 0.25) },
+                          { label: '50%', val: roundMoney(total * 0.5) },
+                          { label: 'Full', val: total },
+                        ].map(preset => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setAdvanceAmount(preset.val)}
+                            className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue)]"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 border-t border-slate-200 pt-2 text-center">
+                        <div className="rounded-lg bg-white px-1.5 py-1.5 border border-slate-200">
+                          <span className="block text-[9px] font-semibold uppercase text-slate-500">Total</span>
+                          <b className="text-xs font-extrabold text-slate-900 tabular-nums">{money(total)}</b>
+                        </div>
+                        <div className="rounded-lg bg-emerald-50 px-1.5 py-1.5 border border-emerald-200">
+                          <span className="block text-[9px] font-semibold uppercase text-emerald-700">Advance</span>
+                          <b className="text-xs font-extrabold text-emerald-700 tabular-nums">{money(effectiveAdvance)}</b>
+                        </div>
+                        <div className={`rounded-lg px-1.5 py-1.5 border ${preorderBalance > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-100 border-slate-200'}`}>
+                          <span className={`block text-[9px] font-semibold uppercase ${preorderBalance > 0 ? 'text-amber-700' : 'text-slate-500'}`}>Balance</span>
+                          <b className={`text-xs font-extrabold tabular-nums ${preorderBalance > 0 ? 'text-amber-700' : 'text-slate-700'}`}>{money(preorderBalance)}</b>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Payment Methods with Icons */}
@@ -3343,11 +3642,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   })}
                 </div>
 
-                {method === 'Split' && total > 0 && (
-                  <SplitPaymentEditor total={total} parts={splitParts} onChange={setSplitParts} money={money} />
+                {method === 'Split' && amountCollectedNow > 0 && (
+                  <SplitPaymentEditor total={amountCollectedNow} parts={splitParts} onChange={setSplitParts} money={money} />
                 )}
 
-                {method === 'Cash' && total > 0 && (
+                {method === 'Cash' && amountCollectedNow > 0 && (
                   <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-slate-700">Cash received</span>
@@ -3356,25 +3655,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                         min="0"
                         value={cashTendered}
                         onChange={e => setCashTendered(e.target.value === '' ? '' : Number(e.target.value))}
-                        placeholder={String(Math.ceil(total))}
+                        placeholder={String(Math.ceil(amountCollectedNow))}
                         className="h-8 w-24 rounded-lg border border-slate-300 bg-white px-2 text-right font-bold text-slate-900"
                       />
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {[Math.ceil(total), 100, 200, 500, 2000].filter((v, idx, arr) => v >= total && arr.indexOf(v) === idx).slice(0, 4).map(amt => (
+                      {[Math.ceil(amountCollectedNow), 100, 200, 500, 2000].filter((v, idx, arr) => v >= amountCollectedNow && arr.indexOf(v) === idx).slice(0, 4).map(amt => (
                         <button
                           key={amt}
                           type="button"
                           onClick={() => setCashTendered(amt)}
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue)]"
                         >
-                          {amt === Math.ceil(total) ? 'Exact' : `₹${amt}`}
+                          {amt === Math.ceil(amountCollectedNow) ? 'Exact' : `₹${amt}`}
                         </button>
                       ))}
                     </div>
                     {typeof cashTendered === 'number' && cashTendered > 0 && (
                       <div className={`flex items-center justify-between font-bold ${cashChange >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        <span>{cashChange >= 0 ? 'Change to return' : 'Balance remaining'}</span>
+                        <span>{cashChange >= 0 ? 'Change to return' : 'Short by'}</span>
                         <span>{money(Math.abs(cashChange))}</span>
                       </div>
                     )}
@@ -3408,8 +3707,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   onClick={finishSale}
                 >
                   {savingSale ? <RefreshCw size={18} className="animate-spin" /> : <Check size={18} />}
-                  <span>{savingSale ? 'Saving bill…' : 'Save Bill & Complete Sale'}</span>
-                  <span>{money(total)}</span>
+                  <span>
+                    {savingSale
+                      ? 'Saving bill…'
+                      : isPreorder
+                        ? 'Book Preorder · Advance'
+                        : 'Save Bill & Complete Sale'}
+                  </span>
+                  <span>{money(isPreorder ? amountCollectedNow : total)}</span>
                 </button>
 
                 <div className="pos-safe-note">
@@ -3550,6 +3855,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                               <td>
                                 <b>{order.customerName}</b>
                                 <small>{order.customerPhone || 'No phone'}</small>
+                                {order.source === 'shop' && (order.raw as Sale).deliveryDate && (
+                                  <small className="block text-blue-700 font-semibold">
+                                    Delivery: {new Date((order.raw as Sale).deliveryDate!).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+                                  </small>
+                                )}
+                                {order.source === 'shop' && ((order.raw as Sale).deliveryAddress || (order.raw as Sale).customisationDescription) && (
+                                  <small className="block text-slate-500 truncate max-w-[200px]" title={(order.raw as Sale).customisationDescription || (order.raw as Sale).deliveryAddress}>
+                                    {(order.raw as Sale).customisationDescription || (order.raw as Sale).deliveryAddress}
+                                  </small>
+                                )}
                               </td>
                               <td>
                                 {order.date ? dateLabel(order.date) : '—'}
@@ -3570,9 +3885,33 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                               </td>
                               <td className="right">
                                 <b>{money(order.total)}</b>
+                                {order.source === 'shop' && ((order.raw as Sale).advanceAmount !== undefined || Math.max(0, order.total - ((order.raw as Sale).paid ?? order.total)) > 0.01) && (
+                                  <small className="block text-[11px] text-slate-600 tabular-nums">
+                                    Adv {money((order.raw as Sale).paid)} ·{' '}
+                                    <span className={Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 ? 'font-bold text-amber-700' : 'text-emerald-700'}>
+                                      Bal {money(Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid))}
+                                    </span>
+                                  </small>
+                                )}
                               </td>
                               <td>
                                 <div className="flex flex-wrap items-center gap-1.5">
+                                  {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const s = order.raw as Sale;
+                                        const due = roundMoney(s.balanceDue ?? Math.max(0, s.total - s.paid));
+                                        setCollectBalanceSale(s);
+                                        setCollectBalanceAmount(due);
+                                        setCollectBalanceMethod('UPI');
+                                      }}
+                                      className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
+                                      title="Collect remaining preorder balance"
+                                    >
+                                      Collect Bal
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="pos-row-action"
@@ -3670,10 +4009,55 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 {order.items.length} item{order.items.length === 1 ? '' : 's'} · {order.paymentMethod} · {order.paymentStatus}
                                 {order.date ? ` · ${dateLabel(order.date)} ${new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}
                               </p>
+                              {order.source === 'shop' && (order.raw as Sale).deliveryDate && (
+                                <p className="mt-1 text-[11px] font-semibold text-blue-700">
+                                  Preorder Delivery: {(order.raw as Sale).deliveryDate}
+                                  {(order.raw as Sale).deliveryAddress ? ` · ${(order.raw as Sale).deliveryAddress}` : ''}
+                                </p>
+                              )}
+                              {order.source === 'shop' && ((order.raw as Sale).customisationDescription || (order.raw as Sale).customisationImage) && (
+                                <div className="mt-1.5 flex items-center gap-2">
+                                  {(order.raw as Sale).customisationImage && (
+                                    <img
+                                      src={(order.raw as Sale).customisationImage}
+                                      alt="Customisation"
+                                      className="h-9 w-9 rounded border border-slate-200 object-cover flex-shrink-0"
+                                    />
+                                  )}
+                                  {(order.raw as Sale).customisationDescription && (
+                                    <span className="text-[11px] text-slate-600 line-clamp-2">{(order.raw as Sale).customisationDescription}</span>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                            <b className="text-base font-extrabold text-slate-900 tabular-nums">{money(order.total)}</b>
+                            <div className="text-right">
+                              <b className="text-base font-extrabold text-slate-900 tabular-nums">{money(order.total)}</b>
+                              {order.source === 'shop' && ((order.raw as Sale).advanceAmount !== undefined || Math.max(0, order.total - ((order.raw as Sale).paid ?? order.total)) > 0.01) && (
+                                <span className="block text-[11px] text-slate-600 tabular-nums">
+                                  Adv {money((order.raw as Sale).paid)} ·{' '}
+                                  <b className={Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 ? 'text-amber-700' : 'text-emerald-700'}>
+                                    Bal {money(Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid))}
+                                  </b>
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <div className="flex flex-wrap gap-2">
+                            {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const s = order.raw as Sale;
+                                  const due = roundMoney(s.balanceDue ?? Math.max(0, s.total - s.paid));
+                                  setCollectBalanceSale(s);
+                                  setCollectBalanceAmount(due);
+                                  setCollectBalanceMethod('UPI');
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-white"
+                              >
+                                <BadgeIndianRupee size={14} /> Collect Balance
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
@@ -4666,6 +5050,50 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               </button>
             </div>
 
+            {((completedSale.deliveryDate || completedSale.advanceAmount !== undefined || completedSale.customisationDescription || completedSale.customisationImage || (completedSale.balanceDue ?? 0) > 0) && (
+              <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-blue-900">
+                  <span>{completedSale.orderType || 'Preorder sale'}</span>
+                  <span>
+                    Booked: {completedSale.orderDate || completedSale.date.slice(0, 10)}
+                    {completedSale.deliveryDate ? ` · Delivery: ${completedSale.deliveryDate}` : ''}
+                  </span>
+                </div>
+                {(completedSale.deliveryAddress || completedSale.customerAddress) && (
+                  <p className="text-slate-700"><b>Address:</b> {completedSale.deliveryAddress || completedSale.customerAddress}</p>
+                )}
+                {(completedSale.customisationDescription || completedSale.customisationImage) && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-white p-2">
+                    {completedSale.customisationImage && (
+                      <img src={completedSale.customisationImage} alt="Customisation design" className="h-14 w-14 rounded object-cover border border-slate-200 flex-shrink-0" />
+                    )}
+                    {completedSale.customisationDescription && (
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-bold uppercase text-slate-500">Customisation</span>
+                        <p className="text-slate-800 whitespace-pre-line">{completedSale.customisationDescription}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-white p-2 border border-slate-200">
+                    <span className="block text-[10px] font-semibold uppercase text-slate-500">Total</span>
+                    <b className="text-sm font-extrabold text-slate-900 tabular-nums">{money(completedSale.total)}</b>
+                  </div>
+                  <div className="rounded-lg bg-emerald-50 p-2 border border-emerald-200">
+                    <span className="block text-[10px] font-semibold uppercase text-emerald-700">Advance</span>
+                    <b className="text-sm font-extrabold text-emerald-700 tabular-nums">{money(completedSale.paid)}</b>
+                  </div>
+                  <div className={`rounded-lg p-2 border ${Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid) > 0.01 ? 'bg-amber-50 border-amber-200' : 'bg-slate-100 border-slate-200'}`}>
+                    <span className={`block text-[10px] font-semibold uppercase ${Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid) > 0.01 ? 'text-amber-700' : 'text-slate-500'}`}>Balance</span>
+                    <b className={`text-sm font-extrabold tabular-nums ${Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid) > 0.01 ? 'text-amber-700' : 'text-slate-700'}`}>
+                      {money(Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid))}
+                    </b>
+                  </div>
+                </div>
+              </div>
+            ))}
+
             <div className="mt-4 space-y-4">
               {/* Machine Print Actions */}
               <div>
@@ -5533,6 +5961,74 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       )}
 
       {/* Toast Notification */}
+      {collectBalanceSale && (
+        <div
+          className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={event => { if (event.target === event.currentTarget) setCollectBalanceSale(null); }}
+        >
+          <form
+            onSubmit={settlePreorderBalance}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Collect preorder balance"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Collect Preorder Balance</h3>
+                <p className="text-slate-500">{collectBalanceSale.number} · {collectBalanceSale.customer}</p>
+              </div>
+              <button type="button" onClick={() => setCollectBalanceSale(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <span className="block text-[10px] text-slate-500">Total</span>
+                <b className="text-slate-900">{money(collectBalanceSale.total)}</b>
+              </div>
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                <span className="block text-[10px] text-emerald-700">Paid</span>
+                <b className="text-emerald-700">{money(collectBalanceSale.paid)}</b>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                <span className="block text-[10px] text-amber-700">Balance</span>
+                <b className="text-amber-700">{money(collectBalanceSale.balanceDue ?? Math.max(0, collectBalanceSale.total - collectBalanceSale.paid))}</b>
+              </div>
+            </div>
+            <label className="block space-y-1">
+              <span className="font-bold text-slate-700">Amount to collect now (₹)</span>
+              <input
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                max={collectBalanceSale.balanceDue ?? Math.max(0, collectBalanceSale.total - collectBalanceSale.paid)}
+                value={collectBalanceAmount}
+                onChange={e => setCollectBalanceAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                className="h-9 w-full rounded-lg border border-slate-300 px-3 font-bold text-slate-900"
+              />
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {['UPI', 'Cash', 'Card'].map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setCollectBalanceMethod(m)}
+                  className={`rounded-lg border py-2 font-bold ${collectBalanceMethod === m ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-300 bg-white text-slate-700'}`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setCollectBalanceSale(null)} className="rounded-lg border border-slate-300 px-3 py-2 font-bold text-slate-700">Cancel</button>
+              <button type="submit" className="rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white hover:bg-[var(--brand-blue-hover)]">Collect & Update Bill</button>
+            </div>
+          </form>
+        </div>
+      )}
       {optionsProduct && (
         <ItemOptionsModal product={optionsProduct} money={money} onAdd={chosen => addConfiguredLine(optionsProduct, chosen)} onClose={() => setOptionsProduct(null)} />
       )}

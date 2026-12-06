@@ -11,6 +11,11 @@ apps/desktop/dist/
 apps/desktop/pos-server/
 android/
 ios/
+apk/android/
+apk/ios/
+apk/build/
+apk/*.apk
+apk/*.ipa
 
 # Python virtual environments and generated files
 **/.venv/

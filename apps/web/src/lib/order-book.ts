@@ -28,6 +28,10 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
   for (const order of shopOrders) {
     if (!order?.id) continue;
     const id = String(order.id);
+    const total = Number(order.total) || 0;
+    const paid = Number(order.paid ?? total) || 0;
+    const balance = Math.max(0, Number(order.balanceDue ?? total - paid));
+    const paymentStatus = balance > 0.01 ? 'ADVANCE / BAL DUE' : order.sync === 'synced' ? 'SYNCED' : 'SAVED ON DEVICE';
     entries.set(`shop:${id}`, {
       id,
       source: 'shop',
@@ -36,8 +40,8 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
       date: String(order.date || ''),
       customerName: String(order.customer || 'Walk-in customer'),
       customerPhone: String(order.phone || ''),
-      total: Number(order.total) || 0,
-      paymentStatus: order.sync === 'synced' ? 'SYNCED' : 'SAVED ON DEVICE',
+      total,
+      paymentStatus,
       paymentMethod: String(order.method || '—'),
       items: Array.isArray(order.items) ? order.items : [],
       raw: { ...order, orderNumber: order.number, orderDate: order.date, customer: { name: order.customer, phone: order.phone }, source: 'Shop / POS' },
@@ -75,7 +79,7 @@ export function filterOrderBook(
     if (options.tab !== 'all' && entry.source !== options.tab) return false;
     if (options.status && options.status !== 'ALL' && entry.paymentStatus !== options.status) return false;
     if (!query) return true;
-    const haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
+    const haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
     return haystack.includes(query);
   });
 }

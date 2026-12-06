@@ -1,0 +1,27 @@
+{
+  "name": "ollaibooks-pos-apk",
+  "version": "1.1.0",
+  "private": true,
+  "description": "OllaiBooks Offline POS native Android APK and iOS Capacitor wrapper",
+  "scripts": {
+    "prepare:web": "node prepare-apk.js",
+    "cap:add:android": "npx cap add android",
+    "cap:sync:android": "node prepare-apk.js && npx cap sync android",
+    "cap:assets:android": "npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0169fe' --splashBackgroundColor '#0169fe' --assetPath assets",
+    "cap:open:android": "npx cap open android",
+    "build:apk": "node build-apk.js",
+    "cap:add:ios": "npx cap add ios",
+    "cap:sync:ios": "node prepare-apk.js && npx cap sync ios",
+    "cap:assets:ios": "npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0169fe' --splashBackgroundColor '#0169fe' --assetPath assets"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0"
+  }
+}

@@ -294,6 +294,8 @@ interface ReportSale {
   discount: number;
   gst: number;
   total: number;
+  paid?: number;
+  balanceDue?: number;
   method: string;
   payments?: PaymentPart[];
   orderType?: string;
@@ -309,7 +311,9 @@ export function summariseDay(sales: ReportSale[], day: string) {
   const sum = (list: ReportSale[], pick: (sale: ReportSale) => number) => round2(list.reduce((total, sale) => total + (Number(pick(sale)) || 0), 0));
   const byPayment = new Map<string, number>();
   for (const sale of live) {
-    const parts = sale.payments?.length ? sale.payments : [{ method: sale.method || 'Other', amount: sale.total }];
+    const collected = Number(sale.paid ?? sale.total) || 0;
+    if (collected <= 0) continue;
+    const parts = sale.payments?.length ? sale.payments : [{ method: sale.method || 'Other', amount: collected }];
     for (const part of parts) byPayment.set(part.method, round2((byPayment.get(part.method) || 0) + part.amount));
   }
   const byOrderType = new Map<string, { count: number; amount: number }>();

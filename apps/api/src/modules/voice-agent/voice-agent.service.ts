@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { VoiceCallStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -8,6 +8,7 @@ import { CreateVoiceCampaignSchema, DoNotCallSchema, SaveVoiceAgentConfigSchema,
 import { VoiceCallQueue } from './voice-call.queue';
 import { isInsideCallingWindow } from './voice-call.executor';
 import { deriveVoiceAgentSecret, hashVoiceAgentSecret } from './voice-webhook.crypto';
+import { AutomationsService } from '../automations/automations.service';
 
 export const normalizeVoicePhone = (phone: string) => `+${phone.replace(/\D/g, '')}`;
 
@@ -20,6 +21,7 @@ export class VoiceAgentService {
     private readonly config: ConfigService,
     private readonly whatsapp: WhatsAppService,
     private readonly voiceCalls: VoiceCallQueue,
+    @Optional() private readonly automations?: AutomationsService,
   ) {}
 
   async getSettings(tenantId: string) {
@@ -139,6 +141,15 @@ export class VoiceAgentService {
       where: { id: call.id, tenantId: call.tenantId },
       data: { transcript: dto.transcript, recordingUrl: dto.recordingUrl, durationSeconds: dto.durationSec, costInr: dto.costInr, endedAt: new Date(), completedAt: new Date(), status },
     });
+    if (status === 'COMPLETED') {
+      await this.automations
+        ?.dispatchTrigger(tenantId, 'CALL_COMPLETED', {
+          callId: call.id,
+          durationSec: dto.durationSec,
+          outcome: call.outcome ?? undefined,
+        })
+        .catch(() => undefined);
+    }
     return { callId: call.id, status };
   }
 

@@ -283,10 +283,13 @@ export function InvoicesPage() {
     const total = base + cgst + sgst;
     const targetCustomer = curCustomers.find((c) => c.id === curForm.customerId) || curCustomers[0];
     const knownCustomer = customersRef.current.find((c) => c.id === curForm.customerId);
+    const isValidUuid = (value: unknown): value is string =>
+      typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
     const quantity = Number(curForm.quantity || 1);
     const payload = {
-      customerId: knownCustomer?.id,
+      ...(knownCustomer && isValidUuid(knownCustomer.id) ? { customerId: knownCustomer.id } : {}),
       isInterstate: false,
       items: [{ name: curForm.name || 'Enterprise Cloud & Billing Implementation', quantity, unitPrice: String(base), taxRate: tax }],
     };
@@ -389,6 +392,7 @@ export function InvoicesPage() {
           taxRate: params.get('tax'),
           grandTotal: params.get('total'),
           customerName: params.get('customer'),
+          itemName: params.get('item'),
         });
         // Clean URL query silently without re-render to avoid loop on refresh
         window.history.replaceState(null, '', window.location.pathname);

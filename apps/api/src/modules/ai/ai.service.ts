@@ -6,6 +6,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { CacheService } from '../../common/cache.service';
 import { KnowledgeService } from './knowledge.service';
 import { AutomationActionSchema, AutomationTriggerSchema } from '../automations/automations.service';
+import { detectAiActionIntent } from './ai-command.helper';
 
 export const QuestionSchema = z
   .object({
@@ -129,18 +130,22 @@ export class AiService {
    * Helper to retrieve configured NVIDIA NIM credentials
    */
   private getNvidiaConfig() {
+    const cleanEnv = (val?: string) => (val || '').trim().replace(/^['"]|['"]$/g, '');
     const apiKey =
-      this.config.get<string>('NVIDIA_NIM_API_KEY') ||
-      this.config.get<string>('NVIDIA_API_KEY') ||
-      '';
+      cleanEnv(this.config.get<string>('NVIDIA_NIM_API_KEY')) ||
+      cleanEnv(this.config.get<string>('NVIDIA_API_KEY'));
     const baseUrl = (
-      this.config.get<string>('NVIDIA_NIM_BASE_URL') ||
+      cleanEnv(this.config.get<string>('NVIDIA_NIM_BASE_URL')) ||
       'https://integrate.api.nvidia.com/v1'
     ).replace(/\/+$/, '');
+    const explicitChat = cleanEnv(this.config.get<string>('NVIDIA_CHAT_MODEL'));
+    const nimModel = cleanEnv(this.config.get<string>('NVIDIA_NIM_MODEL'));
+    const validChatFallback =
+      nimModel && !/translate|embed|tts|asr/i.test(nimModel) ? nimModel : '';
     const model =
-      this.config.get<string>('NVIDIA_CHAT_MODEL') ||
-      this.config.get<string>('NVIDIA_NIM_MODEL') ||
-      this.config.get<string>('AI_MODEL') ||
+      explicitChat ||
+      validChatFallback ||
+      cleanEnv(this.config.get<string>('AI_MODEL')) ||
       'meta/llama-3.3-70b-instruct';
     const timeoutMs = Number(this.config.get<number>('NVIDIA_NIM_TIMEOUT_MS') || 25000);
 
@@ -149,7 +154,7 @@ export class AiService {
       baseUrl,
       model,
       timeoutMs,
-      isConfigured: Boolean(apiKey && apiKey.length > 5),
+      isConfigured: Boolean(apiKey && apiKey.length > 5 && apiKey !== 'replace-with-your-own-key'),
     };
   }
 
@@ -404,16 +409,28 @@ CRITICAL INSTRUCTIONS:
         },
       ];
 
-      try {
-        answer = await this.callNvidiaNim(messages, 800, 0.2);
-      } catch (err: any) {
-        this.logger.warn(`Falling back to dynamic reasoning: ${err.message}`);
-        answer = this.generateDynamicAnswer(question, facts, recentOrdersTotal);
-        providerUsed = 'Dynamic Database Engine (NVIDIA NIM degraded)';
+      const detectedAction = detectAiActionIntent(question);
+      if (detectedAction) {
+        answer = `${detectedAction.summaryText} Open ${detectedAction.route} or confirm in the AI Voice Agent to execute.`;
+        providerUsed = 'ollaiBooks Action Engine';
+      } else {
+        try {
+          answer = await this.callNvidiaNim(messages, 800, 0.2);
+        } catch (err: any) {
+          this.logger.warn(`Falling back to dynamic reasoning: ${err.message}`);
+          answer = this.generateDynamicAnswer(question, facts, recentOrdersTotal);
+          providerUsed = 'Dynamic Database Engine (NVIDIA NIM degraded)';
+        }
       }
     } else {
-      answer = this.generateDynamicAnswer(question, facts, recentOrdersTotal);
-      providerUsed = 'Dynamic Database Engine (Set NVIDIA_NIM_API_KEY in .env to activate Llama 3.3 70B)';
+      const detectedAction = detectAiActionIntent(question);
+      if (detectedAction) {
+        answer = `${detectedAction.summaryText} Open ${detectedAction.route} or confirm in the AI Voice Agent to execute.`;
+        providerUsed = 'ollaiBooks Action Engine';
+      } else {
+        answer = this.generateDynamicAnswer(question, facts, recentOrdersTotal);
+        providerUsed = 'Dynamic Database Engine (Set NVIDIA_NIM_API_KEY in .env to activate Llama 3.3 70B)';
+      }
     }
 
     await this.prisma.auditLog.create({
@@ -429,6 +446,7 @@ CRITICAL INSTRUCTIONS:
     const result = {
       answer,
       facts,
+      action: detectAiActionIntent(question),
       citations: references.map(({ id, title, sourceType, chunkIndex }) => ({ id, title, sourceType, chunkIndex: chunkIndex + 1 })),
       model,
       provider: providerUsed,
@@ -522,6 +540,10 @@ CRITICAL INSTRUCTIONS:
       return `👥 **Customer Directory for ${facts.workspace}:**\n• Active Customers: ${facts.activeCustomers}\n• Total Customer Orders: ${facts.metrics.totalOrders}`;
     }
 
+    const detectedAction = detectAiActionIntent(question);
+    if (detectedAction) {
+      return detectedAction.summaryText;
+    }
     // Fallback dynamic summary
     return `Summary for ${facts.workspace} as of ${facts.currentDate}:\n• Today: ${facts.today.ordersCount} orders (${currency} ${Number(facts.today.revenue).toLocaleString()})\n• Total Orders: ${facts.metrics.totalOrders}\n• Invoiced Billed: ${currency} ${Number(facts.metrics.totalBilled).toLocaleString()}\n• Settled Payments: ${currency} ${Number(facts.metrics.totalCollected).toLocaleString()}\n• Active Customers: ${facts.activeCustomers}`;
   }
@@ -971,18 +993,18 @@ Keep it concise, friendly, and structured into:
       }
 
       case 'automations': {
-        const [activeRules, totalRules, dryRuns] = await Promise.all([
+        const [activeRules, totalRules, totalRuns] = await Promise.all([
           this.prisma.automationWorkflow.count({ where: { tenantId, isActive: true } }),
           this.prisma.automationWorkflow.count({ where: { tenantId } }),
           this.prisma.automationRun.count({ where: { tenantId } }),
         ]);
 
-        headline = `Workflow Drafts and Dry Runs`;
-        summary = `There are ${totalRules} saved workflows, ${activeRules} marked active, and ${dryRuns} run records. Current run endpoints validate configuration only; there is no event execution worker.`;
+        headline = `Active Automation Workflows & Runs`;
+        summary = `There are ${totalRules} saved workflows (${activeRules} active) and ${totalRuns} execution runs recorded. Active workflows execute automatically on workspace events and can also be run manually.`;
         metrics = [
           { label: 'Saved Workflows', value: `${totalRules}`, status: 'healthy' },
-          { label: 'Active Workflows', value: `${activeRules}`, status: activeRules > 0 ? 'warning' : 'healthy' },
-          { label: 'Dry Run Records', value: `${dryRuns}`, status: 'healthy' },
+          { label: 'Active Workflows', value: `${activeRules}`, status: activeRules > 0 ? 'healthy' : 'warning' },
+          { label: 'Total Executions', value: `${totalRuns}`, status: 'healthy' },
         ];
         suggestedActions = [
           { id: 'generate_workflow', label: 'AI Natural Language Builder', actionType: 'GENERATE_WORKFLOW', icon: 'sparkles', description: 'Describe your business automation rule in plain English' },
@@ -1168,16 +1190,16 @@ Keep it concise, friendly, and structured into:
       if (lower.includes('whatsapp') || lower.includes('message') || lower.includes('remind') || triggerType === 'INVOICE_OVERDUE') actions.push({ type: 'SEND_WHATSAPP' });
       if (lower.includes('email')) actions.push({ type: 'SEND_EMAIL' });
       if (lower.includes('task') || lower.includes('follow up')) actions.push({ type: 'CREATE_TASK' });
-      return { name: prompt.slice(0, 96).trim() || 'AI workflow draft', triggerType, conditions: [], actions: actions.length ? actions : [{ type: 'CREATE_TASK' }], isActive: false };
+      return { name: prompt.slice(0, 96).trim() || 'AI workflow draft', triggerType, conditions: [], actions: actions.length ? actions : [{ type: 'CREATE_TASK' }], isActive: true };
     };
     let workflow = fallback();
-    let explanation = 'Draft prepared from your request. Review the trigger and actions before saving. This workspace currently supports validation-only dry runs.';
+    let explanation = 'Workflow prepared from your request. Review the trigger and actions, then save to activate automated execution.';
     if (isConfigured) {
       try {
         const messages = [
           {
             role: 'system',
-            content: `Convert the request into a workflow draft. Output only JSON with keys name, triggerType, conditions, actions, explanation. triggerType must be one of ${AutomationTriggerSchema.options.join(', ')}. actions must be objects with a single type from ${AutomationActionSchema.shape.type.options.join(', ')}. Use 1-5 actions. Never add keys or imply the draft is active.`,
+            content: `Convert the request into a workflow draft. Output only JSON with keys name, triggerType, conditions, actions, explanation. triggerType must be one of ${AutomationTriggerSchema.options.join(', ')}. actions must be objects with a single type from ${AutomationActionSchema.shape.type.options.join(', ')}. Use 1-5 actions. Never add extra keys.`,
           },
           {
             role: 'user',
@@ -1194,7 +1216,7 @@ Keep it concise, friendly, and structured into:
             triggerType: validated.triggerType || fallback().triggerType,
             conditions: validated.conditions || [],
             actions: (validated.actions || fallback().actions) as Array<{ type: string }>,
-            isActive: false,
+            isActive: true,
           };
           explanation = validated.explanation || explanation;
         }
@@ -1207,7 +1229,7 @@ Keep it concise, friendly, and structured into:
       ...workflow,
       explanation,
       model: isConfigured ? model : 'Deterministic workflow draft',
-      executionMode: 'DRY_RUN_ONLY',
+      executionMode: 'LIVE_AND_DRY_RUN',
       createdAt: new Date().toISOString(),
     };
   }

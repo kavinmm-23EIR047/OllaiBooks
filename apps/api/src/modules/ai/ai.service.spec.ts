@@ -3,14 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { AiService } from './ai.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CacheService } from '../../common/cache.service';
+import { KnowledgeService } from './knowledge.service';
 
 describe('AiService (NVIDIA NIM)', () => {
   let service: AiService;
 
   const mockPrismaService = {
     tenant: {
-      findFirst: jest.fn().mockResolvedValue({ name: 'Acme Test Corp', currency: 'INR' }),
-      findUnique: jest.fn().mockResolvedValue({ name: 'Acme Test Corp', currency: 'INR' }),
+      findFirst: jest.fn().mockResolvedValue({ name: 'Acme Test Corp', currency: 'INR', timezone: 'Asia/Kolkata' }),
+      findUnique: jest.fn().mockResolvedValue({ name: 'Acme Test Corp', currency: 'INR', timezone: 'Asia/Kolkata' }),
     },
     invoice: {
       aggregate: jest.fn().mockResolvedValue({
@@ -31,6 +32,8 @@ describe('AiService (NVIDIA NIM)', () => {
     },
     order: {
       count: jest.fn().mockResolvedValue(88),
+      findMany: jest.fn().mockResolvedValue([]),
+      aggregate: jest.fn().mockResolvedValue({ _count: 88, _sum: { total: '0.00' } }),
     },
     auditLog: {
       create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
@@ -51,6 +54,10 @@ describe('AiService (NVIDIA NIM)', () => {
     set: jest.fn().mockResolvedValue(undefined),
   };
 
+  const mockKnowledgeService = {
+    search: jest.fn().mockResolvedValue([]),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -58,6 +65,7 @@ describe('AiService (NVIDIA NIM)', () => {
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: ConfigService, useValue: mockConfigService },
         { provide: CacheService, useValue: mockCacheService },
+        { provide: KnowledgeService, useValue: mockKnowledgeService },
       ],
     }).compile();
 
@@ -102,6 +110,16 @@ describe('AiService (NVIDIA NIM)', () => {
     });
     expect(res.body).toContain('Rahul Sharma');
     expect(res.channel).toBe('WHATSAPP');
+  });
+
+  it('parses comma-formatted currency, item name, and GST rate for invoice voice/chat commands', async () => {
+    const res = await service.ask('tenant-1', 'user-1', {
+      question: 'can you make a invoice 25,000rs samsung s12 pro and 18% gst',
+    });
+    expect(res.answer).toContain('Samsung S12 Pro');
+    expect(res.answer).toContain('25,000');
+    expect(res.answer).toContain('18%');
+    expect(res.answer).toContain('29,500');
   });
 });
 

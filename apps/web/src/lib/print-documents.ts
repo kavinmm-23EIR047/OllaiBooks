@@ -34,10 +34,15 @@ export interface PrintableSale {
   id: string;
   number: string;
   date: string;
+  orderDate?: string;
+  deliveryDate?: string;
+  deliveryAddress?: string;
   customer: string;
   phone?: string;
   customerGstin?: string;
   customerAddress?: string;
+  customisationDescription?: string;
+  customisationImage?: string;
   items: Array<{ productId?: string; name: string; quantity: number; price: number; hsn?: string; unit?: string; note?: string }>;
   subtotal: number;
   discount: number;
@@ -45,6 +50,8 @@ export interface PrintableSale {
   gst: number;
   total: number;
   paid: number;
+  advanceAmount?: number;
+  balanceDue?: number;
   method: string;
   note?: string;
   pickup?: string;
@@ -82,9 +89,28 @@ function formatRate(rate: number) {
   return `${Number(rate.toFixed(2))}%`;
 }
 
+export function safeDataImage(image?: string) {
+  if (!image || typeof image !== 'string') return '';
+  return /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i.test(image) ? image : '';
+}
+
 function safeLogo(logo?: string) {
-  if (!logo || typeof logo !== 'string') return '';
-  return /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i.test(logo) ? logo : '';
+  return safeDataImage(logo);
+}
+
+function saleBalanceDue(sale: PrintableSale): number {
+  return round2(sale.balanceDue ?? Math.max(0, Number(sale.total || 0) - Number(sale.paid || 0)));
+}
+
+function isPreorderSale(sale: PrintableSale): boolean {
+  return Boolean(
+    /preorder|pre-order/i.test(sale.orderType || '') ||
+      sale.deliveryDate ||
+      sale.customisationDescription ||
+      sale.customisationImage ||
+      sale.advanceAmount !== undefined ||
+      saleBalanceDue(sale) > 0.01,
+  );
 }
 
 function safeColor(color?: string) {
@@ -322,6 +348,11 @@ function buildKotSectionHtml(order: any, shopName?: string) {
     `;
   }).join('');
 
+  const deliveryDate = order.deliveryDate || order.pickup || '';
+  const deliveryAddr = order.deliveryAddress || order.customerAddress || '';
+  const customDesc = order.customisationDescription || '';
+  const customImg = safeDataImage(order.customisationImage);
+
   return `
     <div class="receipt">
       <header>
@@ -331,7 +362,8 @@ function buildKotSectionHtml(order: any, shopName?: string) {
       <div class="meta">
         <div><span>KOT No</span><b>#${escapeHtml(kotNo)}</b></div>
         <div><span>Bill Ref</span><b>${escapeHtml(orderNumber)}</b></div>
-        <div><span>Date</span><span>${escapeHtml(formatDate(when))} ${escapeHtml(formatTime(when))}</span></div>
+        <div><span>Booked</span><span>${escapeHtml(formatDate(when))} ${escapeHtml(formatTime(when))}</span></div>
+        ${deliveryDate ? `<div><span>Delivery Date</span><b>${escapeHtml(formatDate(deliveryDate))}</b></div>` : ''}
         <div><span>Customer</span><span>${escapeHtml(customerName)}</span></div>
         <div><span>Order</span><span>${escapeHtml(sourceLabel)}${order.tableNumber ? ` · Table ${escapeHtml(order.tableNumber)}` : ''}</span></div>
       </div>
@@ -342,8 +374,11 @@ function buildKotSectionHtml(order: any, shopName?: string) {
       <div class="totals">
         <div class="grand"><span>TOTAL QTY</span><span>${escapeHtml(totalQty)} (${items.length} item${items.length === 1 ? '' : 's'})</span></div>
       </div>
+      ${customDesc ? `<div class="kot-note"><b>CUSTOMISATION</b>${escapeHtml(customDesc)}</div>` : ''}
+      ${customImg ? `<div class="kot-note"><b>REFERENCE DESIGN</b><img src="${customImg}" alt="Customisation" style="max-width:100%;max-height:110px;object-fit:contain;margin-top:4px;display:block" /></div>` : ''}
+      ${deliveryAddr ? `<div class="words">Address: ${escapeHtml(deliveryAddr)}</div>` : ''}
       ${order.note ? `<div class="words">Note: ${escapeHtml(order.note)}</div>` : ''}
-      ${order.pickup ? `<div class="words">Pickup / Due: ${escapeHtml(order.pickup)}</div>` : ''}
+      ${order.pickup && order.pickup !== deliveryDate ? `<div class="words">Pickup / Due: ${escapeHtml(order.pickup)}</div>` : ''}
       <div class="decl">Kitchen / Counter Copy · Not a Tax Invoice</div>
       <footer>
         <p class="thanks">Prepare order promptly</p>
@@ -381,6 +416,10 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
     </table>` : '';
 
   const halfRate = formatRate(sale.taxRate / 2);
+  const address = sale.deliveryAddress || sale.customerAddress || '';
+  const balanceDue = saleBalanceDue(sale);
+  const preorder = isPreorderSale(sale);
+  const customImg = safeDataImage(sale.customisationImage);
 
   return `
     <div class="receipt">
@@ -396,12 +435,14 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
       </header>
       <div class="meta">
         <div><span>Bill No</span><b>${escapeHtml(sale.number)}</b></div>
-        <div><span>Date</span><span>${escapeHtml(formatDate(sale.date))} ${escapeHtml(formatTime(sale.date))}</span></div>
+        <div><span>${preorder ? 'Booked' : 'Date'}</span><span>${escapeHtml(formatDate(sale.orderDate || sale.date))} ${escapeHtml(formatTime(sale.date))}</span></div>
+        ${sale.deliveryDate ? `<div><span>Delivery Date</span><b>${escapeHtml(formatDate(sale.deliveryDate))}</b></div>` : ''}
         <div><span>Customer</span><span>${escapeHtml(sale.customer)}</span></div>
         ${sale.phone ? `<div><span>Mobile</span><span>${escapeHtml(sale.phone)}</span></div>` : ''}
+        ${address ? `<div><span>Address</span><span>${escapeHtml(address)}</span></div>` : ''}
         ${sale.customerGstin ? `<div><span>Cust. GSTIN</span><span>${escapeHtml(sale.customerGstin)}</span></div>` : ''}
         ${kind.taxable ? `<div><span>Place of Supply</span><span>${escapeHtml(placeOfSupply)}</span></div>` : ''}
-        ${sale.orderType ? `<div><span>Order</span><span>${escapeHtml(sale.orderType)}${sale.tableNumber ? ` · Table ${escapeHtml(sale.tableNumber)}` : ''}</span></div>` : ''}
+        ${sale.orderType ? `<div><span>Order</span><b>${escapeHtml(sale.orderType)}${sale.tableNumber ? ` · Table ${escapeHtml(sale.tableNumber)}` : ''}</b></div>` : ''}
       </div>
       <table class="items">
         <thead><tr><th>Item</th><th class="right">Amount</th></tr></thead>
@@ -414,12 +455,24 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
           ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(breakup.totals.igst)}</span></div>`
           : `<div><span>CGST @ ${halfRate}</span><span>${num(breakup.totals.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(breakup.totals.sgst)}</span></div>`) : ''}
         <div class="grand"><span>TOTAL</span><span>${formatInr(sale.total)}</span></div>
-        <div><span>Paid via</span><b>${escapeHtml(sale.method)}</b></div>
+        ${preorder ? `
+          <div><span>Advance Paid (${escapeHtml(sale.method)})</span><b>${formatInr(sale.paid)}</b></div>
+          <div><span>Balance Due</span><b>${formatInr(balanceDue)}</b></div>
+        ` : `
+          <div><span>Paid via</span><b>${escapeHtml(sale.method)}</b></div>
+        `}
       </div>
       ${taxTable}
+      ${sale.customisationDescription || customImg ? `
+        <div class="kot-note" style="margin-top:6px">
+          <b>CUSTOMISATION DETAILS</b>
+          ${sale.customisationDescription ? `<div>${escapeHtml(sale.customisationDescription)}</div>` : ''}
+          ${customImg ? `<img src="${customImg}" alt="Customisation design" style="max-width:100%;max-height:110px;object-fit:contain;margin-top:4px;display:block" />` : ''}
+        </div>
+      ` : ''}
       <p class="words">${escapeHtml(numberToIndianWords(sale.total))}</p>
       ${kind.taxable ? '' : `<p class="small center">${escapeHtml(kind.declaration)}</p>`}
-      ${sale.pickup ? `<p class="small">Pickup: ${escapeHtml(sale.pickup)}</p>` : ''}
+      ${sale.pickup && sale.pickup !== sale.deliveryDate ? `<p class="small">Pickup: ${escapeHtml(sale.pickup)}</p>` : ''}
       ${sale.note ? `<p class="small">Note: ${escapeHtml(sale.note)}</p>` : ''}
       ${shop.upiId ? `<p class="small center">UPI: <b>${escapeHtml(shop.upiId)}</b></p>` : ''}
       <footer>
@@ -613,10 +666,27 @@ function a4BaseCss(primary: string, secondary: string) {
   `;
 }
 
+function a4CustomisationBlock(sale: PrintableSale) {
+  const customImg = safeDataImage(sale.customisationImage);
+  if (!sale.customisationDescription && !customImg) return '';
+  return `
+    <div class="panel" style="margin:10px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;background:#f8fafc">
+      <div style="flex:1;min-width:0">
+        <h4>Preorder Customisation Specification</h4>
+        <p style="margin-top:4px;white-space:pre-line">${escapeHtml(sale.customisationDescription || 'Custom reference photo attached.')}</p>
+      </div>
+      ${customImg ? `<img src="${customImg}" alt="Customisation preview" style="width:96px;height:96px;object-fit:contain;border:1px solid #cbd5e1;border-radius:8px;background:#fff;flex:none" />` : ''}
+    </div>
+  `;
+}
+
 function a4Bottom(sale: PrintableSale, shop: PrintableShop, breakup: GstBreakup, kind: ReturnType<typeof documentKind>) {
   const inter = Boolean(sale.isInterstate);
   const t = breakup.totals;
+  const balance = saleBalanceDue(sale);
+  const preorder = isPreorderSale(sale);
   return `
+    ${a4CustomisationBlock(sale)}
     <div class="words"><span>Amount chargeable (in words)</span><b>INR ${escapeHtml(numberToIndianWords(sale.total))}</b></div>
     ${kind.taxable && t.tax > 0 ? `<div class="words" style="margin-top:6px"><span>Tax amount (in words)</span>INR ${escapeHtml(numberToIndianWords(t.tax))}</div>` : ''}
     <div class="bottom">
@@ -631,9 +701,9 @@ function a4Bottom(sale: PrintableSale, shop: PrintableShop, breakup: GstBreakup,
         ${kind.taxable && sale.taxRate > 0 ? (inter
           ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${formatInr(t.igst)}</span></div>`
           : `<div><span>CGST @ ${formatRate(sale.taxRate / 2)}</span><span>${formatInr(t.cgst)}</span></div><div><span>SGST @ ${formatRate(sale.taxRate / 2)}</span><span>${formatInr(t.sgst)}</span></div>`) : ''}
-        <div class="grand"><span>Invoice total</span><span>${formatInr(sale.total)}</span></div>
-        <div style="margin-top:4px"><span>Received (${escapeHtml(sale.method)})</span><span>${formatInr(sale.paid)}</span></div>
-        <div><span>Balance due</span><span>${formatInr(Math.max(0, sale.total - sale.paid))}</span></div>
+        <div class="grand"><span>${preorder ? 'Order total' : 'Invoice total'}</span><span>${formatInr(sale.total)}</span></div>
+        <div style="margin-top:4px"><span>${preorder ? `Advance paid (${escapeHtml(sale.method)})` : `Received (${escapeHtml(sale.method)})`}</span><b>${formatInr(sale.paid)}</b></div>
+        <div><span>Balance due</span><b style="${balance > 0 ? 'color:#b45309' : 'color:#15803d'}">${formatInr(balance)}</b></div>
       </div>
     </div>
     <div class="sign">
@@ -646,23 +716,26 @@ function a4Bottom(sale: PrintableSale, shop: PrintableShop, breakup: GstBreakup,
 
 function partyBlock(sale: PrintableSale, shop: PrintableShop, kind: ReturnType<typeof documentKind>) {
   const pos = resolvePlaceOfSupply(sale, shop);
+  const address = sale.deliveryAddress || sale.customerAddress || '';
   const buyerState = sale.customerGstin ? detectGstState(sale.customerGstin) : (sale.placeOfSupply ? detectGstState(sale.placeOfSupply) : null);
+  const preorder = isPreorderSale(sale);
   return {
     billTo: `
-      <h4>Bill to / Buyer</h4>
+      <h4>${preorder ? 'Customer / Delivery To' : 'Bill to / Buyer'}</h4>
       <p><b style="font-size:13px">${escapeHtml(sale.customer)}</b></p>
-      ${sale.customerAddress ? `<p>${escapeHtml(sale.customerAddress)}</p>` : ''}
+      ${address ? `<p>${escapeHtml(address)}</p>` : ''}
       ${sale.phone ? `<p>Mobile: ${escapeHtml(sale.phone)}</p>` : ''}
       <p>GSTIN: <b>${escapeHtml(sale.customerGstin || 'Unregistered (B2C)')}</b></p>
       ${buyerState ? `<p>State: ${escapeHtml(buyerState.name)} · Code ${escapeHtml(buyerState.code)}</p>` : ''}`,
     details: `
       <h4>Invoice details</h4>
       <div class="kv"><span>Invoice No.</span><b>${escapeHtml(sale.number)}</b></div>
-      <div class="kv"><span>Invoice Date</span><b>${escapeHtml(formatDate(sale.date))}</b></div>
+      <div class="kv"><span>${preorder ? 'Booking Date' : 'Invoice Date'}</span><b>${escapeHtml(formatDate(sale.orderDate || sale.date))}</b></div>
+      ${sale.deliveryDate ? `<div class="kv"><span>Delivery Date</span><b>${escapeHtml(formatDate(sale.deliveryDate))}</b></div>` : ''}
       <div class="kv"><span>Time</span><span>${escapeHtml(formatTime(sale.date))}</span></div>
       ${kind.taxable ? `<div class="kv"><span>Place of Supply</span><b>${escapeHtml(pos)}</b></div><div class="kv"><span>Reverse Charge</span><span>No</span></div>` : ''}
       <div class="kv"><span>Payment Mode</span><span>${escapeHtml(sale.method)}</span></div>
-      ${sale.orderType ? `<div class="kv"><span>Order Type</span><span>${escapeHtml(sale.orderType)}${sale.tableNumber ? ` · Table ${escapeHtml(sale.tableNumber)}` : ''}</span></div>` : ''}`,
+      ${sale.orderType ? `<div class="kv"><span>Order Type</span><b>${escapeHtml(sale.orderType)}${sale.tableNumber ? ` · Table ${escapeHtml(sale.tableNumber)}` : ''}</b></div>` : ''}`,
   };
 }
 
@@ -913,23 +986,30 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
 /** Formats a clean WhatsApp / Share bill summary string for mobile & desktop sharing. */
 export function buildInvoiceShareText(sale: PrintableSale, shop: PrintableShop): string {
   const lines = (sale.items || []).map((item) => `• ${item.name} × ${item.quantity} = ${formatInr(item.quantity * item.price)}`);
+  const address = sale.deliveryAddress || sale.customerAddress;
+  const balance = saleBalanceDue(sale);
+  const preorder = isPreorderSale(sale);
   return [
     `*${shop.name}*`,
     shop.gstin ? `GSTIN: ${shop.gstin}` : '',
-    `Bill No: *${sale.number}*`,
-    `Date: ${formatDate(sale.date)} ${formatTime(sale.date)}`,
+    `Bill No: *${sale.number}*${sale.orderType ? ` (${sale.orderType})` : ''}`,
+    `Date: ${formatDate(sale.orderDate || sale.date)} ${formatTime(sale.date)}`,
+    sale.deliveryDate ? `Delivery Date: *${formatDate(sale.deliveryDate)}*` : '',
     `Customer: ${sale.customer}${sale.phone ? ` (${sale.phone})` : ''}`,
+    address ? `Address: ${address}` : '',
+    sale.customisationDescription ? `Customisation: ${sale.customisationDescription}` : '',
     '',
     ...lines,
     '',
     sale.discount > 0 ? `Discount: -${formatInr(sale.discount)}` : '',
     sale.gst > 0 ? `Tax (GST): ${formatInr(sale.gst)}` : '',
     `*Total: ${formatInr(sale.total)}*`,
-    `Payment: ${sale.method}`,
+    preorder ? `Advance Paid (${sale.method}): ${formatInr(sale.paid)}` : `Payment: ${sale.method}`,
+    preorder ? `*Balance Due: ${formatInr(balance)}*` : '',
     shop.upiId ? `UPI ID: ${shop.upiId}` : '',
     '',
     shop.footerNote || 'Thank you for your business!',
-  ].filter((line) => line !== undefined && line !== null && !(line === '' && false)).join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 /** Demo sale used for live template previews in settings. */
