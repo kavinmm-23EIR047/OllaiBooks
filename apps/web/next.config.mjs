@@ -4,6 +4,10 @@ const apiProxyBase = (process.env.POS_API_URL || process.env.NEXT_PUBLIC_API_URL
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
+  webpack: (config) => {
+    config.resolve.alias.canvas = false;
+    return config;
+  },
   async rewrites() {
     return [
       {
