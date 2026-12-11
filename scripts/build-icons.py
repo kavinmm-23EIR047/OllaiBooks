@@ -2,19 +2,18 @@
 
     python scripts/build-icons.py
 
-Source: assets/brand/ollaibooks-mark.png - the white artwork + "olaibooks"
-wordmark on a transparent background (1024x1024).
+Source: assets/brand/ollaibooks-mark.png - the original detailed artwork (sage
+with full hair, invoice scroll and books, no wordmark) on a transparent background.
 
-Every icon is drawn with high-contrast #0066FF emblem artwork on clean #FFFFFF
-white backgrounds, so web, Android, iOS, Windows and macOS look identical.
+Every icon is drawn with white emblem artwork on a solid #0066FF brand-blue
+background, so web, Android, iOS, Windows and macOS look identical.
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-BLUE = (0, 102, 255)      # #0066FF - brand accent & artwork color
-WHITE = (255, 255, 255)   # #FFFFFF - clean high-contrast icon background
-TILE_BORDER = (203, 213, 225)  # subtle crisp border for rounded desktop icons
+BLUE = (0, 102, 255)      # #0066FF - brand-blue icon background
+WHITE = (255, 255, 255)   # #FFFFFF - emblem artwork color
 MASTER = ROOT / 'assets' / 'brand' / 'ollaibooks-mark.png'
 
 
@@ -35,6 +34,13 @@ def load_master() -> Image.Image:
     return Image.open(MASTER).convert('RGBA') if MASTER.exists() else extract_master()
 
 
+def whitened(mark: Image.Image) -> Image.Image:
+    """Recolor the artwork white, keeping its shape (alpha channel)."""
+    white = Image.new('RGBA', mark.size, WHITE + (0,))
+    white.putalpha(mark.getchannel('A'))
+    return white
+
+
 def trimmed(mark: Image.Image, bottom: int | None = None) -> Image.Image:
     art = mark if bottom is None else mark.crop((0, 0, mark.width, bottom))
     return art.crop(art.getchannel('A').getbbox())
@@ -51,13 +57,13 @@ def place(canvas: Image.Image, art: Image.Image, fraction: float) -> Image.Image
     return canvas
 
 
-def square(size: int, art: Image.Image, fraction: float, bg=WHITE) -> Image.Image:
+def square(size: int, art: Image.Image, fraction: float, bg=BLUE) -> Image.Image:
     canvas = Image.new('RGBA', (size, size), bg + (255,) if bg else (0, 0, 0, 0))
     return place(canvas, art, fraction)
 
 
 def rounded_tile(size: int, art: Image.Image) -> Image.Image:
-    """macOS / Windows style: clean white rounded square with subtle border & blue emblem."""
+    """macOS / Windows style: brand-blue rounded square with the white emblem."""
     canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     tile = int(size * 824 / 1024)
     off = (size - tile) // 2
@@ -66,9 +72,7 @@ def rounded_tile(size: int, art: Image.Image) -> Image.Image:
     ImageDraw.Draw(mask).rounded_rectangle(
         (off * 4, off * 4, (off + tile) * 4, (off + tile) * 4), radius=radius * 4, fill=255)
     mask = mask.resize((size, size), Image.LANCZOS)
-    tile_surface = Image.new('RGBA', (size, size), WHITE + (255,))
-    draw = ImageDraw.Draw(tile_surface)
-    draw.rounded_rectangle((off, off, off + tile - 1, off + tile - 1), radius=radius, outline=TILE_BORDER + (255,), width=max(2, size // 180))
+    tile_surface = Image.new('RGBA', (size, size), BLUE + (255,))
     canvas.paste(tile_surface, (0, 0), mask)
     inner = Image.new('RGBA', (tile, tile), (0, 0, 0, 0))
     place(inner, art, 0.80)
@@ -85,7 +89,7 @@ def save(img: Image.Image, rel: str, rgb: bool = True) -> None:
 
 def main() -> None:
     mark = load_master()
-    emblem = trimmed(mark)  # clean text-free circular emblem
+    emblem = trimmed(whitened(mark))  # white text-free circular emblem
     full = emblem
 
     # Web / PWA
@@ -99,7 +103,7 @@ def main() -> None:
     # Android + iOS (@capacitor/assets input)
     save(square(1024, full, 0.80), 'apk/assets/icon-only.png')
     save(square(1024, full, 0.58, bg=None), 'apk/assets/icon-foreground.png', rgb=False)  # adaptive safe zone
-    save(Image.new('RGB', (1024, 1024), WHITE), 'apk/assets/icon-background.png')
+    save(Image.new('RGB', (1024, 1024), BLUE), 'apk/assets/icon-background.png')
     splash = square(2732, full, 0.30)
     save(splash, 'apk/assets/splash.png')
     save(splash, 'apk/assets/splash-dark.png')
