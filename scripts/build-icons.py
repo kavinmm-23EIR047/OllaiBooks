@@ -3,7 +3,7 @@
     python scripts/build-icons.py
 
 Source: assets/brand/ollaibooks-mark.png - the original detailed artwork (sage
-with full hair, invoice scroll and books, no wordmark) on a transparent background.
+with full hair, text-free invoice scroll and books, no wordmark) on a transparent background.
 
 Every icon is drawn with white emblem artwork on a solid #0066FF brand-blue
 background, so web, Android, iOS, Windows and macOS look identical.
