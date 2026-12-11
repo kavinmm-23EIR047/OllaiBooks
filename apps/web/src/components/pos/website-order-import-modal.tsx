@@ -128,7 +128,7 @@ export function WebsiteOrderImportModal({
               )}
               {result.orders.length > 0 && (
                 <div className="pos-import-preview">
-                  <table>
+                  <table className="pos-card-table">
                     <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th className="r">Total</th><th>Payment</th><th></th></tr></thead>
                     <tbody>
                       {result.orders.slice(0, 50).map((o) => (

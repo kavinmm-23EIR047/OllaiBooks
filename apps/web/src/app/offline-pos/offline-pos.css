@@ -3674,3 +3674,75 @@ button.pos-import-method:hover { border-color: var(--brand-blue-border, #93c5fd)
 .pos-consent-foot-note { font-size: 11.5px; color: #64748b; margin: 0; }
 .pos-consent-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .pos-consent-actions .pos-primary-action { flex: 1; justify-content: center; }
+
+/* ------------------------------------------------------------------ */
+/* Tables → cards on phones and portrait tablets (below 1024px).      */
+/* Landscape tablets, laptops and desktops keep the normal table.     */
+/* Cell labels come from the column headers (CardTableLabels).        */
+/* ------------------------------------------------------------------ */
+@media (max-width: 1023.98px) {
+  table.pos-card-table { width: 100% !important; min-width: 0 !important; border-collapse: separate; font-size: 13px; }
+  table.pos-card-table thead { display: none; }
+  table.pos-card-table,
+  table.pos-card-table tbody,
+  table.pos-card-table tfoot,
+  table.pos-card-table tr,
+  table.pos-card-table td { display: block; }
+
+  table.pos-card-table tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
+  table.pos-card-table tr {
+    position: relative;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 14px;
+    background: #fff;
+    padding: 6px 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  }
+  table.pos-card-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 34px;
+    padding: 6px 0 !important;
+    border: 0 !important;
+    border-bottom: 1px dashed #e2e8f0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+    max-width: none !important;
+    width: auto !important;
+    overflow-wrap: anywhere;
+  }
+  table.pos-card-table td:last-child { border-bottom: 0 !important; }
+  table.pos-card-table td::before {
+    content: attr(data-label);
+    flex: none;
+    max-width: 42%;
+    text-align: left;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+  table.pos-card-table td[data-label=""]::before,
+  table.pos-card-table td:not([data-label])::before { content: none; }
+  /* Cells without a column name (empty states, totals labels) span the card. */
+  table.pos-card-table td[data-label=""] { justify-content: center; text-align: center !important; }
+  table.pos-card-table td[colspan] { display: block; }
+  /* Form fields fill the space next to their label. */
+  table.pos-card-table td > input:not([type="checkbox"]):not([type="radio"]),
+  table.pos-card-table td > select,
+  table.pos-card-table td > textarea { flex: 1 1 auto; min-width: 0; width: auto !important; max-width: 64%; }
+  table.pos-card-table td > div { justify-content: flex-end; flex-wrap: wrap; }
+
+  /* Totals row: a highlighted summary card. */
+  table.pos-card-table tfoot { padding: 0 10px 10px; }
+  table.pos-card-table tfoot tr { background: var(--brand-blue-soft, #eff6ff); border-color: var(--brand-blue-border, #bfdbfe) !important; font-weight: 700; }
+  table.pos-card-table tfoot td:empty { display: none; }
+}
+
+/* Portrait tablets: two cards per row. */
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  table.pos-card-table tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

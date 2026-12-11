@@ -50,6 +50,7 @@ import { type PurchaseRecord } from '@/lib/purchase-bill';
 import { PurchasesPanel } from '@/components/pos/purchases-panel';
 import { InventoryPanel } from '@/components/pos/inventory-panel';
 import { PageTabs } from '@/components/pos/page-tabs';
+import { CardTableLabels } from '@/components/pos/card-table-labels';
 import { PermissionsCenter } from '@/components/pos/permissions-center';
 import { requestPermission } from '@/lib/device-permissions';
 import { MonitorSmartphone } from 'lucide-react';
@@ -3057,6 +3058,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     </main>
   ) : (
     <main className={`pos-app ${sidebarCollapsed ? 'pos-sidebar-is-collapsed' : ''}`} style={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}>
+      <CardTableLabels />
       {/* 1. Sidebar Navigation */}
       <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
         <div className="pos-sidebar-header">
@@ -4202,7 +4204,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               {visibleOrderBook.length ? (
                 <>
                   {/* Desktop Table */}
-                  <div className="pos-table-scroll hidden xl:block">
+                  <div className="pos-table-scroll hidden lg:block">
                     <table className="pos-table">
                       <thead>
                         <tr>
@@ -4372,7 +4374,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   </div>
 
                   {/* Mobile Cards (clean touch layout with all buttons visible) */}
-                  <div className="pos-order-cards divide-y divide-slate-100 xl:hidden">
+                  <div className="pos-order-cards divide-y divide-slate-100 lg:hidden">
                     {visibleOrderBook.map(order => {
                       const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
                       const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
@@ -7167,7 +7169,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     ))}
 
                     <div className="overflow-x-auto rounded-xl border border-slate-200">
-                      <table className="w-full text-left border-collapse">
+                      <table className="pos-card-table w-full text-left border-collapse">
                         <thead className="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
                           <tr>
                             <th className="p-2.5 w-8">

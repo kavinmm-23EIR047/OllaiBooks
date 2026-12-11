@@ -69,7 +69,7 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
       </div>
     </div>
     <div className="pos-data-card mt-4 overflow-x-auto">
-      <table className="w-full min-w-[980px] border-collapse text-left text-[13px]">
+      <table className="pos-card-table w-full min-w-[980px] border-collapse text-left text-[13px]">
         <thead className="bg-slate-100 text-[11px] uppercase tracking-wide text-slate-600">
           <tr>{['S.No', 'Date', 'Bill no.', kind === 'sales' ? 'Customer' : 'Supplier', 'Items', 'Taxable (₹)', 'GST (₹)', 'Amount (₹)', `${paidLabel} (₹)`, 'Balance (₹)', 'Mode', 'Status'].map((label, i) => <th className={`border-b border-slate-200 px-3 py-2.5 font-bold ${i >= 5 && i <= 9 ? 'text-right' : ''}`} key={label}>{label}</th>)}</tr>
         </thead>
