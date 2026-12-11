@@ -2,9 +2,12 @@
 /**
  * Configures the generated Capacitor Android project cleanly in both CI and local builds:
  * - Stamps build.gradle versionCode & versionName when provided
- * - Adds storage + REQUEST_INSTALL_PACKAGES permissions to AndroidManifest.xml
- * - Ensures FileProvider res/xml/file_paths.xml exposes the updates cache folder
- * - Installs & registers ApkUpdaterPlugin.java in MainActivity.java for in-app APK self-updates
+ * - Adds storage + camera permissions to AndroidManifest.xml
+ * - Ensures FileProvider res/xml/file_paths.xml exists
+ *
+ * The app deliberately does NOT ask for REQUEST_INSTALL_PACKAGES or ship an in-app
+ * APK installer: Google Play Protect flags sideloaded apps that can install other
+ * APKs as harmful. Updates open the download link in the browser instead.
  */
 
 const fs = require('node:fs');
@@ -33,14 +36,13 @@ if (fs.existsSync(appGradlePath)) {
   fs.writeFileSync(appGradlePath, gradle, 'utf8');
 }
 
-// 2. Patch AndroidManifest.xml with storage + REQUEST_INSTALL_PACKAGES permissions
+// 2. Patch AndroidManifest.xml with storage + camera permissions
 const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
   const neededPermissions = [
     '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
-    '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
     // Purchases → "Take Photo" uses the camera to capture supplier bills.
     '<uses-permission android:name="android.permission.CAMERA" />',
     '<uses-feature android:name="android.hardware.camera" android:required="false" />',
@@ -51,6 +53,8 @@ if (fs.existsSync(manifestPath)) {
       manifest = manifest.replace('</manifest>', `    ${tag}\n</manifest>`);
     }
   }
+  // Never allow installing other APKs (Play Protect treats that as harmful).
+  manifest = manifest.replace(/^\s*<uses-permission[^>]*REQUEST_INSTALL_PACKAGES[^>]*\/>[ \t]*\r?\n?/gm, '');
   if (!manifest.includes('requestLegacyExternalStorage')) {
     manifest = manifest.replace('<application', '<application android:requestLegacyExternalStorage="true"');
   }
@@ -79,57 +83,5 @@ if (!fs.existsSync(filePathsXml)) {
   }
 }
 
-// 4. Copy ApkUpdaterPlugin.java alongside MainActivity and register it
-function findMainActivity(dir) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const found = findMainActivity(full);
-      if (found) return found;
-    } else if (entry.name === 'MainActivity.java') {
-      return full;
-    }
-  }
-  return null;
-}
-
-const javaRoot = path.join(androidDir, 'app', 'src', 'main', 'java');
-const mainActivityPath = fs.existsSync(javaRoot) ? findMainActivity(javaRoot) : null;
-const pluginTemplatePath = path.join(apkDir, 'native-plugins', 'ApkUpdaterPlugin.java');
-
-if (mainActivityPath && fs.existsSync(pluginTemplatePath)) {
-  let activitySrc = fs.readFileSync(mainActivityPath, 'utf8');
-  const pkgMatch = activitySrc.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
-  const pkgName = pkgMatch?.[1] || 'com.ollaibooks.pos';
-  const pluginOutPath = path.join(path.dirname(mainActivityPath), 'ApkUpdaterPlugin.java');
-  const pluginSrc = fs.readFileSync(pluginTemplatePath, 'utf8').replace(/__APP_PACKAGE__/g, pkgName);
-  fs.writeFileSync(pluginOutPath, pluginSrc, 'utf8');
-
-  if (!activitySrc.includes('ApkUpdaterPlugin.class')) {
-    if (activitySrc.includes('super.onCreate')) {
-      activitySrc = activitySrc.replace(
-        /super\.onCreate\s*\(/,
-        'registerPlugin(ApkUpdaterPlugin.class);\n        super.onCreate(',
-      );
-    } else {
-      activitySrc = activitySrc.replace(
-        /import com\.getcapacitor\.BridgeActivity;/,
-        'import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;',
-      );
-      activitySrc = activitySrc.replace(
-        /public class MainActivity extends BridgeActivity\s*\{\s*\}/,
-        'public class MainActivity extends BridgeActivity {\n'
-          + '    @Override\n'
-          + '    public void onCreate(Bundle savedInstanceState) {\n'
-          + '        registerPlugin(ApkUpdaterPlugin.class);\n'
-          + '        super.onCreate(savedInstanceState);\n'
-          + '    }\n'
-          + '}',
-      );
-    }
-    fs.writeFileSync(mainActivityPath, activitySrc, 'utf8');
-  }
-  console.log(`Configured Android ApkUpdaterPlugin in ${pkgName}`);
-} else {
-  console.warn('Could not locate MainActivity.java to register ApkUpdaterPlugin.');
-}
+// 4. The in-app APK installer (native-plugins/ApkUpdaterPlugin.java) is no longer
+//    registered: see the note at the top of this file.
