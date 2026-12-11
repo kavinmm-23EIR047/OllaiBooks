@@ -4,7 +4,6 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { ShieldCheck } from 'lucide-react';
-import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 export function LandingFooter() {
   return (
@@ -17,9 +16,6 @@ export function LandingFooter() {
               <BrandLogo className="h-9 w-9" />
               <span className="text-xl font-bold tracking-tight text-white">
                 OlaiBooks
-              </span>
-              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-blue-300 border border-slate-700">
-                {formatAppVersionLabel(APP_VERSION)}
               </span>
             </Link>
             <div className="text-xs text-slate-300 font-semibold italic leading-relaxed">

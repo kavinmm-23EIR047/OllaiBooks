@@ -19,6 +19,7 @@ const SnapshotSchema = z.object({
   data: z.object({
     shop: z.record(z.unknown()).optional(),
     products: z.array(z.unknown()).max(20000).optional(),
+    deletedProductIds: z.array(z.string().min(1).max(120)).max(5000).optional(),
     purchases: z.array(z.unknown()).max(20000).optional(),
     inventory: z.array(z.unknown()).max(20000).optional(),
     reminders: z.array(z.unknown()).max(5000).optional(),

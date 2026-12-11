@@ -8,8 +8,25 @@ type OfflineSale = {
   updatedAt?: string;
 };
 
-function mergeSnapshotRecords(previous: unknown, incoming: unknown): unknown {
-  if (!Array.isArray(incoming) || !Array.isArray(previous)) return incoming ?? previous;
+function mergeDeletedIds(previous: unknown, incoming: unknown): string[] {
+  const prevIds = Array.isArray(previous) ? previous.filter((id): id is string => typeof id === 'string') : [];
+  const nextIds = Array.isArray(incoming) ? incoming.filter((id): id is string => typeof id === 'string') : [];
+  return Array.from(new Set([...prevIds, ...nextIds])).slice(-5000);
+}
+
+function mergeSnapshotRecords(previous: unknown, incoming: unknown, excludedIds?: Set<string>): unknown {
+  const filterExcluded = (items: unknown[]) => (
+    excludedIds && excludedIds.size
+      ? items.filter((item) => {
+          const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+          return typeof id !== 'string' || !excludedIds.has(id);
+        })
+      : items
+  );
+  if (!Array.isArray(incoming) || !Array.isArray(previous)) {
+    const base = incoming ?? previous;
+    return Array.isArray(base) ? filterExcluded(base) : base;
+  }
   const merged = [...previous];
   const indexes = new Map<string, number>();
   merged.forEach((item, index) => {
@@ -27,7 +44,7 @@ function mergeSnapshotRecords(previous: unknown, incoming: unknown): unknown {
       merged[index] = item;
     }
   }
-  return merged;
+  return filterExcluded(merged);
 }
 
 @Injectable()
@@ -64,8 +81,17 @@ export class OfflinePosService {
       ? current.data as Record<string, unknown>
       : {};
     const mergedData = { ...previous, ...data };
+    const mergedDeletedProductIds = mergeDeletedIds(previous.deletedProductIds, data.deletedProductIds);
+    if (mergedDeletedProductIds.length || Array.isArray(previous.deletedProductIds) || Array.isArray(data.deletedProductIds)) {
+      mergedData.deletedProductIds = mergedDeletedProductIds;
+    }
+    const excludedProducts = new Set(mergedDeletedProductIds);
     for (const field of ['products', 'purchases', 'inventory', 'reminders'] as const) {
-      mergedData[field] = mergeSnapshotRecords(previous[field], data[field]);
+      mergedData[field] = mergeSnapshotRecords(
+        previous[field],
+        data[field],
+        field === 'products' ? excludedProducts : undefined,
+      );
     }
     const json = mergedData as Prisma.InputJsonValue;
     const sizeBytes = Buffer.byteLength(JSON.stringify(mergedData));

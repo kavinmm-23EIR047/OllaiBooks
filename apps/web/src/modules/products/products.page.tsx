@@ -19,6 +19,8 @@ import {
   Upload,
   FileSpreadsheet,
   Download,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
 import { AiSymbol } from '@/components/ui/ai-symbol';
@@ -39,8 +41,26 @@ interface ProductAgentAutoFillStatus {
 }
 
 export function ProductsPage() {
+  const emptyForm = React.useMemo(
+    () => ({
+      name: '',
+      sku: '',
+      description: '',
+      unit: 'unit',
+      unitPrice: '',
+      currency: 'INR',
+      taxRate: '18',
+      taxCategory: 'IT_SERVICES',
+      hsnCode: '998314',
+    }),
+    [],
+  );
+
   const [products, setProducts] = React.useState<any[]>([]);
   const [open, setOpen] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<any | null>(null);
   const [error, setError] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -120,17 +140,30 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
     }
   };
 
-  const [form, setForm] = React.useState({
-    name: '',
-    sku: '',
-    description: '',
-    unit: 'unit',
-    unitPrice: '',
-    currency: 'INR',
-    taxRate: '18',
-    taxCategory: 'IT_SERVICES',
-    hsnCode: '998314',
-  });
+  const [form, setForm] = React.useState(emptyForm);
+
+  const resetProductForm = React.useCallback(() => {
+    setEditingId(null);
+    setForm(emptyForm);
+  }, [emptyForm]);
+
+  const openEditModal = (product: any) => {
+    clearAllSequenceTimers();
+    setAgentAutoFill(null);
+    setEditingId(product.id);
+    setForm({
+      name: String(product.name || ''),
+      sku: String(product.sku || ''),
+      description: String(product.description || ''),
+      unit: String(product.unit || 'unit'),
+      unitPrice: product.unitPrice !== undefined && product.unitPrice !== null ? String(product.unitPrice) : '',
+      currency: String(product.currency || 'INR'),
+      taxRate: product.taxRate !== undefined && product.taxRate !== null ? String(product.taxRate) : '18',
+      taxCategory: String(product.taxCategory || 'IT_SERVICES'),
+      hsnCode: String(product.hsnCode || ''),
+    });
+    setOpen(true);
+  };
 
   const formRef = React.useRef(form);
   React.useEffect(() => {
@@ -341,29 +374,48 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
     setError('');
     setSaving(true);
     try {
-      await ApiClient.post('/products', {
+      const payload = {
         ...form,
         unitPrice: Number(form.unitPrice),
         taxRate: Number(form.taxRate),
-      });
+      };
+      if (editingId) {
+        await ApiClient.patch(`/products/${editingId}`, payload);
+        setCsvSuccess(`Updated "${form.name}" in catalog.`);
+        setTimeout(() => setCsvSuccess(null), 5000);
+      } else {
+        await ApiClient.post('/products', payload);
+      }
       setOpen(false);
       setAgentAutoFill(null);
-      setForm({
-        name: '',
-        sku: '',
-        description: '',
-        unit: 'unit',
-        unitPrice: '',
-        currency: 'INR',
-        taxRate: '18',
-        taxCategory: 'IT_SERVICES',
-        hsnCode: '998314',
-      });
+      resetProductForm();
       await load();
     } catch (reason: any) {
       setError(reason.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function confirmDeleteProduct() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setError('');
+    setDeletingId(target.id);
+    try {
+      await ApiClient.request(`/products/${target.id}`, { method: 'DELETE' });
+      if (editingId === target.id) {
+        setOpen(false);
+        resetProductForm();
+      }
+      setDeleteTarget(null);
+      setCsvSuccess(`Deleted "${target.name}" from catalog.`);
+      setTimeout(() => setCsvSuccess(null), 5000);
+      await load();
+    } catch (reason: any) {
+      setError(reason.message);
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -383,7 +435,8 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
           label: 'Add Product',
           onClick: () => {
             setAgentAutoFill(null);
-            setOpen((value) => !value);
+            resetProductForm();
+            setOpen(true);
           },
           icon: <Plus className="h-3.5 w-3.5" />,
         }}
@@ -434,16 +487,17 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
         </div>
       )}
 
-      {/* Add Product Popup Modal */}
+      {/* Add / Edit Product Popup Modal */}
       <Modal
         open={open}
         onClose={() => {
           clearAllSequenceTimers();
           setAgentAutoFill(null);
+          resetProductForm();
           setOpen(false);
         }}
-        title="Add Product or Service"
-        subtitle="Register a billable catalog item with GST tax classification and unit pricing"
+        title={editingId ? 'Edit Product or Service' : 'Add Product or Service'}
+        subtitle={editingId ? 'Update pricing, SKU, HSN code, or GST classification' : 'Register a billable catalog item with GST tax classification and unit pricing'}
         size="lg"
       >
         <form onSubmit={save} className="space-y-4">
@@ -611,28 +665,80 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
             </div>
           )}
 
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E2E8F0]">
+            {editingId ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const target = products.find((p) => p.id === editingId) || { id: editingId, name: form.name };
+                  setDeleteTarget(target);
+                }}
+                className="h-[36px] px-3.5 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 flex items-center gap-1.5"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete product
+              </Button>
+            ) : <span />}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  clearAllSequenceTimers();
+                  setAgentAutoFill(null);
+                  resetProductForm();
+                  setOpen(false);
+                }}
+                className="h-[36px] px-4 rounded-[4px] border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={saving}
+                className="h-[36px] px-5 rounded-[4px] bg-[#0066FF] hover:bg-[#0052CC] text-white font-medium shadow-none"
+              >
+                {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Save Product'}
+              </Button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Product Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => { if (!deletingId) setDeleteTarget(null); }}
+        title="Delete product?"
+        subtitle={deleteTarget?.name || ''}
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-[13px] leading-relaxed text-[#475569]">
+            Are you sure you want to delete <span className="font-semibold text-[#0F172A]">{deleteTarget?.name}</span>? It will be removed from your active product catalog while keeping past invoices and orders intact.
+          </p>
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                clearAllSequenceTimers();
-                setAgentAutoFill(null);
-                setOpen(false);
-              }}
+              disabled={Boolean(deletingId)}
+              onClick={() => setDeleteTarget(null)}
               className="h-[36px] px-4 rounded-[4px] border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
             >
               Cancel
             </Button>
             <Button
-              type="submit"
-              disabled={saving}
-              className="h-[36px] px-5 rounded-[4px] bg-[#0066FF] hover:bg-[#0052CC] text-white font-medium shadow-none"
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={() => void confirmDeleteProduct()}
+              className="h-[36px] px-4 rounded-[4px] bg-rose-600 hover:bg-rose-700 text-white font-medium shadow-none flex items-center gap-1.5"
             >
-              {saving ? 'Saving...' : 'Save Product'}
+              <Trash2 className="h-3.5 w-3.5" />
+              {deletingId ? 'Deleting...' : 'Delete Product'}
             </Button>
           </div>
-        </form>
+        </div>
       </Modal>
 
       {/* Bulk CSV Import Modal */}
@@ -815,7 +921,10 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
             Add your first product to start generating invoices with automatic GST rates.
           </p>
           <button
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              resetProductForm();
+              setOpen(true);
+            }}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -850,9 +959,24 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <button className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                      Edit
-                    </button>
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(p)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === p.id}
+                        onClick={() => setDeleteTarget(p)}
+                        aria-label={`Delete ${p.name}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

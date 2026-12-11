@@ -6,7 +6,6 @@ import {
   ArrowRight, Sparkles, CheckCircle2, Play, Download, Quote, WifiOff,
 } from 'lucide-react';
 import { HeroCockpitGraphic } from '@/components/illustrations/landing-illustrations';
-import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 export function HeroSection() {
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
@@ -24,11 +23,11 @@ export function HeroSection() {
       <div className="pointer-events-none absolute -top-24 left-1/2 h-[380px] w-[760px] -translate-x-1/2 rounded-full bg-blue-500/10 blur-[120px]" />
 
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        {/* Version Pill */}
+        {/* Product Pill */}
         <div className="flex justify-center">
           <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-blue-200 bg-white/90 px-4 py-1.5 text-xs font-semibold text-blue-700 shadow-xs backdrop-blur dark:border-blue-900/60 dark:bg-slate-900/80 dark:text-blue-300">
             <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse flex-shrink-0" />
-            <span className="font-bold">OlaiBooks {formatAppVersionLabel(APP_VERSION)}</span>
+            <span className="font-bold">OlaiBooks</span>
             <span className="hidden sm:inline text-slate-300">|</span>
             <span className="hidden sm:inline text-slate-600 dark:text-slate-300">
               Smart GST Invoicing, Offline POS &amp; Automated CRM

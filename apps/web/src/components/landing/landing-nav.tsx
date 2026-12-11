@@ -4,7 +4,6 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { Menu, X, ArrowRight, LogIn, LayoutDashboard, Download } from 'lucide-react';
-import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 const NAV_LINKS = [
   { label: 'Features', href: '#what-olaibooks-does' },
@@ -44,9 +43,6 @@ export function LandingNav() {
             <div className="flex items-center gap-1.5">
               <span className="text-lg font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
                 OlaiBooks
-              </span>
-              <span className="hidden sm:inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                {formatAppVersionLabel(APP_VERSION)}
               </span>
             </div>
             <span className="hidden sm:block text-[11px] font-medium text-slate-500 -mt-0.5 whitespace-nowrap">

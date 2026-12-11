@@ -2,8 +2,9 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Download, HardDrive, Laptop, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
+import { ArrowLeft, Download, HardDrive, Laptop, ShieldCheck, Smartphone, Sparkles, WifiOff } from 'lucide-react';
 import { SUPPORT } from '@/lib/native-app';
+import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 type Downloads = { windows?: { name: string; url: string }; mac?: { name: string; url: string }; android?: { name: string; url: string }; ios?: { name: string; url: string } };
 
@@ -13,12 +14,19 @@ type Downloads = { windows?: { name: string; url: string }; mac?: { name: string
  */
 export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offline-billing' | 'offline-login' }) {
   const [downloads, setDownloads] = React.useState<Downloads | null>(null);
+  const [releaseVersion, setReleaseVersion] = React.useState<string>(APP_VERSION);
   const [unavailable, setUnavailable] = React.useState(false);
 
   React.useEffect(() => {
     fetch('/api/native-downloads')
       .then((r) => r.json())
-      .then((d) => { setDownloads(d.downloads || {}); setUnavailable(Boolean(d.unavailable)); })
+      .then((d) => {
+        setDownloads(d.downloads || {});
+        if (typeof d?.release?.version === 'string' && d.release.version.trim()) {
+          setReleaseVersion(d.release.version.trim());
+        }
+        setUnavailable(Boolean(d.unavailable));
+      })
       .catch(() => setUnavailable(true));
   }, []);
 
@@ -43,11 +51,16 @@ export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offl
       <section className="w-full max-w-2xl rounded-2xl border border-silver-200 bg-white p-6 shadow-xl sm:p-8">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link href="/login" className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-silver-600 hover:text-blue-700"><ArrowLeft className="h-3.5 w-3.5" /> Back to sign in</Link>
-          {reason === 'offline-billing' && (
-            <Link href="/web-offline" className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[12px] font-bold text-blue-700 hover:bg-blue-100">
-              Preview Web Offline POS →
-            </Link>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+              <Sparkles className="h-3 w-3" /> Latest {formatAppVersionLabel(releaseVersion)}
+            </span>
+            {reason === 'offline-billing' && (
+              <Link href="/web-offline" className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[12px] font-bold text-blue-700 hover:bg-blue-100">
+                Preview Web Offline POS →
+              </Link>
+            )}
+          </div>
         </div>
         <div className="flex items-start gap-4">
           <span className="grid h-14 w-14 flex-shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600 ring-1 ring-amber-200"><WifiOff className="h-7 w-7" /></span>

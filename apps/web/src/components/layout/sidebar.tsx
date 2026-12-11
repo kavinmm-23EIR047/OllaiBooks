@@ -5,7 +5,6 @@ import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
 import {
   LayoutGrid,
   FileText,
@@ -73,7 +72,6 @@ const secondaryNavItems: NavItem[] = [
 export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const [showMoreTools, setShowMoreTools] = React.useState(false);
-  const appVersion = useCurrentAppVersion();
 
   return (
     <aside className="w-[230px] border-r border-[#E2E8F0] bg-white flex flex-col h-screen sticky top-0 z-30 select-none">
@@ -230,12 +228,6 @@ export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
           <span>View Public Homepage</span>
           <span className="text-[10px]">↗</span>
         </Link>
-        <div className="flex items-center justify-between px-1 text-[10px] font-semibold text-[#64748B]">
-          <span>Current App Version</span>
-          <span className="rounded bg-[#E6F4FF] px-1.5 py-0.5 font-bold text-[#0066FF]">
-            {formatAppVersionLabel(appVersion)}
-          </span>
-        </div>
       </div>
     </aside>
   );

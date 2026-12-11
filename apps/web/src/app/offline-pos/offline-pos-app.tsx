@@ -817,6 +817,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [newProdAddons, setNewProdAddons] = React.useState('');
   const [newProdBill, setNewProdBill] = React.useState<Product['purchaseBill']>();
   const [editingProductId, setEditingProductId] = React.useState<string | null>(null);
+  const [deletedProductIds, setDeletedProductIds] = React.useState<string[]>([]);
+  const [deleteProductTarget, setDeleteProductTarget] = React.useState<Product | null>(null);
   const [stockModalProduct, setStockModalProduct] = React.useState<Product | null>(null);
   const [stockDirection, setStockDirection] = React.useState<'IN' | 'OUT'>('IN');
   const [stockChange, setStockChange] = React.useState<number | ''>('');
@@ -935,7 +937,13 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       if (generation !== tenantLoadGeneration.current) return;
       setStorageLocked(Boolean(unreadable));
       if (unreadable) notify('error', 'Saved data could not be opened', 'Nothing was deleted. Saving is paused to protect your data — close other OlaiBooks windows and reopen the app, or restore a backup.');
-      const storedProducts = Array.isArray(data?.products) ? data.products as Product[] : [];
+      const storedDeletedIds = Array.isArray(data?.deletedProductIds)
+        ? data.deletedProductIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const deletedSet = new Set(storedDeletedIds);
+      setDeletedProductIds(storedDeletedIds);
+      const storedProducts = (Array.isArray(data?.products) ? data.products as Product[] : [])
+        .filter(p => !deletedSet.has(p.id));
       setProducts(storedProducts);
 
       if (Array.isArray(data?.sales)) {
@@ -1003,10 +1011,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   // 3. Auto-save State to IndexedDB on Changes
   React.useEffect(() => {
     if (!ready || !activeTenantId || loadedTenantId !== activeTenantId || storageLocked) return;
-    saveOfflinePosData({ products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
+    saveOfflinePosData({ products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
       .then(mode => setStorageMode(mode))
       .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
-  }, [products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
+  }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
 
   // Record settings edits in the audit trail (debounced so typing doesn't flood the log)
   const settingsSnapshot = React.useRef<string | null>(null);
@@ -1144,6 +1152,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     sessionStorage.setItem('billpilot_active_tenant_id', targetTenantId);
     const targetWp = workspaces.find(w => w.tenantId === targetTenantId);
     setCart([]);
+    setDeletedProductIds([]);
+    setDeleteProductTarget(null);
     setReady(false);
     notify('info', `Switched to ${targetWp?.tenantName || 'new store'}`, 'Each store keeps its own bills, stock and settings on this device.');
   };
@@ -2025,7 +2035,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     });
 
     try {
-      const mode = await saveOfflinePosData({ products: nextProducts, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+      const mode = await saveOfflinePosData({ products: nextProducts, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
       setStorageMode(mode);
     } catch (error) {
       notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.');
@@ -2133,7 +2143,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       ref: collectBalanceSale.number,
       amount: collected,
     });
-    const mode = await saveOfflinePosData({ products, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    const mode = await saveOfflinePosData({ products, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
     setStorageMode(mode);
     setSales(nextSales);
     setAuditLog(nextAudit);
@@ -2264,6 +2274,44 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     recordAudit('product.created', `${newProduct.name} at ${money(newProduct.price)}`);
   };
 
+  const toggleArchiveProduct = (target: Product) => {
+    setProducts(prev => prev.map(item => item.id === target.id ? { ...item, isArchived: !item.isArchived } : item));
+    setToast(target.isArchived ? `${target.name} restored to billing.` : `${target.name} archived; its history and stock are preserved.`);
+    recordAudit('product.archived', `${target.isArchived ? 'Restored' : 'Archived'} ${target.name}`);
+  };
+
+  const confirmDeleteProduct = async (target: Product) => {
+    const nextProducts = products.filter(item => item.id !== target.id);
+    const nextDeletedIds = Array.from(new Set([...deletedProductIds, target.id])).slice(-5000);
+    const nextAudit = appendAudit(auditLog, {
+      action: 'product.deleted',
+      summary: `Deleted ${target.name}`,
+      actor: auditActor,
+      ref: target.id,
+    });
+    try {
+      const mode = await saveOfflinePosData(
+        { products: nextProducts, deletedProductIds: nextDeletedIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+        activeTenantId,
+      );
+      setStorageMode(mode);
+    } catch (error) {
+      notify('error', 'Could not delete product', error instanceof Error ? error.message : 'Device storage refused the update.');
+      return;
+    }
+    setProducts(nextProducts);
+    setDeletedProductIds(nextDeletedIds);
+    setAuditLog(nextAudit);
+    setCart(prev => prev.filter(item => item.productId !== target.id));
+    setDeleteProductTarget(null);
+    if (editingProductId === target.id) {
+      setAddProductModalOpen(false);
+      resetProductForm();
+    }
+    if (stockModalProduct?.id === target.id) setStockModalProduct(null);
+    notify('info', 'Product deleted', `${target.name} removed from catalog. Past saved bills remain unchanged.`);
+  };
+
   const handlePurchaseBillUpload = async (file?: File) => {
     if (!file) { setNewProdBill(undefined); return; }
     if (file.size > 8 * 1024 * 1024) {
@@ -2313,7 +2361,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       stockMovements: [...(item.stockMovements || []), movement],
     } : item);
     try {
-      const mode = await saveOfflinePosData({ products: nextProducts, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+      const mode = await saveOfflinePosData({ products: nextProducts, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
       setStorageMode(mode);
       setProducts(nextProducts);
       setToast(`${stockDirection === 'IN' ? 'Stock received' : 'Stock removed'} · ${product.name}: ${stockChange} ${product.stockUnit || 'units'}`);
@@ -2535,7 +2583,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     });
 
     const mode = await saveOfflinePosData(
-      { products, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+      { products, deletedProductIds, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
       activeTenantId,
     );
     setStorageMode(mode);
@@ -2547,7 +2595,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       ? ` Inventory updated (${updatedCount} updated, ${addedCount} new).`
       : '';
     notify('success', `Purchase saved · ${record.shopName}`, `${money(record.totalAmount)} recorded.${stockNote}`);
-  }, [products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
+  }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
 
   const handleDeletePurchase = React.useCallback(async (id: string) => {
     const target = purchases.find((p) => p.id === id);
@@ -2562,7 +2610,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       amount: target.totalAmount,
     });
     const mode = await saveOfflinePosData(
-      { products, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+      { products, deletedProductIds, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
       activeTenantId,
     );
     setStorageMode(mode);
@@ -2570,7 +2618,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (nextInventory !== inventory) setInventory(nextInventory);
     setAuditLog(nextAudit);
     notify('info', 'Purchase removed', target.shopName);
-  }, [products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
+  }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
 
   const handleInventoryChange = React.useCallback((next: InventoryItem[], summary: string) => {
     setInventory(next);
@@ -2578,7 +2626,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   }, [recordAudit]);
 
   // Full Device Backup & Restore (JSON)
-  const backupData = () => ({ tenantId: activeTenantId, shop, products, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
+  const backupData = () => ({ tenantId: activeTenantId, shop, products, deletedProductIds, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
   const backupArchive = () => createLocalBackupArchive(backupData());
   const archiveToBase64 = (archive: Uint8Array) => {
     let binary = '';
@@ -2748,8 +2796,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   // cloud is for backup, sync and moving to a new device.
   // ---------------------------------------------------------------------------
   const cloudPayload = React.useMemo(
-    () => ({ shop, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
-    [shop, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog],
+    () => ({ shop, products, deletedProductIds, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
+    [shop, products, deletedProductIds, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog],
   );
   const lastCloudPayload = React.useRef<string | null>(null);
   // Set once the cloud copy was checked/restored for this workspace. Until then an
@@ -2759,7 +2807,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
   const pushWorkspaceCopy = React.useCallback(async (manual = false) => {
     if (!cloudReady) return false;
-    if (!products.length && !sales.length && cloudChecked.current !== activeTenantId) return false;
+    if (!products.length && !sales.length && !deletedProductIds.length && cloudChecked.current !== activeTenantId) return false;
     const body = JSON.stringify(cloudPayload);
     if (!manual && body === lastCloudPayload.current) return true;
     if (body.length > 9_500_000) {
@@ -2778,7 +2826,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       if (manual) notify('error', 'Cloud backup didn’t go through', 'Everything is still saved on this device. Try again when the internet is stable.');
       return false;
     }
-  }, [cloudReady, cloudPayload, products.length, sales.length, activeTenantId, notify]);
+  }, [cloudReady, cloudPayload, products.length, sales.length, deletedProductIds.length, activeTenantId, notify]);
 
   // Automatic mode: keep the cloud copy current ~20s after changes.
   React.useEffect(() => {
@@ -2792,7 +2840,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (!online) { notify('offline', 'You’re offline', 'Everything is saved on this device. Sync again when you’re online.'); return; }
     if (posSessionMode !== 'online') { requestSync(); return; }
     if (cloudBusy !== 'idle') return;
-    if (!products.length && !sales.length && cloudChecked.current !== activeTenantId) {
+    if (!products.length && !sales.length && !deletedProductIds.length && cloudChecked.current !== activeTenantId) {
       void restoreFromCloud(false);
       return;
     }
@@ -2844,12 +2892,18 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const data = snapshot?.data || {};
       cloudChecked.current = activeTenantId;
       const cloudProducts: Product[] = Array.isArray(data.products) ? data.products : [];
+      const cloudDeletedProductIds: string[] = Array.isArray(data.deletedProductIds)
+        ? data.deletedProductIds.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      const mergedDeletedIds = Array.from(new Set([...deletedProductIds, ...cloudDeletedProductIds])).slice(-5000);
+      const deletedSet = new Set(mergedDeletedIds);
+      const visibleCloudProducts = cloudProducts.filter(p => !deletedSet.has(p.id));
       const cloudPurchases: PurchaseRecord[] = Array.isArray(data.purchases) ? data.purchases : [];
       const cloudInventory: InventoryItem[] = Array.isArray(data.inventory) ? data.inventory : [];
       const cloudReminders: PosReminder[] = Array.isArray(data.reminders) ? data.reminders : [];
       const cloudPendingWebsiteUpdates: PendingWebsiteUpdate[] = Array.isArray(data.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates : [];
       const cloudAudit: AuditEntry[] = Array.isArray(data.auditLog) ? data.auditLog : [];
-      if (!cloudSales.length && !cloudProducts.length && !cloudPurchases.length && !cloudReminders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
+      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
         if (!automatic) notify('info', 'Nothing in the cloud yet', 'Use “Sync & back up now” to make the first cloud copy.');
         return;
       }
@@ -2859,9 +2913,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
       };
       const newBills = cloudSales.filter(sale => !sales.some(local => local.id === sale.id)).length;
-      const newProducts = cloudProducts.filter(p => !products.some(local => local.id === p.id)).length;
+      const newProducts = visibleCloudProducts.filter(p => !products.some(local => local.id === p.id)).length;
       setSales(current => mergeById(current, cloudSales).sort((a, b) => b.date.localeCompare(a.date)));
-      setProducts(current => mergeById(current, cloudProducts));
+      setDeletedProductIds(mergedDeletedIds);
+      setProducts(current => mergeById(current.filter(p => !deletedSet.has(p.id)), visibleCloudProducts));
       setPurchases(current => mergeById(current, cloudPurchases).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setInventory(current => mergeById(current, cloudInventory));
       setReminders(current => mergeById(current, cloudReminders));
@@ -2886,7 +2941,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     } finally {
       setCloudBusy('idle');
     }
-  }, [cloudReady, cloudBusy, products, sales, activeTenantId, notify, recordAudit]);
+  }, [cloudReady, cloudBusy, products, deletedProductIds, sales, activeTenantId, notify, recordAudit]);
 
   // New or reset device: if this workspace is empty here, bring the cloud copy back automatically.
   const autoRestoreTried = React.useRef<string | null>(null);
@@ -2913,6 +2968,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         const seen = new Set(current.map(item => item.id).filter(Boolean));
         return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
       };
+      const importedProductIds = new Set(
+        (data.products as Array<{ id?: unknown }>).map(p => (typeof p?.id === 'string' ? p.id : '')).filter(Boolean),
+      );
+      setDeletedProductIds(prev => prev.filter(id => !importedProductIds.has(id)));
       setProducts(current => mergeById(current, data.products));
       setSales(current => mergeById(current, data.sales));
       if (Array.isArray(data.purchases)) setPurchases(current => mergeById(current, data.purchases));
@@ -3005,8 +3064,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <BrandLogo className="pos-brand-logo" />
             <span>
               <b>OlaiBooks</b>
-              <small style={{ display: 'block', fontSize: 10, fontWeight: 700, opacity: 0.72, lineHeight: 1.15 }}>
-                {formatAppVersionLabel(currentAppVersion)}
+              <small style={{ display: 'block', fontSize: 10, fontWeight: 600, letterSpacing: 0, opacity: 0.78, lineHeight: 1.25 }}>
+                From palm leaves to digital accounting
               </small>
             </span>
           </a>
@@ -4569,28 +4628,37 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <small>IN STOCK ({p.stockUnit || 'pcs'})</small>
                     <b>{p.stock.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</b>
                   </label>}
-                  {p.tracksStock !== false && <button
-                    className="pos-secondary-action pos-stock-movement"
-                    onClick={() => { setStockModalProduct(p); setStockChange(''); setStockDirection('IN'); }}
-                    title="Record stock received or removed"
-                  >
-                    <ArrowUpFromLine size={14} /> Stock movement
-                  </button>}
-                  <button className="pos-row-action pos-edit-product" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={() => openEditProduct(p)}>
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    className="pos-row-action"
-                    title={p.isArchived ? 'Restore product to billing' : 'Archive product from billing'}
-                    aria-label={p.isArchived ? `Restore ${p.name}` : `Archive ${p.name}`}
-                    onClick={() => {
-                      setProducts(prev => prev.map(item => item.id === p.id ? { ...item, isArchived: !item.isArchived } : item));
-                      setToast(p.isArchived ? `${p.name} restored to billing.` : `${p.name} archived; its history and stock are preserved.`);
-                      recordAudit('product.archived', `${p.isArchived ? 'Restored' : 'Archived'} ${p.name}`);
-                    }}
-                  >
-                    {p.isArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-                  </button>
+                  <div className="pos-stock-actions">
+                    {p.tracksStock !== false && <button
+                      type="button"
+                      className="pos-secondary-action pos-stock-movement"
+                      onClick={() => { setStockModalProduct(p); setStockChange(''); setStockDirection('IN'); }}
+                      title="Record stock received or removed"
+                    >
+                      <ArrowUpFromLine size={14} /> Stock movement
+                    </button>}
+                    <button type="button" className="pos-row-action pos-edit-product" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={() => openEditProduct(p)}>
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pos-row-action"
+                      title={p.isArchived ? 'Restore product to billing' : 'Archive product from billing'}
+                      aria-label={p.isArchived ? `Restore ${p.name}` : `Archive ${p.name}`}
+                      onClick={() => toggleArchiveProduct(p)}
+                    >
+                      {p.isArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="pos-row-action pos-delete-product"
+                      title={`Delete ${p.name}`}
+                      aria-label={`Delete ${p.name}`}
+                      onClick={() => setDeleteProductTarget(p)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -4639,7 +4707,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </>
                     );
                   })()}
-                  <div><dt>App</dt><dd>{nativePlatformLabel()} · {formatAppVersionLabel(currentAppVersion)}</dd></div>
+                  <div><dt>App</dt><dd>{nativePlatformLabel()}</dd></div>
                   <div><dt>Cloud sync</dt><dd>{pendingCount ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} waiting` : 'All bills synced'}{lastSyncedAt ? <small>Last sync {new Date(lastSyncedAt).toLocaleString('en-IN')}</small> : null}</dd></div>
                 </dl>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -4896,7 +4964,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <a href={SUPPORT.whatsapp} target="_blank" rel="noreferrer"><Share2 size={16} /><span><b>WhatsApp</b>Fastest reply, send screenshots</span></a>
                   <a href={`mailto:${SUPPORT.email}`}><FileText size={16} /><span><b>Email</b>{SUPPORT.email}</span></a>
                 </div>
-                <p className="pos-help-note">When you contact us, share your business name and app version ({formatAppVersionLabel(currentAppVersion)}). Never share your password or PIN.</p>
+                <p className="pos-help-note">When you contact us, share your business name. Never share your password or PIN.</p>
               </div>
               </>)}
             </div>
@@ -6828,20 +6896,34 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
               </div>
 
-              <div className="mt-5 flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => { setAddProductModalOpen(false); resetProductForm(); }}
-                  className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[var(--brand-blue)] px-5 py-2 font-bold text-white shadow-md shadow-slate-900/10 hover:bg-[var(--brand-blue-hover)]"
-                >
-                  {editingProductId ? 'Save Changes Offline' : 'Save Product Offline'}
-                </button>
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                {editingProductId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = products.find(item => item.id === editingProductId);
+                      if (target) setDeleteProductTarget(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <Trash2 size={14} /> Delete product
+                  </button>
+                ) : <span />}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setAddProductModalOpen(false); resetProductForm(); }}
+                    className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[var(--brand-blue)] px-5 py-2 font-bold text-white shadow-md shadow-slate-900/10 hover:bg-[var(--brand-blue-hover)]"
+                  >
+                    {editingProductId ? 'Save Changes Offline' : 'Save Product Offline'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -6889,6 +6971,65 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   ))}
                 </ul>
               ) : <p className="text-xs text-slate-500">No stock movements recorded yet.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Product Confirmation Modal */}
+      {deleteProductTarget && (
+        <div
+          className="pos-modal-overlay fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-product-title"
+          onClick={() => setDeleteProductTarget(null)}
+        >
+          <div className="pos-modal-card w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+                  <Trash2 size={18} />
+                </div>
+                <div>
+                  <h3 id="delete-product-title" className="text-base font-bold text-slate-900">Delete product?</h3>
+                  <p className="text-xs text-slate-500">{deleteProductTarget.name}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setDeleteProductTarget(null)} aria-label="Close delete confirmation" className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-slate-600">
+              This permanently removes <b>{deleteProductTarget.name}</b> from your product list and synced cloud backup. Past saved bills and reports remain untouched.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3 text-xs">
+              {!deleteProductTarget.isArchived && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleArchiveProduct(deleteProductTarget);
+                    setDeleteProductTarget(null);
+                  }}
+                  className="mr-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Archive size={14} /> Archive instead
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDeleteProductTarget(null)}
+                className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDeleteProduct(deleteProductTarget)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 font-bold text-white shadow-sm hover:bg-rose-700"
+              >
+                <Trash2 size={14} /> Delete permanently
+              </button>
             </div>
           </div>
         </div>

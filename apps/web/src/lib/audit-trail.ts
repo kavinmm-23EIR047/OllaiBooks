@@ -21,6 +21,7 @@ export type AuditAction =
   | 'product.created'
   | 'product.updated'
   | 'product.archived'
+  | 'product.deleted'
   | 'product.imported'
   | 'stock.moved'
   | 'purchase.recorded'
@@ -103,7 +104,7 @@ export function verifyAuditChain(log: AuditEntry[] | undefined): { ok: boolean; 
 }
 
 export function auditSeverity(action: AuditAction): AuditSeverity {
-  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'purchase.deleted') return 'danger';
+  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'purchase.deleted' || action === 'product.deleted') return 'danger';
   if (action === 'sync.blocked_offline' || action === 'network.offline' || action === 'product.archived') return 'warning';
   if (action === 'sync.success' || action === 'sale.created' || action === 'purchase.recorded' || action === 'network.online') return 'success';
   return 'info';
@@ -122,6 +123,7 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'product.created': 'Product added',
   'product.updated': 'Product edited',
   'product.archived': 'Product archived',
+  'product.deleted': 'Product deleted',
   'product.imported': 'Catalogue import',
   'stock.moved': 'Stock movement',
   'purchase.recorded': 'Purchase recorded',

@@ -14,7 +14,6 @@ import { BrandLogo } from '../ui/brand-logo';
 import { AiCopilotModal } from '../ai/ai-copilot-modal';
 import { useNotify } from '../ui/toast-provider';
 import { syncCrm, useCrm, useOnlineStatus } from '@/lib/crm-store';
-import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
 
 type Tab = { name: string; href: string; icon: React.ComponentType<{ className?: string }> };
 
@@ -161,7 +160,6 @@ export function CrmTopbar() {
   const createRef = useOutsideClose(createOpen, () => setCreateOpen(false));
   const profileRef = useOutsideClose(profileOpen, () => setProfileOpen(false));
   const online = useOnlineStatus();
-  const appVersion = useCurrentAppVersion();
 
   React.useEffect(() => {
     try {
@@ -193,9 +191,6 @@ export function CrmTopbar() {
           <Link href="/dashboard" className="flex flex-shrink-0 items-center gap-2">
             <BrandLogo className="h-9 w-9" />
             <span className="hidden text-[17px] font-extrabold tracking-tight sm:block">OlaiBooks</span>
-            <span className="hidden rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-100 sm:inline-block">
-              {formatAppVersionLabel(appVersion)}
-            </span>
           </Link>
 
           <div className="mx-2 hidden flex-1 justify-center md:flex"><GlobalSearch /></div>
@@ -243,7 +238,7 @@ export function CrmTopbar() {
                     {online ? 'Online' : 'Offline — changes save on this device'}
                   </div>
                   <div className="mt-1 text-[10px] font-semibold text-blue-700">
-                    OlaiBooks {formatAppVersionLabel(appVersion)} · Auto-updates active
+                    Auto-updates active
                   </div>
                 </div>
                 <Link href="/settings" className="flex items-center gap-2 px-3 py-2 text-[13px] hover:bg-blue-50"><Settings2 className="h-4 w-4 text-silver-500" /> Settings &amp; GST</Link>

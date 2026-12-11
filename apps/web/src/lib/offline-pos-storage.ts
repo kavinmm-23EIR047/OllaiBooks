@@ -2,6 +2,7 @@ import { loadMobileVaultSnapshot, saveMobileVaultSnapshot } from './native-app';
 
 export type OfflinePosData = {
   products?: unknown[];
+  deletedProductIds?: string[];
   sales?: unknown[];
   purchases?: unknown[];
   inventory?: unknown[];
