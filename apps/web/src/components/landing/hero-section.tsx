@@ -2,8 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Sparkles, CheckCircle2, Zap, Play, ShieldCheck, ChevronRight, Download } from 'lucide-react';
+import {
+  ArrowRight, Sparkles, CheckCircle2, Play, Download, Quote, WifiOff,
+} from 'lucide-react';
 import { HeroCockpitGraphic } from '@/components/illustrations/landing-illustrations';
+import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 export function HeroSection() {
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
@@ -17,150 +20,161 @@ export function HeroSection() {
   }, []);
 
   return (
-    <section className="relative overflow-hidden pt-12 pb-20 lg:pt-16 lg:pb-28 bg-gradient-to-b from-blue-50/50 via-slate-50 to-white dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      {/* Background Glow Circles */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] bg-blue-500/10 blur-[120px] rounded-full pointer-events-none" />
+    <section className="relative overflow-hidden bg-gradient-to-b from-blue-50/60 via-white to-white pt-10 pb-16 sm:pt-14 sm:pb-20 lg:pt-16 lg:pb-24 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <div className="pointer-events-none absolute -top-24 left-1/2 h-[380px] w-[760px] -translate-x-1/2 rounded-full bg-blue-500/10 blur-[120px]" />
 
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
-        {/* Top Feature Pill */}
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        {/* Version Pill */}
         <div className="flex justify-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-blue-700 shadow-xs backdrop-blur-md dark:border-blue-900/60 dark:bg-slate-900/80 dark:text-blue-300">
-            <span className="flex h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
-            <span className="font-bold">ollaiBooks 2.0 Released</span>
-            <span className="text-slate-400">·</span>
-            <span>Effortless Invoicing, Customer Management & Smart Payment Follow-ups</span>
-            <ChevronRight className="h-3.5 w-3.5 text-blue-500" />
+          <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-blue-200 bg-white/90 px-4 py-1.5 text-xs font-semibold text-blue-700 shadow-xs backdrop-blur dark:border-blue-900/60 dark:bg-slate-900/80 dark:text-blue-300">
+            <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse flex-shrink-0" />
+            <span className="font-bold">OllaiBooks {formatAppVersionLabel(APP_VERSION)}</span>
+            <span className="hidden sm:inline text-slate-300">|</span>
+            <span className="hidden sm:inline text-slate-600 dark:text-slate-300">
+              Smart GST Invoicing, Offline POS &amp; Automated CRM
+            </span>
           </div>
         </div>
 
-        {/* Master Headline */}
+        {/* Main Hero Copy */}
         <div className="mx-auto mt-6 max-w-4xl text-center">
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl dark:text-white leading-[1.12]">
-            The Autonomous Billing & CRM Engine That{' '}
+          <h1 className="text-3xl font-black tracking-tight text-slate-950 sm:text-5xl lg:text-[54px] lg:leading-[1.1] dark:text-white">
+            Billing, Accounting &amp; CRM Built for{' '}
             <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
-              Accelerates Your Business 10x
+              Effortless Speed
             </span>
           </h1>
 
-          <p className="mx-auto mt-6 max-w-2xl text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
-            Eliminate billing delays, manage customer orders smoothly, and collect overdue payments 3x faster with friendly WhatsApp reminders, polite phone follow-ups, and automatic GST reconciliation.
+          {/* Heritage Bilingual Quotes Card */}
+          <figure className="mx-auto mt-6 max-w-2xl rounded-2xl border border-blue-200/80 bg-white/90 px-5 py-3.5 shadow-sm backdrop-blur-sm dark:border-blue-900/60 dark:bg-slate-900/75">
+            <blockquote className="flex flex-col items-center gap-1 sm:flex-row sm:justify-center sm:gap-2.5 text-center">
+              <Quote className="hidden sm:block h-4 w-4 text-blue-600 flex-shrink-0" />
+              <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                &ldquo;Olaiyil irundhu digital kanaku vari&rdquo;
+              </span>
+              <span className="hidden sm:inline text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-sm sm:text-base font-bold text-blue-700 dark:text-blue-400">
+                &ldquo;From palm leaves to digital accounting&rdquo;
+              </span>
+            </blockquote>
+          </figure>
+
+          <p className="mx-auto mt-5 max-w-2xl text-sm sm:text-base lg:text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+            Generate Rule 46 GST invoices in 12 seconds, run offline counter POS on Windows and Android, scan supplier bills with AI, and collect payments faster on WhatsApp &amp; UPI.
           </p>
 
-          {/* Primary CTA Buttons */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+          {/* Clean Primary CTA Pair */}
+          <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4">
             {isLoggedIn ? (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-500/30 hover:bg-blue-700 active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
               >
                 <span>Enter CRM Workspace</span>
-                <ArrowRight className="h-5 w-5" />
+                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
               </Link>
             ) : (
-              <>
-                <Link
-                  href="/login?mode=register"
-                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-500/30 hover:bg-blue-700 active:scale-95 transition-all"
-                >
-                  <Sparkles className="h-5 w-5 text-sky-200" />
-                  <span>Start 14-Day Free Trial</span>
-                  <ArrowRight className="h-5 w-5" />
-                </Link>
-                <Link
-                  href="/login"
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-base font-semibold text-slate-800 shadow-sm hover:bg-slate-50 hover:border-slate-400 active:scale-95 transition-all dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100"
-                >
-                  <span>Sign In to CRM</span>
-                </Link>
-              </>
+              <Link
+                href="/login?mode=register"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
+              >
+                <Sparkles className="h-4 w-4 text-sky-200" />
+                <span>Start 14-Day Free Trial</span>
+                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
+              </Link>
             )}
             <a
-              href="#invoice-templates"
-              className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/80 px-5 py-3.5 text-base font-semibold text-blue-700 hover:bg-blue-100/80 hover:border-blue-300 active:scale-95 transition-all dark:bg-blue-950/40 dark:border-blue-900/60 dark:text-blue-300"
-            >
-              <Sparkles className="h-4 w-4 text-blue-600 animate-pulse" />
-              <span>Live GST Templates & QR</span>
-            </a>
-            <a
               href="#download-app"
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-5 py-3.5 text-base font-bold text-emerald-800 hover:bg-emerald-100 active:scale-95 transition-all dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3.5 text-sm sm:text-base font-bold text-slate-800 shadow-xs hover:bg-slate-50 active:scale-[0.98] transition-all dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
-              <Download className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-              <span>Download Offline POS App</span>
-            </a>
-            <a
-              href="#interactive-tour"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white/60 px-5 py-3.5 text-base font-semibold text-slate-700 hover:bg-white hover:border-slate-300 active:scale-95 transition-all dark:bg-slate-800/40 dark:border-slate-700 dark:text-slate-300"
-            >
-              <Play className="h-4 w-4 text-blue-600 fill-blue-600" />
-              <span>Explore Interactive Demo</span>
+              <Download className="h-4 w-4 text-blue-600" />
+              <span>Download Windows &amp; APK</span>
             </a>
           </div>
 
-          {/* Trust Guarantees */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              Instant 60-Second Onboarding
-            </span>
+          {/* Secondary Quick Action Links */}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
+            {!isLoggedIn && (
+              <Link href="/login" className="hover:text-blue-600 transition-colors">
+                Sign In to Workspace →
+              </Link>
+            )}
+            <Link href="/web-offline" className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+              <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
+              Preview Web Offline POS →
+            </Link>
+            <a href="#invoice-templates" className="hover:text-blue-600 transition-colors">
+              GST Invoice Templates
+            </a>
+            <a href="#interactive-tour" className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
+              <Play className="h-3 w-3 text-blue-600 fill-blue-600" />
+              Interactive Tour
+            </a>
+          </div>
+
+          {/* Trust Bar */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span className="flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               No Credit Card Required
             </span>
             <span className="flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              100% GST & Multi-Currency Compliant
+              100% GST &amp; UPI QR Compliant
             </span>
             <span className="flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              Enterprise Data Encryption
+              Works Online &amp; Offline
+            </span>
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              Auto-Updates Across Devices
             </span>
           </div>
         </div>
 
-        {/* Hero Visual Cockpit Illustration Graphic with AI Mascot Header */}
-        <div className="mt-12 lg:mt-16 relative">
-          {/* Autonomous AI Robot Mascot Floating Pill */}
-          <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border border-blue-200/90 bg-white/90 p-3 sm:px-5 sm:py-3.5 shadow-lg backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
-            <div className="flex items-center gap-3.5 text-left w-full sm:w-auto">
-              <div className="relative h-12 w-12 sm:h-14 sm:w-14 flex-shrink-0">
+        {/* Hero Product Cockpit Preview */}
+        <div className="mt-10 sm:mt-12 lg:mt-14">
+          <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-white/95 p-3.5 sm:px-5 shadow-md backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
+            <div className="flex items-center gap-3.5">
+              <div className="relative h-11 w-11 sm:h-12 sm:w-12 flex-shrink-0">
                 <img
                   src="/illustrations/hero-ai-robot-mascot.png"
-                  alt="ollaiBooks Autonomous AI Mascot"
-                  className="h-full w-full object-contain filter drop-shadow-sm hover:scale-105 transition-transform"
+                  alt="OllaiBooks AI Assistant"
+                  className="h-full w-full object-contain"
                 />
-                <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5">
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 ring-2 ring-white" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-white" />
                 </span>
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                    ollaiBooks Smart Business Co-Pilot
+                    OllaiBooks AI Co-Pilot
                   </span>
-                  <span className="rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 border border-emerald-300">
-                    ACTIVE · READY TO ASSIST
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                    ONLINE &amp; OFFLINE READY
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  "I automatically prepare GST Rule 46 invoices, sync inventory, and trigger WhatsApp UPI payment links."
+                  Creates GST Rule 46 invoices, reads uploaded supplier bills automatically, and triggers UPI payment links.
                 </p>
               </div>
             </div>
 
-            <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-slate-500">
-              <span className="rounded bg-blue-50 dark:bg-blue-950/60 px-2.5 py-1 text-blue-700 dark:text-blue-300 font-medium border border-blue-200 dark:border-blue-800">
-                Response Time: &lt; 1s · 24/7 AI Sales Assistant
-              </span>
-            </div>
+            <span className="hidden lg:inline-flex items-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 flex-shrink-0">
+              Avg Bill Time: 12.4s
+            </span>
           </div>
 
-          <HeroCockpitGraphic />
+          <div className="overflow-hidden rounded-2xl">
+            <HeroCockpitGraphic />
+          </div>
         </div>
 
-        {/* Live Metrics Floating Bar */}
-        <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {/* Clean Responsive KPI Grid */}
+        <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <p className="text-2xl sm:text-3xl font-extrabold text-blue-600">12.4s</p>
             <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">Invoice Generation Time</p>
@@ -182,4 +196,3 @@ export function HeroSection() {
     </section>
   );
 }
-

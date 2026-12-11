@@ -19,4 +19,4 @@ npm install
 npm run build:apk
 ```
 
-Requires Java JDK 17–21 and Android SDK. Tagged releases (`v*`) also build and attach `OllaiBooks.apk` automatically via `.github/workflows/build-native-apps.yml`.
+Requires Java JDK 17–21 and Android SDK. Tagged releases (`v*`) also build and attach `OllaiBooks.apk` automatically via `.github/workflows/release-apps.yml`.

@@ -1,6 +1,6 @@
-     # ollaiBooks Native App Conversion & Deployment Guide
+     # OllaiBooks Native App Conversion & Deployment Guide
 
-This guide details how to package and convert the **ollaiBooks Universal Offline POS** into native applications for **Android (APK)**, **iOS/iPadOS**, **Windows Desktop (.exe/.msi)**, and **macOS (.dmg)** with 100% offline database support.
+This guide details how to package and convert the **OllaiBooks Universal Offline POS** into native applications for **Android (APK)**, **iOS/iPadOS**, **Windows Desktop (.exe/.msi)**, and **macOS (.dmg)** with 100% offline database support.
 
 ---
 
@@ -48,7 +48,7 @@ This guide details how to package and convert the **ollaiBooks Universal Offline
    ```bash
    npm run build:win
    ```
-   Outputs `ollaiBooks Universal POS-Setup.exe` in `apps/desktop/dist/`.
+   Outputs `OllaiBooks Universal POS-Setup.exe` in `apps/desktop/dist/`.
 
 The installer bundles the POS web app and starts its local server automatically, so opening the desktop app does not require internet access. Offline billing still requires a prior online sign-in on that desktop app; the app then uses its locally stored products and bills while offline.
 
@@ -56,7 +56,7 @@ To enable online sign-in and later sync in the desktop app, set `POS_API_URL` to
 
 ### Option B: 1-Click Edge / Chrome Desktop PWA
 1. Open `http://localhost:3000/offline-pos` in Microsoft Edge or Google Chrome.
-2. Click the **Install App** icon in the address bar (or Menu → Apps → Install ollaiBooks).
+2. Click the **Install App** icon in the address bar (or Menu → Apps → Install OllaiBooks).
 3. The app is added directly to your Windows Start Menu, Desktop, and Taskbar.
 
 ---
@@ -73,7 +73,7 @@ To enable online sign-in and later sync in the desktop app, set `POS_API_URL` to
    ```bash
    npm run build:mac
    ```
-2. Outputs `ollaiBooks Universal POS.dmg`.
+2. Outputs `OllaiBooks Universal POS.dmg`.
 
 ---
 
@@ -82,4 +82,4 @@ To enable online sign-in and later sync in the desktop app, set `POS_API_URL` to
 1. Open `http://localhost:3000/offline-pos` in Safari on iPad or iPhone.
 2. Tap the **Share** button (box with upward arrow).
 3. Tap **Add to Home Screen**.
-4. The ollaiBooks POS launches full-screen with native app icons, zero browser navigation bars, and permanent local IndexedDB storage.
+4. The OllaiBooks POS launches full-screen with native app icons, zero browser navigation bars, and permanent local IndexedDB storage.

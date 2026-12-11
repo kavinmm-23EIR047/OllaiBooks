@@ -272,7 +272,7 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
       await ApiClient.post('/products', {
         name: curForm.name || 'Dedicated Cloud Server Maintenance',
         sku: curForm.sku || `SKU-${Date.now().toString().slice(-5)}`,
-        description: curForm.description || 'Catalog item created via ollaiBooks AI Agent',
+        description: curForm.description || 'Catalog item created via OllaiBooks AI Agent',
         unit: curForm.unit || 'unit',
         unitPrice: Number(curForm.unitPrice || 25000),
         currency: 'INR',

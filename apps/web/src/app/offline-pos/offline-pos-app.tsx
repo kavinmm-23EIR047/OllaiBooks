@@ -1,0 +1,7374 @@
+'use client';
+
+import * as React from 'react';
+import { BrandLogo } from '@/components/ui/brand-logo';
+import { useRouter } from 'next/navigation';
+import {
+  Activity, Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, BadgeIndianRupee, Banknote,
+  Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, CloudOff, Download, Globe, LogOut,
+  FileSpreadsheet, IndianRupee, Menu, Minus, Package, PauseCircle, Plus, Printer,
+  Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Trash2, Wifi, WifiOff, X,
+  Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
+  QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
+  Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
+  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
+} from 'lucide-react';
+import { ApiClient } from '@/lib/api-client';
+import {
+  clearPosSession,
+  getPosSessionMode,
+  signOutPosSession,
+  canAutoUpgradeToOnline,
+  upgradeOfflineSessionToOnline,
+  applyServerSubscription,
+  revokeWorkspaceAccess,
+  checkLocalSubscription,
+} from '@/lib/offline-auth';
+import {
+  loadOfflinePosData,
+  requestPersistentStorage,
+  saveOfflinePosData,
+  unblockOfflinePosData,
+  isOfflineVaultEncrypted,
+  getOfflinePinHash,
+  setOfflineCounterPin,
+  verifyOfflineCounterPin,
+  saveEncryptedCache,
+  loadEncryptedCache,
+  type OfflineStorageMode,
+  type StoragePersistence,
+} from '@/lib/offline-pos-storage';
+import { getOfflineCache, clearOfflineCache } from '@/lib/offline-invoices';
+import {
+  parseCatalogImportFile,
+  type CatalogImportParseResult,
+  type ParsedCatalogRow,
+} from '@/lib/catalog-import';
+import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
+import { buildOrdersCsv, exportOrdersPdfReport, scopeReportTitle } from '@/lib/order-export';
+import { type PurchaseRecord } from '@/lib/purchase-bill';
+import { PurchasesPanel } from '@/components/pos/purchases-panel';
+import { InventoryPanel } from '@/components/pos/inventory-panel';
+import { PageTabs } from '@/components/pos/page-tabs';
+import { PermissionsCenter } from '@/components/pos/permissions-center';
+import { requestPermission } from '@/lib/device-permissions';
+import { MonitorSmartphone } from 'lucide-react';
+import { BusinessCalendar, type CalendarDelivery, type CalendarEventKind } from '@/components/pos/business-calendar';
+import { IntegrationsPanel } from '@/components/pos/integrations-panel';
+import { WebsiteOrderImportModal } from '@/components/pos/website-order-import-modal';
+import type { ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { applyPurchaseToInventory, reversePurchaseFromInventory, type InventoryItem } from '@/lib/inventory';
+import { AuditBillReport, type AuditBillRow } from '@/components/pos/audit-bill-report';
+import { createLocalBackupArchive, restoreJsonFromLocalArchive } from '@/lib/local-backup';
+import {
+  printKitchenOrderTicket,
+  printInvoiceDocument,
+  printKotAndBill,
+  printReportDocument,
+  printA4ReportDocument,
+  buildKotHtml,
+  registerInvoiceViewer,
+  websiteOrderToPrintableSale,
+  buildInvoiceShareText,
+  type PrintableSale,
+  type InvoiceTemplateId,
+  type ThermalPaperWidth,
+} from '@/lib/print-documents';
+import { buildInvoiceHtml, buildSampleSale, type GstRegistrationType } from '@/lib/print-documents';
+import { buildAuditReportHtml } from '@/lib/audit-report';
+import { INDIAN_GST_STATES, detectGstState, isInterstateGst } from '@/lib/gst-utils';
+import { appendAudit, verifyAuditChain, auditSeverity, AUDIT_LABELS, type AuditEntry, type AuditAction } from '@/lib/audit-trail';
+import { useToasts, ToastStack } from '@/components/ui/pos-toast';
+import {
+  getDesktopBridge, isAndroidApp, nativePlatformLabel,
+  saveMobileDocumentFile, listMobileDocumentFiles, shareMobileDocumentOrText,
+  SUPPORT, safeSegment, type DesktopPaths, type MobileSavedFile,
+} from '@/lib/native-app';
+import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
+import {
+  ItemOptionsModal, SplitPaymentEditor, TablesBoard, DayEndReportModal, BILLING_SHORTCUTS,
+  useKeyboardShortcuts, lineKeyOf, parseOptions, formatOptions, splitRemaining, describePayments,
+  playNewOrderChime,
+  type ConfiguredItem, type ItemOption, type PaymentPart, type RunningTable,
+} from './restaurant-tools';
+import { Ban, LayoutGrid, Palette, PenLine, Plug } from 'lucide-react';
+import {
+  OfflineCounterIllustration, SyncCloudIllustration, EmptyCartIllustration,
+  AuditShieldIllustration, LogoUploadIllustration,
+} from '@/components/illustrations/pos-illustrations';
+
+export interface Product {
+  id: string;
+  name: string;
+  category: string;
+  price: number;
+  stock: number;
+  isArchived?: boolean;
+  tracksStock?: boolean;
+  emoji: string;
+  color: string;
+  hsn?: string;
+  stockUnit?: string;
+  purchaseDate?: string;
+  purchasePrice?: number;
+  weight?: string;
+  extra?: string;
+  purchaseBill?: { name: string; type: string; dataUrl: string };
+  stockMovements?: Array<{ id: string; date: string; direction: 'IN' | 'OUT'; quantity: number; reason: string }>;
+  /** Choose-one options that set the price, e.g. Half / Full. */
+  variants?: ItemOption[];
+  /** Optional extras that add to the price, e.g. Cheese +20. */
+  addons?: ItemOption[];
+}
+
+export interface LineItem {
+  productId: string;
+  /** Set for lines with a variant / add-ons / note, so they don't merge with plain lines. */
+  lineId?: string;
+  name: string;
+  quantity: number;
+  price: number;
+  hsn?: string;
+  unit?: string;
+  variant?: string;
+  addons?: ItemOption[];
+  /** Kitchen note, printed on the KOT. */
+  note?: string;
+  /** Quantity already sent to the kitchen (running tables print only the new items). */
+  kotQty?: number;
+}
+
+export interface Sale {
+  id: string;
+  number: string;
+  date: string;
+  orderDate?: string;
+  deliveryDate?: string;
+  deliveryAddress?: string;
+  customer: string;
+  phone: string;
+  items: LineItem[];
+  subtotal: number;
+  discount: number;
+  taxRate: number;
+  gst: number;
+  total: number;
+  paid: number;
+  advanceAmount?: number;
+  balanceDue?: number;
+  method: string;
+  note: string;
+  pickup: string;
+  orderType?: string;
+  tableNumber?: string;
+  placeOfSupply?: string;
+  isInterstate?: boolean;
+  customerGstin?: string;
+  customerAddress?: string;
+  customisationDescription?: string;
+  customisationCharge?: number;
+  customisationImage?: string;
+  sync: 'pending' | 'synced';
+  syncedAt?: string;
+  filePath?: string;
+  websiteOrderId?: string;
+  /** Split payment parts, e.g. Cash ₹200 + UPI ₹150. */
+  payments?: PaymentPart[];
+  /** Cancelled bills stay in history for audit but are excluded from sales totals. */
+  status?: 'void';
+  voidReason?: string;
+  voidedAt?: string;
+}
+
+interface HeldOrder {
+  id: string;
+  label: string;
+  createdAt: string;
+  orderType: string;
+  tableNumber?: string;
+  customer: string;
+  phone: string;
+  note: string;
+  deliveryDate?: string;
+  deliveryAddress?: string;
+  customisationDescription?: string;
+  customisationCharge?: number;
+  customisationImage?: string;
+  advanceAmount?: number | '';
+  items: LineItem[];
+  discount: number;
+  discountMode?: 'flat' | 'percent';
+  websiteOrderId?: string;
+}
+
+interface PendingWebsiteUpdate {
+  id: string;
+  orderId: string;
+  orderStatus?: 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  paymentStatus?: 'PENDING' | 'PAID';
+  generateInvoice?: boolean;
+  createdAt: string;
+}
+
+interface PosReminder {
+  id: string;
+  title: string;
+  startsAt: string;
+  note?: string;
+  /** Calendar: type of entry and whether it is pinned as an important date */
+  kind?: CalendarEventKind;
+  important?: boolean;
+  allDay?: boolean;
+}
+
+export interface Shop {
+  name: string;
+  phone: string;
+  address: string;
+  gstin: string;
+  businessType: string;
+  state?: string;
+  logo?: string;
+  email?: string;
+  upiId?: string;
+  bankDetails?: string;
+  terms?: string;
+  footerNote?: string;
+  fssai?: string;
+  gstRegistration?: GstRegistrationType;
+  brandColor?: string;
+  secondaryColor?: string;
+  /** Authorised signatory signature (data:image PNG), printed on A4 invoices */
+  signatureImage?: string;
+  appAccentColor?: string;
+  appSurfaceColor?: string;
+  appSidebarColor?: string;
+  /** Number of tables on the floor (restaurant mode). */
+  tableCount?: number;
+  /** 'auto': bills + workspace copy sync whenever online. 'manual': device only until "Sync & back up now". */
+  cloudSync?: 'auto' | 'manual';
+  [key: string]: unknown;
+}
+
+
+const STORAGE_CONSENT_KEY = 'ollaibooks:storage-consent';
+
+/** True when this app can write backup/invoice files to the device's folders. */
+/**
+ * Older versions added supplier-bill lines to Products (category "Purchases").
+ * Those are raw materials/parts/tools, so move them into Inventory once.
+ */
+function moveLegacyPurchaseProducts(products: Product[], inventory: InventoryItem[]) {
+  const isLegacy = (p: Product) => p.category === 'Purchases' && p.emoji === 'icon:bag';
+  const legacy = products.filter(isLegacy);
+  if (!legacy.length) return { products, inventory, count: 0 };
+  const now = new Date().toISOString();
+  const next = [...inventory];
+  for (const p of legacy) {
+    const movements = (p.stockMovements || []).map(m => ({ ...m }));
+    const idx = next.findIndex(item => item.name.trim().toLowerCase() === p.name.trim().toLowerCase());
+    if (idx >= 0) {
+      next[idx] = { ...next[idx], stock: next[idx].stock + (Number(p.stock) || 0), movements: [...next[idx].movements, ...movements], updatedAt: now };
+    } else {
+      next.push({
+        id: p.id,
+        name: p.name,
+        kind: 'material',
+        unit: p.stockUnit || 'pcs',
+        stock: Number(p.stock) || 0,
+        lastRate: Number(p.purchasePrice) || 0,
+        ...(p.purchaseDate ? { lastPurchaseDate: p.purchaseDate } : {}),
+        movements,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+  return { products: products.filter(p => !isLegacy(p)), inventory: next, count: legacy.length };
+}
+
+function canWriteDeviceFiles() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.electronAPI?.isElectron) || Boolean(window.Capacitor?.Plugins?.Filesystem);
+}
+
+function safeHex(val: string | undefined, fallback: string) {
+  return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : fallback;
+}
+
+function mixHex(hex: string, target: string, weight: number) {
+  const a = safeHex(hex, '#0066ff').slice(1);
+  const b = safeHex(target, '#ffffff').slice(1);
+  const mix = (i: number) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - weight) + parseInt(b.slice(i, i + 2), 16) * weight);
+  return `#${[mix(0), mix(2), mix(4)].map(n => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// App theme: two contrasting colours chosen in Settings.
+// Main colour = buttons, active tabs, highlights. Contrast colour = sidebar.
+const BRAND_ACCENT = '#0066ff';
+const BRAND_SURFACE = '#f1f5f9';
+const BRAND_SIDEBAR = '#ffffff';
+
+export const APP_THEME_PRESETS: Array<{ name: string; accent: string; sidebar: string }> = [
+  { name: 'Classic Blue', accent: '#0066ff', sidebar: '#ffffff' },
+  { name: 'Midnight', accent: '#3b82f6', sidebar: '#0f172a' },
+  { name: 'Chocolate', accent: '#b45309', sidebar: '#3b2417' },
+  { name: 'Emerald', accent: '#059669', sidebar: '#052e2b' },
+  { name: 'Royal', accent: '#7c3aed', sidebar: '#1e1b4b' },
+  { name: 'Ruby', accent: '#e11d48', sidebar: '#fff1f2' },
+];
+
+/** Relative luminance (0 dark → 1 light) of a hex colour. */
+function luminance(hex: string): number {
+  const h = safeHex(hex, '#ffffff').slice(1);
+  const [r, g, b] = [0, 2, 4].map(i => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function buildAppThemeVars(theme?: { accent?: string; sidebar?: string }): React.CSSProperties {
+  const accent = safeHex(theme?.accent || '', BRAND_ACCENT);
+  const sidebar = safeHex(theme?.sidebar || '', BRAND_SIDEBAR);
+  const darkSidebar = luminance(sidebar) < 0.35;
+  // Keep the accent readable on white buttons/text: darken very light picks.
+  const accentInk = luminance(accent) > 0.45 ? mixHex(accent, '#000000', 0.35) : accent;
+  // Page background is a soft tint of the theme so sidebar and page match:
+  // a light sidebar colour tints the page; with a dark sidebar the accent does.
+  const isDefaultSidebar = sidebar.toLowerCase() === BRAND_SIDEBAR;
+  const tintSource = darkSidebar || isDefaultSidebar ? accentInk : sidebar;
+  const page = isDefaultSidebar ? mixHex(BRAND_SURFACE, accentInk, 0.03) : mixHex(tintSource, '#ffffff', darkSidebar ? 0.94 : 0.62);
+  // Text is a deep shade of the accent instead of plain slate, so the whole
+  // page reads as one palette while staying high-contrast on white.
+  const ink = mixHex(accentInk, '#0b1220', 0.82);
+  const muted = mixHex(accentInk, '#475569', 0.80);
+  return {
+    '--brand-blue': accentInk,
+    '--brand-blue-hover': mixHex(accentInk, '#000000', 0.18),
+    '--brand-blue-soft': mixHex(accentInk, '#ffffff', 0.90),
+    '--brand-blue-border': mixHex(accentInk, '#ffffff', 0.70),
+    '--silver': page,
+    '--silver-soft': mixHex(page, '#ffffff', 0.55),
+    '--line': mixHex(page, '#64748b', 0.28),
+    '--line-soft': mixHex(page, '#94a3b8', 0.22),
+    '--ink': ink,
+    '--muted': muted,
+    '--sidebar-bg': sidebar,
+    '--sidebar-ink': darkSidebar ? '#f8fafc' : mixHex(sidebar, '#0b1220', 0.9),
+    '--sidebar-muted': darkSidebar ? mixHex(sidebar, '#ffffff', 0.72) : mixHex(sidebar, '#1e293b', 0.78),
+    '--sidebar-faint': darkSidebar ? mixHex(sidebar, '#ffffff', 0.5) : mixHex(sidebar, '#475569', 0.7),
+    '--sidebar-hover': darkSidebar ? mixHex(sidebar, '#ffffff', 0.10) : mixHex(sidebar, '#ffffff', 0.55),
+    '--sidebar-card': darkSidebar ? mixHex(sidebar, '#ffffff', 0.08) : mixHex(sidebar, '#ffffff', 0.7),
+    '--sidebar-line': darkSidebar ? mixHex(sidebar, '#ffffff', 0.16) : mixHex(sidebar, '#0f172a', 0.12),
+    // Active item: solid main colour with white text — clearly visible on any sidebar.
+    '--sidebar-active-bg': accentInk,
+    '--sidebar-active-ink': '#ffffff',
+  } as React.CSSProperties;
+}
+
+const GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/;
+
+/** Keeps only non-negative integer digits (strips letters, symbols, signs, and decimals). */
+function sanitizeIntDigits(raw: string): string {
+  const beforeDecimal = String(raw || '').split('.')[0] || '';
+  const digits = beforeDecimal.replace(/\D/g, '');
+  if (!digits) return '';
+  return String(parseInt(digits, 10));
+}
+
+function blockNonIntKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key.length === 1 && !/^\d$/.test(event.key)) {
+    event.preventDefault();
+  }
+}
+
+function customerLabel(value: unknown): string {
+  if (typeof value === 'string') return value || 'Walk-in customer';
+  if (value && typeof value === 'object' && 'name' in value) {
+    return String((value as { name?: unknown }).name || 'Walk-in customer');
+  }
+  return 'Walk-in customer';
+}
+
+/** Resize and compress an uploaded image into a compact data URL, safe for offline storage and printing. */
+async function compressImageFile(
+  file: File,
+  options: { maxPx: number; mimeType: 'image/png' | 'image/jpeg'; quality?: number; maxMb: number; label: string },
+): Promise<string> {
+  if (!/^image\/(png|jpe?g|webp|svg\+xml)$/.test(file.type)) {
+    throw new Error('Please choose a PNG, JPG, WebP or SVG image.');
+  }
+  if (file.size > options.maxMb * 1024 * 1024) {
+    throw new Error(`${options.label} must be ${options.maxMb} MB or smaller.`);
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(`Could not read the ${options.label.toLowerCase()} file.`));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('That image could not be opened.'));
+    el.src = dataUrl;
+  });
+  const max = options.maxPx;
+  const scale = Math.min(1, max / Math.max(img.naturalWidth || max, img.naturalHeight || max));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round((img.naturalWidth || max) * scale));
+  canvas.height = Math.max(1, Math.round((img.naturalHeight || max) * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return dataUrl;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL(options.mimeType, options.quality);
+}
+
+async function resizeLogo(file: File): Promise<string> {
+  return compressImageFile(file, { maxPx: 320, mimeType: 'image/png', maxMb: 4, label: 'Logo' });
+}
+
+async function resizeSignature(file: File): Promise<string> {
+  return compressImageFile(file, { maxPx: 420, mimeType: 'image/png', maxMb: 4, label: 'Signature' });
+}
+
+async function resizeCustomisationImage(file: File): Promise<string> {
+  return compressImageFile(file, {
+    maxPx: 480,
+    mimeType: 'image/jpeg',
+    quality: 0.78,
+    maxMb: 6,
+    label: 'Customisation image',
+  });
+}
+
+export interface WorkspaceItem {
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+}
+
+const roundMoney = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const money = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+const csvCell = (value: unknown) => {
+  let text = String(value ?? '');
+  if (/^[\s]*[=+@\-\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+};
+
+const dateLabel = (value: string) => new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+
+const makeId = () => typeof crypto !== 'undefined' && 'randomUUID' in crypto
+  ? crypto.randomUUID()
+  : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+type IndustryKey = 'bakery' | 'salon' | 'restaurant' | 'general';
+
+function getIndustryProfile(businessType: string): {
+  key: IndustryKey;
+  title: string;
+  catalogTitle: string;
+  itemSingular: string;
+  itemPlural: string;
+  dateLabel: string;
+  dateTitle: string;
+  notesLabel: string;
+  notesPlaceholder: string;
+  orderTypes: string[];
+  customerLabel: string;
+  searchPlaceholder: string;
+} {
+  const type = businessType.toLowerCase();
+  if (/salon|spa|beauty|barber/.test(type)) return {
+    key: 'salon', title: 'Salon & Spa', catalogTitle: 'Services & products', itemSingular: 'service or product', itemPlural: 'services and products',
+    dateLabel: 'Appointment time', dateTitle: 'Appointment date and time', notesLabel: 'Service notes', notesPlaceholder: 'Stylist, treatment, or customer instructions',
+    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Client', searchPlaceholder: 'Search service, product, or code…',
+  };
+  if (/restaurant|cafe|café|hotel|food service/.test(type)) return {
+    key: 'restaurant', title: 'Restaurant', catalogTitle: 'Menu & dishes', itemSingular: 'menu item', itemPlural: 'menu items',
+    dateLabel: 'Pickup / delivery time', dateTitle: 'Pickup or delivery time', notesLabel: 'Kitchen notes', notesPlaceholder: 'Dietary requests or kitchen instructions',
+    orderTypes: ['Counter sale', 'Preorder sale', 'Dine-in', 'Delivery'], customerLabel: 'Guest', searchPlaceholder: 'Search menu or item code…',
+  };
+  if (/bakery|confectionery|patisserie|cake/.test(type)) return {
+    key: 'bakery', title: 'Bakery', catalogTitle: 'Bakery products', itemSingular: 'bakery item', itemPlural: 'bakery items',
+    dateLabel: 'Pickup / due time', dateTitle: 'Cake pickup or delivery time', notesLabel: 'Order details', notesPlaceholder: 'Cake message, flavor, size, or pickup notes',
+    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Customer', searchPlaceholder: 'Search bakery item or code…',
+  };
+  return {
+    key: 'general', title: businessType.trim() || 'General business', catalogTitle: 'Products & services', itemSingular: 'item', itemPlural: 'items',
+    dateLabel: 'Delivery / due', dateTitle: 'Delivery or due time', notesLabel: 'Order notes / reference', notesPlaceholder: 'Special instructions or bill notes',
+    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Customer', searchPlaceholder: 'Search item name or code…',
+  };
+}
+
+// Category Icon Helper for Multi-Tenant Businesses
+function getCategoryIcon(cat: string) {
+  const c = (cat || '').toLowerCase();
+  if (c === 'all items') return <Layers size={13} className="text-[var(--brand-blue)]" />;
+  if (c.includes('electron') || c.includes('tech') || c.includes('hardware') || c.includes('mobile')) return <Laptop size={13} className="text-sky-600" />;
+  if (c.includes('apparel') || c.includes('cloth') || c.includes('fashion') || c.includes('shirt')) return <Shirt size={13} className="text-indigo-600" />;
+  if (c.includes('beverage') || c.includes('coffee') || c.includes('drink') || c.includes('tea')) return <Coffee size={13} className="text-amber-600" />;
+  if (c.includes('food') || c.includes('grocer') || c.includes('supermarket')) return <ShoppingCart size={13} className="text-emerald-600" />;
+  if (c.includes('service') || c.includes('consult')) return <Building2 size={13} className="text-purple-600" />;
+  if (c.includes('retail') || c.includes('confectionery')) return <ShoppingBag size={13} className="text-[var(--brand-blue)]" />;
+  return <Tag size={13} className="text-slate-500" />;
+}
+
+// Product Art Renderer with Multi-Tenant Lucide Icons
+function renderProductCardArt(p: Product) {
+  const name = (p.name || '').toLowerCase();
+  const cat = (p.category || '').toLowerCase();
+
+  if (name.includes('mouse') || name.includes('cable') || name.includes('phone') || name.includes('laptop') || name.includes('keyboard') || cat.includes('electron')) {
+    return <Laptop size={32} className="text-[var(--brand-blue)]" />;
+  }
+  if (name.includes('shirt') || name.includes('cloth') || name.includes('pant') || name.includes('t-shirt') || cat.includes('apparel')) {
+    return <Shirt size={32} className="text-indigo-600" />;
+  }
+  if (name.includes('coffee') || name.includes('tea') || name.includes('cider') || name.includes('juice') || cat.includes('beverage')) {
+    return <Coffee size={32} className="text-amber-600" />;
+  }
+  if (name.includes('grocer') || name.includes('organic') || cat.includes('grocery')) {
+    return <ShoppingCart size={32} className="text-emerald-600" />;
+  }
+  if (cat.includes('services') || name.includes('consulting')) {
+    return <Building2 size={26} className="text-purple-600" />;
+  }
+  if (cat.includes('confectionery') || cat.includes('gourmet')) {
+    return <ShoppingBag size={26} className="text-purple-600" />;
+  }
+  const iconKey = p.emoji || '';
+  if (iconKey === 'icon:laptop' || iconKey === '💻') return <Laptop size={26} className="text-[var(--brand-blue)]" />;
+  if (iconKey === 'icon:phone' || iconKey === '📱') return <Smartphone size={26} className="text-indigo-600" />;
+  if (iconKey === 'icon:shirt' || iconKey === '👕') return <Shirt size={26} className="text-rose-600" />;
+  if (iconKey === 'icon:bag' || iconKey === '🛒') return <ShoppingBag size={26} className="text-emerald-600" />;
+  if (iconKey === 'icon:coffee' || iconKey === '☕') return <Coffee size={26} className="text-amber-600" />;
+  if (iconKey === 'icon:layers' || iconKey === '💼') return <Layers size={26} className="text-purple-600" />;
+  if (iconKey === 'icon:tag' || iconKey === '🏷️') return <Tag size={26} className="text-sky-600" />;
+  return <Package size={26} className="text-slate-600" />;
+}
+
+export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
+  const router = useRouter();
+  const currentRoute = webMode ? '/web-offline' : '/offline-pos';
+  const encodedRoute = encodeURIComponent(currentRoute);
+
+  // Multi-tenant workspaces state
+  const [workspaces, setWorkspaces] = React.useState<WorkspaceItem[]>([]);
+  const [activeTenantId, setActiveTenantId] = React.useState<string>('default');
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = React.useState(false);
+
+  // Business Profile / Shop state
+  const [shop, setShop] = React.useState<Shop>({
+    name: 'Enterprise Store',
+    phone: '+91 96007 32162',
+    address: '100 Innovation Boulevard, Bengaluru',
+    gstin: '29ABCDE1234F1Z5',
+    businessType: 'Retail & E-Commerce',
+  });
+  const industry = React.useMemo(() => getIndustryProfile(shop.businessType), [shop.businessType]);
+
+  // POS Inventory, Cart & Sales
+  const [products, setProducts] = React.useState<Product[]>([]);
+  const [sales, setSales] = React.useState<Sale[]>([]);
+  const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([]);
+  const [pendingWebsiteUpdates, setPendingWebsiteUpdates] = React.useState<PendingWebsiteUpdate[]>([]);
+  const [remoteWebsiteOrders, setWebsiteOrders] = React.useState<any[]>([]);
+  // Orders imported from a JSON / Excel / CSV file. Kept apart from the API copy
+  // (which is replaced on every refresh) and stored encrypted on this device.
+  const [importedWebsiteOrders, setImportedWebsiteOrders] = React.useState<ImportedWebsiteOrder[]>([]);
+  const [importedLoadedFor, setImportedLoadedFor] = React.useState<string | null>(null);
+  const [orderImportOpen, setOrderImportOpen] = React.useState(false);
+  const websiteOrders = React.useMemo(() => {
+    const remoteIds = new Set(remoteWebsiteOrders.map(o => String(o.id)));
+    return [...remoteWebsiteOrders, ...importedWebsiteOrders.filter(o => !remoteIds.has(o.id))];
+  }, [remoteWebsiteOrders, importedWebsiteOrders]);
+  const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
+  const [orderSearch, setOrderSearch] = React.useState('');
+  const [reminders, setReminders] = React.useState<PosReminder[]>([]);
+  const [reminderTitle, setReminderTitle] = React.useState('');
+  const [reminderDate, setReminderDate] = React.useState('');
+  const [reminderNote, setReminderNote] = React.useState('');
+  const [cart, setCart] = React.useState<LineItem[]>([]);
+  const [query, setQuery] = React.useState('');
+  const [category, setCategory] = React.useState('All items');
+  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'settings' | 'integrations' | 'help'>('dashboard');
+  const [purchases, setPurchases] = React.useState<PurchaseRecord[]>([]);
+  // Raw materials, parts & tools (from purchase bills) — kept separate from sellable products
+  const [inventory, setInventory] = React.useState<InventoryItem[]>([]);
+
+  // Fast Checkout form fields
+  const [customer, setCustomer] = React.useState('');
+  const [phone, setPhone] = React.useState('');
+  const [note, setNote] = React.useState('');
+  const [pickup, setPickup] = React.useState('');
+  const [orderType, setOrderType] = React.useState('Counter sale');
+  const [tableNumber, setTableNumber] = React.useState('');
+  const [customerState, setCustomerState] = React.useState('');
+  const [customerGstin, setCustomerGstin] = React.useState('');
+  const [customerAddress, setCustomerAddress] = React.useState('');
+  const todayIsoDate = React.useMemo(() => new Date().toLocaleDateString('en-CA'), []);
+  const [deliveryDate, setDeliveryDate] = React.useState('');
+  const [customisationDescription, setCustomisationDescription] = React.useState('');
+  const [customisationCharge, setCustomisationCharge] = React.useState('');
+  const [customisationImage, setCustomisationImage] = React.useState('');
+  const [advanceAmount, setAdvanceAmount] = React.useState<number | ''>('');
+  const [collectBalanceSale, setCollectBalanceSale] = React.useState<Sale | null>(null);
+  // Order details window (owner view): items, customisation design, payment.
+  const [orderDetails, setOrderDetails] = React.useState<Sale | null>(null);
+  // Billing: customer fields fold away unless needed (opens automatically for preorders).
+  const [customerOpen, setCustomerOpen] = React.useState(false);
+  const [checkoutOpen, setCheckoutOpen] = React.useState(false);
+  const [checkoutStep, setCheckoutStep] = React.useState<'customer' | 'delivery' | 'payment'>('payment');
+  const [orderDetailsTab, setOrderDetailsTab] = React.useState<'items' | 'custom' | 'payment'>('items');
+  const openOrderDetails = (sale: Sale) => {
+    setOrderDetails(sale);
+    setOrderDetailsTab(sale.customisationImage || sale.customisationDescription ? 'custom' : 'items');
+  };
+  const [collectBalanceMethod, setCollectBalanceMethod] = React.useState('UPI');
+  const [collectBalanceAmount, setCollectBalanceAmount] = React.useState<number | ''>('');
+  const [method, setMethod] = React.useState('UPI');
+  const [discount, setDiscount] = React.useState(0);
+  const [discountMode, setDiscountMode] = React.useState<'flat' | 'percent'>('flat');
+  const [cashTendered, setCashTendered] = React.useState<number | ''>('');
+  const [splitParts, setSplitParts] = React.useState<PaymentPart[]>([]);
+  const [optionsProduct, setOptionsProduct] = React.useState<Product | null>(null);
+  const [showTables, setShowTables] = React.useState(false);
+  const [dayEndOpen, setDayEndOpen] = React.useState(false);
+  const [billingWebsiteOrderId, setBillingWebsiteOrderId] = React.useState<string | null>(null);
+  const [billingWebsiteOrderNumber, setBillingWebsiteOrderNumber] = React.useState<string | null>(null);
+  const [taxEnabled, setTaxEnabled] = React.useState(true);
+  const [taxRate, setTaxRate] = React.useState(5);
+
+  // App Health & Telemetry
+  const [online, setOnline] = React.useState(true);
+  const [posSessionMode, setPosSessionMode] = React.useState<'online' | 'offline' | null>(null);
+  const [ready, setReady] = React.useState(false);
+  const [loadedTenantId, setLoadedTenantId] = React.useState<string | null>(null);
+  const [authReady, setAuthReady] = React.useState(false);
+  const { toasts, notify, dismiss: dismissToast, legacyToast: setToast } = useToasts();
+  const [auditLog, setAuditLog] = React.useState<AuditEntry[]>([]);
+  const [auditFilter, setAuditFilter] = React.useState<'all' | 'sale' | 'sync' | 'stock' | 'settings'>('all');
+  const [showTemplatePreview, setShowTemplatePreview] = React.useState(false);
+  const [mobileMenu, setMobileMenu] = React.useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
+  const [mobileCartOpen, setMobileCartOpen] = React.useState(false);
+  const [storageMode, setStorageMode] = React.useState<OfflineStorageMode>('indexeddb');
+  // True when saved data exists on this device but could not be opened; saving is paused to protect it.
+  const [storageLocked, setStorageLocked] = React.useState(false);
+  const [storagePersistence, setStoragePersistence] = React.useState<StoragePersistence | 'checking'>('checking');
+  // One-time "Allow" on this device: protected storage + automatic backup files.
+  const [storageConsent, setStorageConsent] = React.useState<'granted' | 'later' | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try { const v = localStorage.getItem(STORAGE_CONSENT_KEY); return v === 'granted' || v === 'later' ? v : null; } catch { return null; }
+  });
+  const [installEnvironment, setInstallEnvironment] = React.useState<'checking' | 'installed' | 'ios-browser' | 'browser'>('checking');
+  const [installPrompt, setInstallPrompt] = React.useState<(Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }) | null>(null);
+  const [calculatorOpen, setCalculatorOpen] = React.useState(false);
+  const [calculatorDisplay, setCalculatorDisplay] = React.useState('0');
+  const [calculatorAccumulator, setCalculatorAccumulator] = React.useState<number | null>(null);
+  const [calculatorOperator, setCalculatorOperator] = React.useState<string | null>(null);
+  const [calculatorReplaceDisplay, setCalculatorReplaceDisplay] = React.useState(false);
+  const [calculatorHistory, setCalculatorHistory] = React.useState('');
+  const saleInProgress = React.useRef(false);
+  const tenantLoadGeneration = React.useRef(0);
+  const [savingSale, setSavingSale] = React.useState(false);
+  const [syncingSales, setSyncingSales] = React.useState(false);
+  const [syncMessage, setSyncMessage] = React.useState('Bills sync to the cloud on their own whenever you’re online.');
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<string | null>(null);
+  const [lastBackupAt, setLastBackupAt] = React.useState<string | null>(null);
+  const [cloudBackupAt, setCloudBackupAt] = React.useState<string | null>(null);
+  const [cloudBackupError, setCloudBackupError] = React.useState<string | null>(null);
+  const [localBackupError, setLocalBackupError] = React.useState<string | null>(null);
+  const [cloudBusy, setCloudBusy] = React.useState<'idle' | 'backup' | 'restore'>('idle');
+  const [desktopPaths, setDesktopPaths] = React.useState<DesktopPaths | null>(null);
+  const currentAppVersion = useCurrentAppVersion();
+  const [checkingForUpdate, setCheckingForUpdate] = React.useState(false);
+  const [account, setAccount] = React.useState<{ email?: string; name?: string; mode?: string } | null>(null);
+  const [syncAttempt, setSyncAttempt] = React.useState(0);
+
+  // Modals state
+  const [addProductModalOpen, setAddProductModalOpen] = React.useState(false);
+  const [importExcelModalOpen, setImportExcelModalOpen] = React.useState(false);
+  const [importPreview, setImportPreview] = React.useState<CatalogImportParseResult | null>(null);
+  const [importParsing, setImportParsing] = React.useState(false);
+  const [importError, setImportError] = React.useState('');
+  const [exportingOrdersPdf, setExportingOrdersPdf] = React.useState(false);
+  const [completedSale, setCompletedSale] = React.useState<Sale | null>(null);
+  const [invoiceTemplate, setInvoiceTemplate] = React.useState<InvoiceTemplateId>('thermal');
+  const [paperWidth, setPaperWidth] = React.useState<ThermalPaperWidth>('80mm');
+  const [autoPrintOnComplete, setAutoPrintOnComplete] = React.useState<'none' | 'bill' | 'kot-and-bill'>('none');
+  const [vaultEncrypted, setVaultEncrypted] = React.useState(false);
+  const [hasCounterPin, setHasCounterPin] = React.useState(false);
+  const [counterLocked, setCounterLocked] = React.useState(false);
+  const [pinInput, setPinInput] = React.useState('');
+  const [pinError, setPinError] = React.useState('');
+  const [newPinInput, setNewPinInput] = React.useState('');
+  const [mobileSavedFiles, setMobileSavedFiles] = React.useState<MobileSavedFile[]>([]);
+  const [invoiceViewer, setInvoiceViewer] = React.useState<{
+    sale: PrintableSale;
+    mode: InvoiceTemplateId | 'kot' | 'kot-and-bill';
+    title: string;
+  } | null>(null);
+  const [workingWebsiteOrderId, setWorkingWebsiteOrderId] = React.useState<string | null>(null);
+
+  // Refresh keeps you on the same page: the open tab lives in the URL hash.
+  const tabRestored = React.useRef(false);
+  React.useEffect(() => {
+    const valid = ['dashboard', 'billing', 'website-orders', 'shop-orders', 'all-orders', 'purchases', 'inventory', 'sales-report', 'purchase-report', 'products', 'settings', 'integrations', 'help'] as const;
+    const fromHash = window.location.hash.replace(/^#/, '');
+    const saved = (valid as readonly string[]).includes(fromHash) ? fromHash : window.sessionStorage.getItem('ob:pos-tab') || '';
+    if ((valid as readonly string[]).includes(saved)) {
+      const next = saved as typeof valid[number];
+      setTab(next);
+      if (next === 'website-orders' || next === 'shop-orders' || next === 'all-orders') {
+        setOrderBookTab(next === 'website-orders' ? 'website' : next === 'shop-orders' ? 'shop' : 'all');
+      }
+    }
+    tabRestored.current = true;
+  }, []);
+  React.useEffect(() => {
+    if (!tabRestored.current) return;
+    try {
+      window.sessionStorage.setItem('ob:pos-tab', tab);
+      if (window.location.hash.replace(/^#/, '') !== tab) window.history.replaceState(window.history.state, '', `#${tab}`);
+    } catch { /* storage blocked: ignore */ }
+  }, [tab]);
+
+  const openOrderTab = React.useCallback((nextTab: 'website-orders' | 'shop-orders' | 'all-orders') => {
+    setTab(nextTab);
+    setOrderBookTab(nextTab === 'website-orders' ? 'website' : nextTab === 'shop-orders' ? 'shop' : 'all');
+  }, []);
+
+  const refreshMobileFiles = React.useCallback(async () => {
+    if (!isAndroidApp()) return;
+    const [backups, invoices] = await Promise.all([
+      listMobileDocumentFiles(shop.name, 'Backups'),
+      listMobileDocumentFiles(shop.name, 'Invoices'),
+    ]);
+    setMobileSavedFiles([...backups.slice(0, 8), ...invoices.slice(0, 8)]);
+  }, [shop.name]);
+
+  React.useEffect(() => {
+    registerInvoiceViewer((req) => {
+      if (!req.sale) return;
+      setInvoiceViewer({
+        sale: req.sale,
+        mode: req.kind === 'kot' ? 'kot' : req.kind === 'kot-and-bill' ? 'kot-and-bill' : invoiceTemplate,
+        title: req.title,
+      });
+    });
+    return () => registerInvoiceViewer(null);
+  }, [invoiceTemplate]);
+
+  React.useEffect(() => {
+    setVaultEncrypted(isOfflineVaultEncrypted());
+    setHasCounterPin(Boolean(getOfflinePinHash(activeTenantId)));
+  }, [activeTenantId]);
+
+  const recentCustomers = React.useMemo(() => {
+    const map = new Map<string, { name: string; phone: string; state: string }>();
+    sales.forEach(s => {
+      const name = customerLabel(s.customer).trim();
+      if (!name || name === 'Walk-in customer') return;
+      if (!map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), { name, phone: s.phone || '', state: s.placeOfSupply || '' });
+      }
+    });
+    return Array.from(map.values()).slice(0, 50);
+  }, [sales]);
+
+  React.useEffect(() => {
+    try {
+      const savedTpl = localStorage.getItem('ollaibooks_invoice_template') as InvoiceTemplateId | null;
+      const savedWidth = localStorage.getItem('ollaibooks_paper_width') as ThermalPaperWidth | null;
+      const savedAuto = localStorage.getItem('ollaibooks_auto_print') as 'none' | 'bill' | 'kot-and-bill' | null;
+      if (savedTpl === 'thermal' || savedTpl === 'classic-gst' || savedTpl === 'modern-gst') setInvoiceTemplate(savedTpl);
+      if (savedWidth === '80mm' || savedWidth === '58mm') setPaperWidth(savedWidth);
+      if (savedAuto === 'none' || savedAuto === 'bill' || savedAuto === 'kot-and-bill') setAutoPrintOnComplete(savedAuto);
+    } catch { /* ignore storage errors */ }
+  }, []);
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('ollaibooks_invoice_template', invoiceTemplate);
+      localStorage.setItem('ollaibooks_paper_width', paperWidth);
+      localStorage.setItem('ollaibooks_auto_print', autoPrintOnComplete);
+    } catch { /* ignore storage errors */ }
+  }, [invoiceTemplate, paperWidth, autoPrintOnComplete]);
+
+  // New product form inputs
+  const [newProdName, setNewProdName] = React.useState('');
+  const [newProdCategory, setNewProdCategory] = React.useState('General');
+  const [newProdPrice, setNewProdPrice] = React.useState<number | ''>('');
+  const [newProdStock, setNewProdStock] = React.useState<number | ''>(50);
+  const [newProdTracksStock, setNewProdTracksStock] = React.useState(false);
+  const [newProdHsn, setNewProdHsn] = React.useState('');
+  const [newProdEmoji, setNewProdEmoji] = React.useState('icon:package');
+  const [newProdUnit, setNewProdUnit] = React.useState('pcs');
+  const [newProdPurchaseDate, setNewProdPurchaseDate] = React.useState(new Date().toISOString().slice(0, 10));
+  const [newProdPurchasePrice, setNewProdPurchasePrice] = React.useState<number | ''>('');
+  const [newProdWeight, setNewProdWeight] = React.useState('');
+  const [newProdExtra, setNewProdExtra] = React.useState('');
+  const [newProdVariants, setNewProdVariants] = React.useState('');
+  const [newProdAddons, setNewProdAddons] = React.useState('');
+  const [newProdBill, setNewProdBill] = React.useState<Product['purchaseBill']>();
+  const [editingProductId, setEditingProductId] = React.useState<string | null>(null);
+  const [stockModalProduct, setStockModalProduct] = React.useState<Product | null>(null);
+  const [stockDirection, setStockDirection] = React.useState<'IN' | 'OUT'>('IN');
+  const [stockChange, setStockChange] = React.useState<number | ''>('');
+  const [stockReason, setStockReason] = React.useState('Purchase / restock');
+
+  // 1. Initial Authentication & Multi-Tenant Detection
+  React.useEffect(() => {
+    try {
+      const storedWorkspacesStr = sessionStorage.getItem('billpilot_workspaces');
+      const storedActiveId = sessionStorage.getItem('billpilot_active_tenant_id');
+
+      if (storedWorkspacesStr) {
+        const parsed = JSON.parse(storedWorkspacesStr);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setWorkspaces(parsed);
+          const activeId = storedActiveId || parsed[0].tenantId;
+          setActiveTenantId(activeId);
+          const activeWp = parsed.find((w: any) => w.tenantId === activeId) || parsed[0];
+          setShop(prev => ({ ...prev, name: activeWp.tenantName || prev.name }));
+        }
+      }
+    } catch {
+      // Keep defaults
+    }
+
+    // The login screen is shown on every app open; no silent auto sign-in.
+    const mode: 'offline' | 'online' | null = getPosSessionMode();
+    setPosSessionMode(mode);
+    if (!mode) {
+      router.replace(`/login?next=${encodedRoute}`);
+      return;
+    }
+    // Subscription and access are checked continuously by the watcher below.
+    setAuthReady(true);
+
+    const checkConnectivity = async () => {
+      if (!navigator.onLine) {
+        setOnline(false);
+        return;
+      }
+      try {
+        const base = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+        const res = await fetch(`${base}/health`, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(3500),
+        });
+        setOnline(res.status < 500);
+      } catch {
+        setOnline(false);
+      }
+    };
+
+    void checkConnectivity();
+    const onOnline = () => { void checkConnectivity(); };
+    const onOffline = () => setOnline(false);
+    const probeTimer = window.setInterval(() => { void checkConnectivity(); }, 15000);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.clearInterval(probeTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [router]);
+
+  React.useEffect(() => {
+    if (!authReady) return;
+    let active = true;
+    requestPersistentStorage().then(status => {
+      if (active) setStoragePersistence(status);
+    });
+    return () => { active = false; };
+  }, [authReady]);
+
+  React.useEffect(() => {
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+      || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || '';
+    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    setInstallEnvironment(isStandalone ? 'installed' : isIos ? 'ios-browser' : 'browser');
+  }, []);
+
+  React.useEffect(() => {
+    const handleInstallAvailable = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> });
+    };
+    const handleInstalled = () => {
+      setInstallPrompt(null);
+      setInstallEnvironment('installed');
+      setToast('OllaiBooks is installed on this device.');
+    };
+    window.addEventListener('beforeinstallprompt', handleInstallAvailable);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallAvailable);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    setOrderType(industry.orderTypes[0] || 'Counter sale');
+    setTableNumber('');
+  }, [industry.key]);
+
+  // 2. Load Tenant-specific Offline Data from IndexedDB. Never filter or rewrite
+  // user records here: names can match sample data and must still be preserved.
+  const loadTenantData = React.useCallback(async (tenantId: string) => {
+    const generation = ++tenantLoadGeneration.current;
+    setReady(false);
+    setLoadedTenantId(null);
+    try {
+      const { data, mode, unreadable } = await loadOfflinePosData(tenantId);
+      if (generation !== tenantLoadGeneration.current) return;
+      setStorageLocked(Boolean(unreadable));
+      if (unreadable) notify('error', 'Saved data could not be opened', 'Nothing was deleted. Saving is paused to protect your data — close other OllaiBooks windows and reopen the app, or restore a backup.');
+      const storedProducts = Array.isArray(data?.products) ? data.products as Product[] : [];
+      setProducts(storedProducts);
+
+      if (Array.isArray(data?.sales)) {
+        setSales((data.sales as Sale[]).map(s => ({
+          ...s,
+          customer: customerLabel(s.customer),
+          phone: String(s.phone || (typeof s.customer === 'object' && s.customer ? (s.customer as { phone?: string }).phone : '') || ''),
+        })));
+      } else {
+        setSales([]);
+      }
+      setPurchases(Array.isArray(data?.purchases) ? data.purchases as PurchaseRecord[] : []);
+      const moved = moveLegacyPurchaseProducts(storedProducts, Array.isArray(data?.inventory) ? data.inventory as InventoryItem[] : []);
+      if (moved.count) setProducts(moved.products);
+      setInventory(moved.inventory);
+      if (moved.count) notify('info', `${moved.count} purchased item${moved.count === 1 ? '' : 's'} moved to Catalog & Stock`, 'Items added from supplier bills are inventory, not products you sell.');
+      setHeldOrders(Array.isArray(data?.heldOrders) ? data.heldOrders as HeldOrder[] : []);
+      setPendingWebsiteUpdates(Array.isArray(data?.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates as PendingWebsiteUpdate[] : []);
+
+      const workspace = workspaces.find(item => item.tenantId === tenantId);
+      setShop({
+        name: workspace?.tenantName || 'Enterprise Store', phone: '', address: '', gstin: '', businessType: 'Retail & E-Commerce',
+        ...(data?.shop as Partial<Shop> | undefined),
+      });
+
+      if (typeof data?.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
+      if (typeof data?.taxRate === 'number') setTaxRate(data.taxRate);
+      setAuditLog(Array.isArray(data?.auditLog) ? data.auditLog as AuditEntry[] : []);
+      setLastSyncedAt(typeof data?.lastSyncedAt === 'string' ? data.lastSyncedAt : null);
+      setLastBackupAt(typeof data?.lastBackupAt === 'string' ? data.lastBackupAt : null);
+      setCloudBackupAt(typeof data?.cloudBackupAt === 'string' ? data.cloudBackupAt : null);
+      // Reminders live in the device database; move any older separate copy in once.
+      if (Array.isArray(data?.reminders)) {
+        setReminders(data.reminders as PosReminder[]);
+      } else {
+        setReminders(getOfflineCache<PosReminder[]>('pos-calendar', []));
+      }
+      clearOfflineCache('pos-calendar');
+
+      setStorageMode(mode);
+      setLoadedTenantId(tenantId);
+      setReady(true);
+    } catch {
+      if (generation !== tenantLoadGeneration.current) return;
+      // Loading failed part-way: state may be empty or from another store, so never auto-save it.
+      setStorageLocked(true);
+      setStorageMode('localStorage');
+      setLoadedTenantId(tenantId);
+      setReady(true);
+      notify('warning', 'Using backup storage', 'This browser blocked the secure database, so bills are kept in simpler local storage. Export a backup regularly.');
+    }
+  }, [workspaces, notify]);
+
+  const auditActor = posSessionMode === 'offline' ? 'Counter · offline login' : 'Counter · online login';
+  const recordAudit = React.useCallback((action: AuditAction, summary: string, extra?: { ref?: string; amount?: number }) => {
+    setAuditLog(log => appendAudit(log, { action, summary, actor: auditActor, ...extra }));
+  }, [auditActor]);
+
+  React.useEffect(() => {
+    if (activeTenantId) {
+      loadTenantData(activeTenantId);
+    }
+  }, [activeTenantId, loadTenantData]);
+
+  // 3. Auto-save State to IndexedDB on Changes
+  React.useEffect(() => {
+    if (!ready || !activeTenantId || loadedTenantId !== activeTenantId || storageLocked) return;
+    saveOfflinePosData({ products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
+      .then(mode => setStorageMode(mode))
+      .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
+  }, [products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
+
+  // Record settings edits in the audit trail (debounced so typing doesn't flood the log)
+  const settingsSnapshot = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId) { settingsSnapshot.current = null; return; }
+    const { logo: _logo, signatureImage: _signature, ...rest } = shop;
+    const snapshot = JSON.stringify({ rest, taxEnabled, taxRate });
+    if (settingsSnapshot.current === null) { settingsSnapshot.current = snapshot; return; }
+    if (settingsSnapshot.current === snapshot) return;
+    const timer = window.setTimeout(() => {
+      settingsSnapshot.current = snapshot;
+      recordAudit('settings.updated', `Store / tax settings updated (GST ${taxEnabled ? `${taxRate}%` : 'off'})`);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [shop, taxEnabled, taxRate, ready, loadedTenantId, activeTenantId, recordAudit]);
+
+  // Older versions mirrored bills in plain-text localStorage; the encrypted vault is now the only copy.
+  React.useEffect(() => { clearOfflineCache('shop-orders'); }, [activeTenantId]);
+
+  // Friendly network status toasts + audit entries when the connection changes
+  const previousOnline = React.useRef<boolean | null>(null);
+  React.useEffect(() => {
+    if (!ready) return;
+    if (previousOnline.current === null) {
+      previousOnline.current = online;
+      return;
+    }
+    if (previousOnline.current === online) return;
+    previousOnline.current = online;
+    if (online) {
+      notify('success', 'You’re back online', 'Waiting bills will now sync to your cloud workspace on their own.');
+      recordAudit('network.online', 'Internet connection restored');
+    } else {
+      notify('offline', 'You’re offline — keep billing', 'Nothing stops. Every bill is saved and encrypted on this device and syncs once you’re back online.');
+      recordAudit('network.offline', 'Internet connection lost; counter continues offline');
+    }
+  }, [online, ready, notify, recordAudit]);
+
+  /**
+   * Website orders: when online we download the latest 100 orders from the API
+   * and keep an AES-encrypted copy on this device, so the order book (and KOT
+   * printing) still works offline. Offline, we show that last saved copy.
+   */
+  const [websiteOrdersSavedAt, setWebsiteOrdersSavedAt] = React.useState<string | null>(null);
+  const refreshWebsiteOrders = React.useCallback(async () => {
+    const tenantId = activeTenantId;
+    try {
+      const data = await ApiClient.get<any>('/orders?limit=100');
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const savedAt = new Date().toISOString();
+      setWebsiteOrders(items);
+      setWebsiteOrdersSavedAt(savedAt);
+      await saveEncryptedCache('website-orders', { items, savedAt }, tenantId);
+      clearOfflineCache('orders');
+    } catch {
+      const cached = await loadEncryptedCache<{ items: any[]; savedAt: string } | null>('website-orders', null, tenantId);
+      if (cached) {
+        setWebsiteOrders(cached.items || []);
+        setWebsiteOrdersSavedAt(cached.savedAt || null);
+      } else {
+        // One-time migration from the old plain-text cache
+        const legacy = getOfflineCache<any[]>('orders', []);
+        setWebsiteOrders(legacy);
+        if (legacy.length) {
+          await saveEncryptedCache('website-orders', { items: legacy, savedAt: new Date().toISOString() }, tenantId).catch(() => undefined);
+          clearOfflineCache('orders');
+        }
+      }
+    }
+  }, [activeTenantId]);
+
+  React.useEffect(() => {
+    if (ready && loadedTenantId === activeTenantId) void refreshWebsiteOrders();
+  }, [ready, loadedTenantId, activeTenantId, refreshWebsiteOrders]);
+
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId) return;
+    let cancelled = false;
+    setImportedLoadedFor(null);
+    loadEncryptedCache<ImportedWebsiteOrder[]>('imported-website-orders', [], activeTenantId)
+      .then(items => { if (!cancelled) { setImportedWebsiteOrders(Array.isArray(items) ? items : []); setImportedLoadedFor(activeTenantId); } })
+      // If the saved list can't be read, don't mark it loaded: that keeps autosave from overwriting it.
+      .catch(() => { if (!cancelled) notify('warning', 'Imported website orders not loaded', 'They are still saved on this device. Reload the app to try again.'); });
+    return () => { cancelled = true; };
+  }, [ready, loadedTenantId, activeTenantId, notify]);
+
+  React.useEffect(() => {
+    // Only save after this workspace's list has loaded, so an empty list never overwrites it.
+    if (!activeTenantId || importedLoadedFor !== activeTenantId) return;
+    void saveEncryptedCache('imported-website-orders', importedWebsiteOrders, activeTenantId).catch(() => undefined);
+  }, [importedWebsiteOrders, importedLoadedFor, activeTenantId]);
+
+  const isImportedOrderId = (orderId: unknown) => String(orderId || '').startsWith('imp-');
+  const patchImportedOrder = React.useCallback((orderId: string, patch: Partial<ImportedWebsiteOrder>) => {
+    setImportedWebsiteOrders(current => current.map(o => (o.id === orderId ? { ...o, ...patch } : o)));
+  }, []);
+
+  // Website orders arrive by themselves while online (every 30s).
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online') return;
+    const timer = window.setInterval(() => { if (navigator.onLine) void refreshWebsiteOrders(); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [ready, loadedTenantId, activeTenantId, posSessionMode, refreshWebsiteOrders]);
+
+  // Alert (sound + message) when a new website order comes in.
+  const knownWebsiteOrders = React.useRef<{ tenant: string; ids: Set<string> } | null>(null);
+  React.useEffect(() => {
+    const ids = new Set(websiteOrders.map(order => String(order.id)));
+    const known = knownWebsiteOrders.current;
+    if (known && known.tenant === activeTenantId) {
+      const fresh = websiteOrders.filter(order => !known.ids.has(String(order.id)) && String(order.orderStatus || 'PENDING').toUpperCase() === 'PENDING');
+      if (fresh.length) {
+        playNewOrderChime();
+        notify('info', `${fresh.length} new website order${fresh.length === 1 ? '' : 's'}`, fresh.map(order => order.orderNumber || order.id).slice(0, 5).join(', '), {
+          duration: 12000,
+          action: { label: 'Open', onClick: () => { setTab('website-orders'); } },
+        });
+      }
+    }
+    knownWebsiteOrders.current = { tenant: activeTenantId, ids };
+  }, [websiteOrders, activeTenantId, notify]);
+
+  React.useEffect(() => {
+    const refreshOnReconnect = () => { void refreshWebsiteOrders(); };
+    window.addEventListener('online', refreshOnReconnect);
+    return () => window.removeEventListener('online', refreshOnReconnect);
+  }, [refreshWebsiteOrders]);
+
+  // Switch Active Workspace
+  const handleSwitchWorkspace = (targetTenantId: string) => {
+    setWorkspaceMenuOpen(false);
+    if (targetTenantId === activeTenantId) return;
+
+    setActiveTenantId(targetTenantId);
+    sessionStorage.setItem('billpilot_active_tenant_id', targetTenantId);
+    const targetWp = workspaces.find(w => w.tenantId === targetTenantId);
+    setCart([]);
+    setReady(false);
+    notify('info', `Switched to ${targetWp?.tenantName || 'new store'}`, 'Each store keeps its own bills, stock and settings on this device.');
+  };
+
+  // Dynamic Categories from Products
+  const activeProducts = React.useMemo(() => products.filter(product => !product.isArchived), [products]);
+
+  const categories = React.useMemo(() => {
+    const list = Array.from(new Set(activeProducts.map(p => p.category).filter(Boolean)));
+    return ['All items', ...list];
+  }, [activeProducts]);
+
+  const filteredProducts = React.useMemo(() => {
+    return activeProducts.filter(p => {
+      const matchCat = category === 'All items' || p.category.toLowerCase() === category.toLowerCase();
+      const matchQuery = p.name.toLowerCase().includes(query.toLowerCase()) || (p.hsn && p.hsn.includes(query));
+      return matchCat && matchQuery;
+    });
+  }, [activeProducts, category, query]);
+
+  const [nativeModalOpen, setNativeModalOpen] = React.useState(false);
+  const [activePlatformTab, setActivePlatformTab] = React.useState<'android' | 'windows' | 'mac' | 'ios'>('android');
+  const [nativeDownloads, setNativeDownloads] = React.useState<{
+    release: { name: string; url: string } | null;
+    downloads: Partial<Record<'windows' | 'mac' | 'android', { name: string; url: string }>>;
+    unavailable?: boolean;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!nativeModalOpen || nativeDownloads) return;
+    fetch('/api/native-downloads')
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Release lookup failed')))
+      .then(setNativeDownloads)
+      .catch(() => setNativeDownloads({ release: null, downloads: {}, unavailable: true }));
+  }, [nativeModalOpen, nativeDownloads]);
+
+  const triggerDirectInstall = async () => {
+    if (!installPrompt) {
+      setToast('This browser does not offer one-click install. Use the browser’s Install app option, or Safari Share → Add to Home Screen on iPhone/iPad.');
+      return;
+    }
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      setInstallPrompt(null);
+      setToast(choice.outcome === 'accepted' ? 'OllaiBooks app installation started.' : 'Installation dismissed.');
+    } catch {
+      setToast('The browser could not start installation. Try its Install app option.');
+    }
+  };
+
+  // Mathematical Totals & Offline GST State Detection
+  const resolvedShopState = React.useMemo(
+    () => (shop.state ? detectGstState(shop.state) : null) || detectGstState(shop.gstin) || detectGstState(shop.address),
+    [shop],
+  );
+  const customerGstinClean = customerGstin.trim().toUpperCase();
+  const customerGstinValid = !customerGstinClean || GSTIN_PATTERN.test(customerGstinClean);
+  const resolvedCustomerState = React.useMemo(
+    () => (customerState
+      ? detectGstState(customerState)
+      : (customerGstinClean && GSTIN_PATTERN.test(customerGstinClean) ? detectGstState(customerGstinClean) : resolvedShopState)),
+    [customerState, customerGstinClean, resolvedShopState],
+  );
+  const isInterstateSale = React.useMemo(
+    () => isInterstateGst(
+      shop.state || shop.gstin || shop.address,
+      customerState || (GSTIN_PATTERN.test(customerGstinClean) ? customerGstinClean : undefined),
+      shop.gstin,
+    ),
+    [shop, customerState, customerGstinClean],
+  );
+  const subtotal = roundMoney(cart.reduce((sum, item) => sum + item.price * item.quantity, 0));
+  const isPreorder = /preorder|pre-order/i.test(orderType);
+  const customisationChargeAmount = isPreorder ? (parseInt(sanitizeIntDigits(customisationCharge), 10) || 0) : 0;
+  const grossSubtotal = roundMoney(subtotal + customisationChargeAmount);
+  const discountAmount = discountMode === 'percent'
+    ? Math.min(grossSubtotal, roundMoney((grossSubtotal * Math.min(100, Math.max(0, discount))) / 100))
+    : Math.min(grossSubtotal, roundMoney(Math.max(0, discount)));
+  const taxable = roundMoney(grossSubtotal - discountAmount);
+  const gst = taxEnabled ? roundMoney(taxable * taxRate / 100) : 0;
+  const total = roundMoney(taxable + gst);
+  const hasBillableItems = cart.length > 0 || (isPreorder && customisationChargeAmount > 0);
+  const effectiveAdvance = isPreorder
+    ? roundMoney(Math.min(total, Math.max(0, Number(advanceAmount || 0))))
+    : total;
+  const preorderBalance = isPreorder ? roundMoney(Math.max(0, total - effectiveAdvance)) : 0;
+  const amountCollectedNow = isPreorder ? effectiveAdvance : total;
+  const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - amountCollectedNow) : 0;
+  const today = new Date().toDateString();
+  const todaySales = sales.filter(s => s.status !== 'void' && new Date(s.date).toDateString() === today);
+  const todayRevenue = todaySales.reduce((sum, sale) => sum + sale.total, 0);
+  const averageBill = todaySales.length ? todayRevenue / todaySales.length : 0;
+  // Dashboard period: today by default, or yesterday / last 7 days / this month.
+  const [dashPeriod, setDashPeriod] = React.useState<'today' | 'yesterday' | 'week' | 'month'>('today');
+  const [dashTab, setDashTab] = React.useState<'overview' | 'orders' | 'reminders' | 'backup'>('overview');
+  const [settingsTab, setSettingsTab] = React.useState<'business' | 'invoice' | 'tax' | 'theme' | 'permissions' | 'security' | 'audit'>('business');
+  const [helpTab, setHelpTab] = React.useState<'account' | 'data' | 'backup'>('account');
+  const [productsTab, setProductsTab] = React.useState<'active' | 'archived'>('active');
+  const inDashPeriod = (value: string | number | Date) => {
+    const d = new Date(value);
+    const now = new Date();
+    if (dashPeriod === 'today') return d.toDateString() === now.toDateString();
+    if (dashPeriod === 'yesterday') {
+      const y = new Date(now);
+      y.setDate(now.getDate() - 1);
+      return d.toDateString() === y.toDateString();
+    }
+    if (dashPeriod === 'week') {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      return d >= start;
+    }
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  };
+  const dashLabel = { today: 'today', yesterday: 'yesterday', week: 'last 7 days', month: 'this month' }[dashPeriod];
+  const dashSales = sales.filter(s => s.status !== 'void' && inDashPeriod(s.date));
+  const dashRevenue = dashSales.reduce((sum, sale) => sum + sale.total, 0);
+  const dashAverageBill = dashSales.length ? dashRevenue / dashSales.length : 0;
+  const todayPaymentTotals = React.useMemo(() => dashSales.reduce<Record<string, number>>((totals, sale) => {
+    const key = sale.method || 'Other';
+    totals[key] = (totals[key] || 0) + sale.paid;
+    return totals;
+  }, {}), [dashSales]);
+  const topSellingItems = React.useMemo(() => {
+    const totals = new Map<string, { name: string; quantity: number; revenue: number }>();
+    dashSales.forEach(sale => sale.items.forEach(item => {
+      const existing = totals.get(item.productId) || { name: item.name, quantity: 0, revenue: 0 };
+      existing.quantity += item.quantity;
+      existing.revenue += item.quantity * item.price;
+      totals.set(item.productId, existing);
+    }));
+    return Array.from(totals.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
+  }, [dashSales]);
+  const cloudAuto = (shop.cloudSync ?? 'manual') === 'auto';
+  const pendingCount = sales.filter(s => s.sync === 'pending').length;
+  const pendingSales = React.useMemo(() => sales.filter(sale => sale.sync === 'pending'), [sales]);
+  const syncPendingSales = React.useCallback(async (manual = false) => {
+    if (syncingSales || !online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || !pendingSales.length) return;
+    const tenantId = activeTenantId;
+    setSyncingSales(true);
+    try {
+      const result = await ApiClient.post<{ syncedIds: string[] }>('/offline-pos/sync', {
+        sales: pendingSales.slice(0, 100).map(sale => ({ id: sale.id, sale, updatedAt: sale.date })),
+      });
+      if (sessionStorage.getItem('billpilot_active_tenant_id') !== tenantId) return;
+      const syncedIds = new Set(result.syncedIds || []);
+      if (syncedIds.size) {
+        const at = new Date().toISOString();
+        setSales(current => current.map(sale => syncedIds.has(sale.id) ? { ...sale, sync: 'synced', syncedAt: at } : sale));
+        setLastSyncedAt(at);
+        setSyncMessage(`${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} safely copied to your cloud workspace.`);
+        recordAudit('sync.success', `${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} synced to cloud`);
+        if (manual) notify('success', 'All caught up', `${syncedIds.size} bill${syncedIds.size === 1 ? ' is' : 's are'} now in your cloud workspace.`);
+      } else if (manual) {
+        notify('warning', 'Nothing was accepted', 'The server didn’t confirm any bills. They stay safe here and we’ll retry.');
+      }
+      setSyncAttempt(0);
+    } catch {
+      setSyncMessage('Couldn’t reach the cloud just now. Your bills are safe on this device — we’ll retry shortly.');
+      if (manual || syncAttempt === 0) recordAudit('sync.failed', `Sync attempt failed for ${pendingSales.length} bill(s)`);
+      if (manual) notify('error', 'Sync didn’t go through', 'Your bills are still saved on this device. We’ll keep retrying automatically.');
+      setSyncAttempt(current => current + 1);
+    } finally {
+      setSyncingSales(false);
+    }
+  }, [syncingSales, online, authReady, ready, loadedTenantId, activeTenantId, posSessionMode, pendingSales, syncAttempt, recordAudit, notify]);
+
+  /** User clicked "Sync" — always explain what happens, especially when offline. */
+  const requestSync = () => {
+    if (!online) {
+      notify(
+        'offline',
+        'You’re offline right now',
+        pendingCount
+          ? `${pendingCount} bill${pendingCount === 1 ? ' is' : 's are'} safely saved and encrypted on this device. We’ll sync ${pendingCount === 1 ? 'it' : 'them'} automatically as soon as the internet is back.`
+          : 'All your bills are already synced. New bills will be saved here and synced when you reconnect.',
+        { duration: 7000 },
+      );
+      recordAudit('sync.blocked_offline', `Sync requested while offline (${pendingCount} waiting)`);
+      return;
+    }
+    if (posSessionMode === 'offline') {
+      notify('warning', 'Signed in with offline login', 'To send bills to the cloud, sign in once with internet. Your bills stay safe here till then.', {
+        duration: 7000,
+        action: { label: 'Sign in online', onClick: () => { clearPosSession(); router.replace(`/login?next=${encodedRoute}`); } },
+      });
+      recordAudit('sync.blocked_offline', 'Sync requested in offline-login session');
+      return;
+    }
+    if (!pendingCount) {
+      notify('success', 'Everything is synced', lastSyncedAt ? `Last synced ${new Date(lastSyncedAt).toLocaleString('en-IN')}.` : 'There are no bills waiting to sync.');
+      return;
+    }
+    if (syncingSales) {
+      notify('sync', 'Sync already running', 'Hang on — we’re sending your bills right now.');
+      return;
+    }
+    notify('sync', `Syncing ${pendingCount} bill${pendingCount === 1 ? '' : 's'}…`, 'You can keep billing while this runs.', { duration: 2500 });
+    void syncPendingSales(true);
+  };
+
+  // Subscription & access watch: runs all the time, online and offline.
+  //  - Offline/online: subscription end date on this device + device clock check.
+  //  - Online: the server confirms the account, workspace and subscription;
+  //    renewals extend offline access, suspensions/expiry stop it.
+  // Locking never deletes saved bills; they stay on this device and sync later.
+  React.useEffect(() => {
+    if (!authReady || !posSessionMode || !activeTenantId) return;
+    let cancelled = false;
+    const lock = (reason: 'expired' | 'revoked' | 'session' | 'clock') => {
+      if (cancelled) return;
+      cancelled = true;
+      signOutPosSession();
+      router.replace(`/login?next=${encodedRoute}&reason=${reason}`);
+    };
+    const check = async () => {
+      if (cancelled) return;
+      const local = checkLocalSubscription();
+      if (local !== 'ok') { lock(local); return; }
+      if (posSessionMode !== 'online' || !navigator.onLine) return;
+      try {
+        const me = await ApiClient.get<{ user?: { tenantMemberships?: Array<{ tenantId: string; subscriptionEndsAt?: string }> } }>('/auth/me');
+        if (cancelled) return;
+        const membership = me?.user?.tenantMemberships?.find((m) => m.tenantId === activeTenantId);
+        if (!membership) { revokeWorkspaceAccess(activeTenantId); lock('revoked'); return; }
+        applyServerSubscription(activeTenantId, membership.subscriptionEndsAt);
+        if (checkLocalSubscription() === 'expired') lock('expired');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/no active subscription|inactive/i.test(message)) { revokeWorkspaceAccess(activeTenantId); lock('revoked'); }
+        else if (/401|unauthori[sz]ed/i.test(message)) lock('session');
+        // Network/server hiccup: keep billing locally and check again later.
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [authReady, posSessionMode, activeTenantId, router]);
+
+  // Logged in offline and the internet is back: switch to an online session
+  // for the same workspace so pending bills sync automatically.
+  const upgradeHandlers = React.useRef({ recordAudit, notify });
+  upgradeHandlers.current = { recordAudit, notify };
+  React.useEffect(() => {
+    if (!online || !authReady || posSessionMode !== 'offline') return;
+    let cancelled = false;
+    let running = false;
+    const attempt = async () => {
+      if (running) return;
+      running = true;
+      const upgraded = await upgradeOfflineSessionToOnline();
+      running = false;
+      if (cancelled || !upgraded) return;
+      setPosSessionMode('online');
+      upgradeHandlers.current.recordAudit('sync.success', 'Internet is back — switched to online session');
+      upgradeHandlers.current.notify('success', 'Back online', 'Your bills will now sync to the cloud automatically.');
+    };
+    void attempt();
+    // The API can be slow to wake up, so keep retrying while online.
+    const timer = window.setInterval(() => { void attempt(); }, 30000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [online, authReady, posSessionMode]);
+
+  React.useEffect(() => {
+    if (!cloudAuto || !online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || pendingCount === 0) return;
+    const delay = Math.min(30000, syncAttempt === 0 ? 1000 : 1000 * 2 ** Math.min(syncAttempt, 5));
+    const timer = window.setTimeout(() => { void syncPendingSales(); }, delay);
+    return () => window.clearTimeout(timer);
+  }, [cloudAuto, online, authReady, ready, loadedTenantId, activeTenantId, posSessionMode, pendingCount, syncAttempt, syncPendingSales]);
+
+  const orderBook = React.useMemo(() => buildOrderBook(sales, websiteOrders), [sales, websiteOrders]);
+  const salesAuditRows = React.useMemo<AuditBillRow[]>(() => sales.map(sale => ({
+    date: sale.date,
+    number: sale.number,
+    party: sale.customer,
+    partyGstin: sale.customerGstin || undefined,
+    description: sale.items.map(item => `${item.name} × ${item.quantity}`).join(', '),
+    gst: sale.gst || 0,
+    taxable: Math.round(((sale.total || 0) - (sale.gst || 0)) * 100) / 100,
+    amount: sale.total,
+    paid: sale.paid,
+    method: sale.method,
+    status: sale.status === 'void' ? `VOID · ${sale.voidReason || 'Cancelled'}` : sale.balanceDue ? 'Balance due' : 'Completed',
+  })), [sales]);
+  const purchaseAuditRows = React.useMemo<AuditBillRow[]>(() => purchases.map(purchase => ({
+    date: purchase.purchaseDate,
+    number: purchase.billNumber || purchase.id,
+    party: purchase.shopName,
+    description: purchase.items.map(item => `${item.name} × ${item.qty}`).join(', '),
+    amount: purchase.totalAmount,
+    paid: purchase.paymentMethod === 'Credit' ? 0 : purchase.totalAmount,
+    method: purchase.paymentMethod,
+    status: purchase.paymentMethod === 'Credit' ? 'Credit' : 'Paid',
+  })), [purchases]);
+  const printAuditReport = (opts: { title: string; kind: 'sales' | 'purchase'; rows: AuditBillRow[]; from: string; to: string; financialYear?: string }) => {
+    const { css, html } = buildAuditReportHtml({ ...opts, shop: auditShop });
+    try { printA4ReportDocument(opts.title, css, html); }
+    catch (error) { setToast(error instanceof Error ? error.message : 'Allow pop-ups to print the report.'); }
+  };
+  const auditShop = { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstin };
+  const visibleOrderBook = React.useMemo(() => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch }), [orderBook, orderBookTab, orderSearch]);
+  const todayWebsiteOrders = websiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today);
+  const dashWebsiteOrders = websiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0));
+  const lowStockProducts = React.useMemo(() => inventory
+    .filter(item => item.stock <= (item.lowStockAt ?? (item.unit?.toLowerCase() === 'kg' ? 2 : 5)))
+    .map(item => ({ id: item.id, name: item.name, category: item.lastSupplier || 'Catalog & Stock', stock: item.stock, stockUnit: item.unit }))
+    .sort((a, b) => a.stock - b.stock), [inventory]);
+  // Calendar: pre-order and website deliveries, plus pinned important dates
+  const calendarDeliveries = React.useMemo<CalendarDelivery[]>(() => [
+    ...sales
+      .filter(sale => sale.deliveryDate && sale.status !== 'void')
+      .map(sale => ({
+        id: `shop:${sale.id}`,
+        date: String(sale.deliveryDate).slice(0, 10),
+        title: `${sale.number} · ${sale.customer}`,
+        subtitle: sale.customisationDescription || sale.items.map(item => `${item.name} × ${item.quantity}`).join(', ') || undefined,
+        balanceDue: sale.balanceDue || 0,
+        total: sale.total,
+        itemCount: sale.items.reduce((n, item) => n + item.quantity, 0),
+        source: 'shop' as const,
+      })),
+    ...websiteOrders
+      .filter(order => order?.deliveryDate && !/CANCEL/i.test(String(order.orderStatus || '')))
+      .map(order => ({
+        id: `web:${order.id}`,
+        date: String(order.deliveryDate).slice(0, 10),
+        title: `#${order.orderNumber || order.id} · ${order.customer?.name || 'Website customer'}`,
+        subtitle: Array.isArray(order.items) ? order.items.map((item: any) => `${item.name} × ${item.quantity}`).join(', ') : undefined,
+        balanceDue: String(order.paymentStatus || '').toUpperCase() === 'PAID' ? 0 : Number(order.total) || 0,
+        total: Number(order.total) || 0,
+        itemCount: Array.isArray(order.items) ? order.items.reduce((n: number, item: any) => n + (Number(item.quantity) || 0), 0) : 0,
+        source: 'website' as const,
+      })),
+  ], [sales, websiteOrders]);
+  const todayYmd = new Date().toLocaleDateString('en-CA');
+  const upcomingDeliveryCount = calendarDeliveries.filter(d => d.date >= todayYmd && d.date <= new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-CA')).length;
+  const pinnedUpcomingCount = reminders.filter(r => (r.important || r.kind === 'important') && new Date(r.startsAt).getTime() >= new Date(new Date().setHours(0, 0, 0, 0)).getTime()).length;
+
+  const upcomingReminders = React.useMemo(() => reminders.filter(reminder => new Date(reminder.startsAt).getTime() >= Date.now()).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, 6), [reminders]);
+
+  const calculate = (left: number, right: number, operator: string) => {
+    if (operator === '+') return left + right;
+    if (operator === '−') return left - right;
+    if (operator === '×') return left * right;
+    if (operator === '÷') return right === 0 ? NaN : left / right;
+    return right;
+  };
+
+  const calculatorPress = (key: string) => {
+    if (/^\d$/.test(key) || key === '.' || key === '00') {
+      setCalculatorDisplay(current => {
+        const value = calculatorReplaceDisplay ? '' : current;
+        if (key === '.' && value.includes('.')) return value || '0';
+        if (key === '.' && (!value || value === '0')) return '0.';
+        if (key === '00') return !value || value === '0' ? '0' : `${value}00`;
+        return `${value === '0' ? '' : value}${key}` || '0';
+      });
+      setCalculatorReplaceDisplay(false);
+      if (calculatorAccumulator === null && calculatorHistory) setCalculatorHistory('');
+      return;
+    }
+    if (key === 'C') {
+      setCalculatorDisplay('0');
+      setCalculatorAccumulator(null);
+      setCalculatorOperator(null);
+      setCalculatorReplaceDisplay(false);
+      setCalculatorHistory('');
+      return;
+    }
+    if (key === '⌫') {
+      if (calculatorReplaceDisplay) return;
+      setCalculatorDisplay(current => current.length > 1 ? current.slice(0, -1) : '0');
+      return;
+    }
+    const current = Number(calculatorDisplay);
+    if (!Number.isFinite(current)) return;
+    if (key === '%') {
+      const pct = calculatorAccumulator !== null && calculatorOperator
+        ? (calculatorAccumulator * current) / 100
+        : current / 100;
+      setCalculatorDisplay(Number.isFinite(pct) ? String(Number(pct.toFixed(8))) : 'Error');
+      setCalculatorReplaceDisplay(false);
+      return;
+    }
+    if (key === '=') {
+      if (calculatorAccumulator === null || !calculatorOperator) return;
+      const result = calculate(calculatorAccumulator, current, calculatorOperator);
+      setCalculatorHistory(`${calculatorAccumulator} ${calculatorOperator} ${current} =`);
+      setCalculatorDisplay(Number.isFinite(result) ? String(Number(result.toFixed(8))) : 'Error');
+      setCalculatorAccumulator(null);
+      setCalculatorOperator(null);
+      setCalculatorReplaceDisplay(true);
+      return;
+    }
+    if (calculatorAccumulator !== null && calculatorOperator && !calculatorReplaceDisplay) {
+      const result = calculate(calculatorAccumulator, current, calculatorOperator);
+      if (!Number.isFinite(result)) {
+        setCalculatorDisplay('Error');
+        setCalculatorAccumulator(null);
+        setCalculatorOperator(null);
+        setCalculatorReplaceDisplay(true);
+        return;
+      }
+      setCalculatorAccumulator(result);
+      setCalculatorDisplay(String(Number(result.toFixed(8))));
+    } else {
+      setCalculatorAccumulator(current);
+    }
+    setCalculatorOperator(key);
+    setCalculatorReplaceDisplay(true);
+  };
+
+  const addReminder = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!reminderTitle.trim() || !reminderDate) return;
+    setReminders(current => [...current, { id: makeId(), title: reminderTitle.trim(), startsAt: new Date(reminderDate).toISOString(), note: reminderNote.trim() }].sort((a, b) => a.startsAt.localeCompare(b.startsAt)));
+    setReminderTitle('');
+    setReminderDate('');
+    setReminderNote('');
+    setToast('Reminder saved on this device.');
+  };
+
+  /** Total quantity of a product across all its cart lines (variants count together for stock). */
+  const cartQtyOf = (productId: string, lines: LineItem[] = cart) => lines.filter(item => item.productId === productId).reduce((sum, item) => sum + item.quantity, 0);
+
+  /** Adds a line chosen in the options popup (variant / add-ons / note). */
+  const addConfiguredLine = (p: Product, chosen: ConfiguredItem) => {
+    const tracksStock = p.tracksStock !== false;
+    if (tracksStock && cartQtyOf(p.id) + chosen.quantity > p.stock) {
+      setToast(`Only ${p.stock} ${p.stockUnit || 'units'} of ${p.name} are in stock.`);
+      return;
+    }
+    const addonKey = chosen.addons.map(a => a.name).join('|');
+    setCart(prev => {
+      const same = prev.find(item => item.productId === p.id && item.lineId && item.name === chosen.displayName && (item.note || '') === chosen.note && (item.addons || []).map(a => a.name).join('|') === addonKey);
+      if (same) return prev.map(item => item === same ? { ...item, quantity: item.quantity + chosen.quantity } : item);
+      return [...prev, {
+        productId: p.id,
+        lineId: makeId(),
+        name: chosen.displayName,
+        quantity: chosen.quantity,
+        price: chosen.unitPrice,
+        hsn: p.hsn,
+        unit: tracksStock ? (p.stockUnit || 'pcs') : 'svc',
+        ...(chosen.variant ? { variant: chosen.variant.name } : {}),
+        ...(chosen.addons.length ? { addons: chosen.addons } : {}),
+        ...(chosen.note ? { note: chosen.note } : {}),
+      }];
+    });
+    setOptionsProduct(null);
+  };
+
+  const addToCart = (p: Product) => {
+    if (p.variants?.length || p.addons?.length) {
+      if (p.tracksStock !== false && p.stock <= 0) { setToast(`${p.name} is out of stock.`); return; }
+      setOptionsProduct(p);
+      return;
+    }
+    const step = p.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
+    const tracksStock = p.tracksStock !== false;
+    if (tracksStock && p.stock <= 0) {
+      setToast(`${p.name} is out of stock.`);
+      return;
+    }
+    setCart(prev => {
+      const existing = prev.find(item => item.productId === p.id && !item.lineId);
+      if (existing) {
+        if (tracksStock && cartQtyOf(p.id, prev) + step > p.stock) {
+          setToast(`Only ${p.stock} ${p.stockUnit || 'units'} of ${p.name} are in stock.`);
+          return prev;
+        }
+        return prev.map(item => item === existing ? { ...item, quantity: item.quantity + step } : item);
+      }
+      return [...prev, { productId: p.id, name: p.name, quantity: tracksStock ? Math.min(step, p.stock) : step, price: p.price, hsn: p.hsn, unit: tracksStock ? (p.stockUnit || 'pcs') : 'svc' }];
+    });
+  };
+
+  /** Changes one cart line's quantity. `key` is the line key (lineId, or productId for plain lines). */
+  const setQuantity = (key: string, delta: number) => {
+    const line = cart.find(item => lineKeyOf(item) === key);
+    const product = products.find(item => item.id === (line?.productId ?? key));
+    const step = product?.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
+    setCart(prev => prev.map(item => {
+      if (lineKeyOf(item) !== key) return item;
+      const nextQuantity = Math.round((item.quantity + delta * step) * 1000) / 1000;
+      const otherLines = cartQtyOf(item.productId, prev) - item.quantity;
+      if (delta > 0 && product?.tracksStock !== false && otherLines + nextQuantity > (product?.stock ?? Infinity)) {
+        setToast(`Only ${product?.stock} ${product?.stockUnit || 'units'} are in stock.`);
+        return item;
+      }
+      return { ...item, quantity: nextQuantity };
+    }).filter(item => item.quantity > 0));
+  };
+
+  // Petpooja-style Hold / Running Tables & KOT helpers
+  const holdCurrentBill = (printKotToo = false) => {
+    if (!hasBillableItems) {
+      notify('warning', 'Cart is empty', 'Add items before putting a bill on hold.');
+      return;
+    }
+    const label = (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${heldOrders.length + 1}`;
+    const held: HeldOrder = {
+      id: makeId(),
+      label,
+      createdAt: new Date().toISOString(),
+      orderType,
+      tableNumber: tableNumber.trim() || undefined,
+      customer: customer.trim(),
+      phone: phone.trim(),
+      note: note.trim(),
+      ...(deliveryDate ? { deliveryDate } : {}),
+      ...(customerAddress.trim() ? { deliveryAddress: customerAddress.trim() } : {}),
+      ...(customisationDescription.trim() ? { customisationDescription: customisationDescription.trim() } : {}),
+      ...(customisationChargeAmount > 0 ? { customisationCharge: customisationChargeAmount } : {}),
+      ...(customisationImage ? { customisationImage } : {}),
+      ...(isPreorder && advanceAmount !== '' ? { advanceAmount } : {}),
+      items: cart,
+      discount,
+      discountMode,
+      websiteOrderId: billingWebsiteOrderId || undefined,
+    };
+    if (printKotToo) {
+      // Running tables: send the kitchen only what is new since the last KOT.
+      const newLines = held.items
+        .map(item => ({ ...item, quantity: Math.round((item.quantity - (item.kotQty || 0)) * 1000) / 1000 }))
+        .filter(item => item.quantity > 0);
+      if (newLines.length) {
+        const isAddOn = held.items.some(item => (item.kotQty || 0) > 0);
+        try {
+          printKitchenOrderTicket({
+            orderNumber: label,
+            orderDate: new Date().toISOString(),
+            customer: { name: held.customer || 'Walk-in' },
+            orderType: held.orderType,
+            tableNumber: held.tableNumber,
+            items: newLines,
+            note: held.note,
+            ...(isAddOn ? { kotTitle: 'ADDED ITEMS' } : {}),
+          }, { paperWidth, shopName: shop.name });
+        } catch {
+          /* ignore popup */
+        }
+        recordAudit('kot.printed', `${label}: ${newLines.length} line(s) sent to kitchen${isAddOn ? ' (added items)' : ''}`);
+        held.items = held.items.map(item => ({ ...item, kotQty: item.quantity }));
+      } else {
+        notify('info', 'Kitchen already has everything', 'No new items since the last KOT.');
+      }
+    }
+    setHeldOrders(prev => [held, ...prev]);
+    setCart([]);
+    setCustomer('');
+    setPhone('');
+    setNote('');
+    setTableNumber('');
+    setCustomerAddress('');
+    setDeliveryDate('');
+    setCustomisationDescription('');
+    setCustomisationCharge('');
+    setCustomisationImage('');
+    setAdvanceAmount('');
+    setDiscount(0);
+    setCashTendered('');
+    setBillingWebsiteOrderId(null);
+    setBillingWebsiteOrderNumber(null);
+    setMobileCartOpen(false);
+    notify('success', `Saved "${label}"`, 'Recall it anytime from the Running / Held bar at the top.');
+  };
+
+  const resumeHeldOrder = (heldId: string) => {
+    const target = heldOrders.find(h => h.id === heldId);
+    if (!target) return;
+    if (cart.length) {
+      const autoHold: HeldOrder = {
+        id: makeId(),
+        label: (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${heldOrders.length + 1}`,
+        createdAt: new Date().toISOString(),
+        orderType,
+        tableNumber: tableNumber.trim() || undefined,
+        customer: customer.trim(),
+        phone: phone.trim(),
+        note: note.trim(),
+        ...(deliveryDate ? { deliveryDate } : {}),
+        ...(customerAddress.trim() ? { deliveryAddress: customerAddress.trim() } : {}),
+        ...(customisationDescription.trim() ? { customisationDescription: customisationDescription.trim() } : {}),
+        ...(customisationChargeAmount > 0 ? { customisationCharge: customisationChargeAmount } : {}),
+        ...(customisationImage ? { customisationImage } : {}),
+        ...(isPreorder && advanceAmount !== '' ? { advanceAmount } : {}),
+        items: cart,
+        discount,
+        discountMode,
+        websiteOrderId: billingWebsiteOrderId || undefined,
+      };
+      setHeldOrders(prev => [autoHold, ...prev.filter(h => h.id !== heldId)]);
+    } else {
+      setHeldOrders(prev => prev.filter(h => h.id !== heldId));
+    }
+    setCart(target.items);
+    setOrderType(target.orderType || industry.orderTypes[0] || 'Counter sale');
+    setTableNumber(target.tableNumber || '');
+    setCustomer(target.customer || '');
+    setPhone(target.phone || '');
+    setNote(target.note || '');
+    setDeliveryDate(target.deliveryDate || '');
+    setCustomerAddress(target.deliveryAddress || '');
+    setCustomisationDescription(target.customisationDescription || '');
+    setCustomisationCharge(target.customisationCharge ? String(Math.round(target.customisationCharge)) : '');
+    setCustomisationImage(target.customisationImage || '');
+    setAdvanceAmount(target.advanceAmount ?? '');
+    setDiscount(target.discount || 0);
+    setDiscountMode(target.discountMode || 'flat');
+    setCashTendered('');
+    setBillingWebsiteOrderId(target.websiteOrderId || null);
+    setBillingWebsiteOrderNumber(null);
+    setTab('billing');
+    notify('info', `Resumed "${target.label}"`, 'Add more items or complete the bill.');
+  };
+
+  const discardHeldOrder = (heldId: string) => {
+    setHeldOrders(prev => prev.filter(h => h.id !== heldId));
+  };
+
+  /** Kitchen note on one cart line. A noted line no longer merges with plain lines. */
+  const setLineNote = (key: string, value: string) => {
+    setCart(prev => prev.map(item => lineKeyOf(item) === key ? { ...item, lineId: item.lineId || makeId(), note: value.trim() || undefined } : item));
+  };
+
+  /** Cancel (void) a bill with a reason: stock comes back, the bill stays in history, totals skip it. */
+  const voidSale = (saleId: string) => {
+    const target = sales.find(s => s.id === saleId);
+    if (!target || target.status === 'void') return;
+    const reason = window.prompt(`Cancel bill ${target.number} (${money(target.total)})?\nEnter the reason:`, '');
+    if (reason === null) return;
+    if (!reason.trim()) { notify('warning', 'Reason needed', 'Enter why this bill is being cancelled.'); return; }
+    const at = new Date().toISOString();
+    const returned = new Map<string, number>();
+    target.items.forEach(item => returned.set(item.productId, (returned.get(item.productId) || 0) + item.quantity));
+    setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: reason.trim(), voidedAt: at, sync: 'pending' } : s));
+    setProducts(current => current.map(p => {
+      const qty = returned.get(p.id);
+      return qty && p.tracksStock !== false ? {
+        ...p,
+        stock: p.stock + qty,
+        stockMovements: [...(p.stockMovements || []), { id: makeId(), date: at, direction: 'IN' as const, quantity: qty, reason: `Cancelled bill ${target.number}` }],
+      } : p;
+    }));
+    recordAudit('sale.voided', `${target.number} cancelled · ${reason.trim()}`, { ref: target.number, amount: target.total });
+    notify('success', `Bill ${target.number} cancelled`, 'Stock returned. It stays in history but is not counted in sales.');
+  };
+
+  const runningTables = React.useMemo<RunningTable[]>(() => heldOrders
+    .filter(order => order.tableNumber)
+    .map(order => ({
+      id: order.id,
+      tableNumber: order.tableNumber!,
+      amount: order.items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+      itemCount: order.items.length,
+      createdAt: order.createdAt,
+      unsentKot: order.items.filter(item => item.quantity > (item.kotQty || 0)).length,
+    })), [heldOrders]);
+
+  /** Tap a table: open its running order, or start a new dine-in bill for it. */
+  const openTable = (table: string) => {
+    const running = heldOrders.find(order => order.tableNumber === table);
+    setShowTables(false);
+    if (running) { resumeHeldOrder(running.id); return; }
+    if (cart.length && tableNumber.trim() !== table) holdCurrentBill(false);
+    setOrderType(industry.orderTypes.find(type => /dine/i.test(type)) || industry.orderTypes[0] || 'Dine-in');
+    setTableNumber(table);
+    setTab('billing');
+  };
+
+  const updateWebsiteOrderStatus = React.useCallback(async (
+    orderId: string,
+    orderStatus: PendingWebsiteUpdate['orderStatus'],
+    paymentStatus?: PendingWebsiteUpdate['paymentStatus'],
+  ) => {
+    if (String(orderId).startsWith('imp-')) {
+      // Imported from a file: there is no website to notify, just update it here.
+      setImportedWebsiteOrders(current => current.map(o => (o.id === orderId ? { ...o, ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) } : o)));
+      notify('success', 'Order updated', `Status: ${orderStatus || ''}${paymentStatus ? ` · ${paymentStatus}` : ''}`);
+      return;
+    }
+    setWorkingWebsiteOrderId(orderId);
+    // Update local cached website order immediately so UI reflects the work offline too
+    setWebsiteOrders(current => {
+      const next = current.map(o => o.id === orderId ? { ...o, ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) } : o);
+      void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+      return next;
+    });
+
+    if (!online || posSessionMode !== 'online') {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
+      notify('offline', 'Saved locally for website sync', 'This website order update will sync automatically once internet returns.');
+      setWorkingWebsiteOrderId(null);
+      return;
+    }
+    try {
+      const updated = await ApiClient.patch<any>(`/orders/${orderId}/status`, { ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) });
+      setWebsiteOrders(current => {
+        const next = current.map(o => o.id === orderId ? updated : o);
+        void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+        return next;
+      });
+      notify('success', 'Website order updated', `Status: ${orderStatus || updated.orderStatus}${paymentStatus ? ` · ${paymentStatus}` : ''}`);
+    } catch (err) {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
+      notify('warning', 'Queued for website sync', err instanceof Error ? err.message : 'Will retry syncing status shortly.');
+    } finally {
+      setWorkingWebsiteOrderId(null);
+    }
+  }, [activeTenantId, online, posSessionMode, notify]);
+
+  const generateWebsiteCloudInvoice = React.useCallback(async (order: any) => {
+    if (String(order?.id || '').startsWith('imp-')) {
+      const printableImported = websiteOrderToPrintableSale(order);
+      setInvoiceViewer({ sale: printableImported, mode: invoiceTemplate, title: `Website Bill · ${printableImported.number}` });
+      return;
+    }
+    setWorkingWebsiteOrderId(order.id);
+    const printable = websiteOrderToPrintableSale(order);
+    if (!online || posSessionMode !== 'online') {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: order.id, generateInvoice: true, createdAt: new Date().toISOString() }]);
+      setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Website Bill · ${printable.number}` });
+      notify('offline', 'Opened offline website bill', 'Cloud tax invoice generation is queued until you are back online.');
+      setWorkingWebsiteOrderId(null);
+      return;
+    }
+    try {
+      const invoice = await ApiClient.post<any>(`/orders/${order.id}/generate-invoice`);
+      await refreshWebsiteOrders();
+      const updatedPrintable: PrintableSale = { ...printable, number: invoice?.invoiceNumber || printable.number };
+      setInvoiceViewer({ sale: updatedPrintable, mode: invoiceTemplate, title: `Invoice · ${updatedPrintable.number}` });
+      notify('success', `Invoice ${updatedPrintable.number} ready`, 'Linked to your website order.');
+    } catch (err) {
+      // Even if cloud BusinessProfile isn't filled yet, still open the formatted POS bill
+      setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Website Bill · ${printable.number}` });
+      notify('warning', 'Opened local bill preview', err instanceof Error ? err.message : 'Could not create cloud invoice; previewing local bill.');
+    } finally {
+      setWorkingWebsiteOrderId(null);
+    }
+  }, [online, posSessionMode, invoiceTemplate, refreshWebsiteOrders, notify]);
+
+  const billWebsiteOrderInPos = (order: any) => {
+    const orderItems = Array.isArray(order?.items) ? order.items : [];
+    const mappedCart: LineItem[] = orderItems.map((item: any) => {
+      const matched = products.find(p =>
+        (item.productId && p.id === item.productId) ||
+        (item.sku && p.hsn && p.hsn === item.sku) ||
+        p.name.toLowerCase() === String(item.name || '').toLowerCase()
+      );
+      return {
+        productId: matched?.id || String(item.productId || item.id || makeId()),
+        name: String(item.name || matched?.name || 'Website item'),
+        quantity: Number(item.quantity || 1),
+        price: Number(item.unitPrice ?? item.price ?? matched?.price ?? 0),
+        hsn: item.sku || matched?.hsn || '',
+        unit: matched?.stockUnit || 'pcs',
+      };
+    });
+    setCart(mappedCart);
+    setCustomer(String(order?.customer?.name || 'Website customer'));
+    setPhone(String(order?.customer?.phone || order?.customer?.mobile || ''));
+    setNote(`Website Order ${order?.orderNumber || ''}`.trim());
+    setOrderType(industry.orderTypes.find(t => /delivery|takeaway/i.test(t)) || industry.orderTypes[0] || 'Counter sale');
+    setDiscount(Number(order?.discountTotal || 0));
+    setDiscountMode('flat');
+    setCashTendered('');
+    setBillingWebsiteOrderId(String(order.id));
+    setBillingWebsiteOrderNumber(String(order.orderNumber || order.id));
+    setTab('billing');
+    notify('info', `Loaded ${order?.orderNumber || 'website order'} into billing`, 'Review items, collect payment, and complete the bill.');
+  };
+
+  // Complete & Save Bill Offline
+  /** Opens the checkout popup at the first step that still needs input. */
+  const openCheckout = (step?: 'customer' | 'delivery' | 'payment') => {
+    const phoneOk = phone.replace(/\D/g, '').length >= 10;
+    const first = step
+      || ((isPreorder && (!customer.trim() || !phoneOk)) || !customerGstinValid ? 'customer'
+        : isPreorder && !deliveryDate ? 'delivery'
+        : 'payment');
+    setCheckoutStep(first);
+    setCheckoutOpen(true);
+  };
+
+  const finishSale = async () => {
+    if (!hasBillableItems || saleInProgress.current) return;
+    if (isPreorder && (!customer.trim() || phone.replace(/\D/g, '').length < 10)) {
+      notify('warning', 'Customer details needed', 'A pre-order needs the customer name and a 10-digit phone number.');
+      openCheckout('customer');
+      return;
+    }
+    if (!customerGstinValid) {
+      notify('warning', 'Check the customer GSTIN', 'A GSTIN has 15 characters, like 33ABCDE1234F1Z5. Fix it or leave it empty for a B2C bill.');
+      return;
+    }
+    if (isPreorder && !deliveryDate) {
+      notify('warning', 'Select delivery date', 'Choose the delivery date for this preorder sale.');
+      return;
+    }
+    const isSplit = method === 'Split';
+    if (isSplit && amountCollectedNow > 0 && (splitParts.length < 1 || Math.abs(splitRemaining(amountCollectedNow, splitParts)) >= 0.01)) {
+      notify('warning', 'Split payment doesn’t match the amount collected', `Enter amounts that add up to ${money(amountCollectedNow)}.`);
+      return;
+    }
+    saleInProgress.current = true;
+    setSavingSale(true);
+    const date = new Date().toISOString();
+    const effectiveMethodLabel = amountCollectedNow === 0 ? 'Unpaid (On Delivery)' : isSplit ? describePayments(splitParts, money) : method;
+    // Unique, consecutive per-day invoice series (GST Rule 46: ≤16 chars, unique per financial year)
+    const datePrefix = `INV-${date.slice(2, 10).replaceAll('-', '')}-`;
+    const nextSeq = sales.reduce((max, s) => {
+      if (!s.number?.startsWith(datePrefix)) return max;
+      const seq = Number(s.number.slice(datePrefix.length));
+      return Number.isFinite(seq) && seq > max ? seq : max;
+    }, 0) + 1;
+    const number = `${datePrefix}${String(nextSeq).padStart(3, '0')}`;
+    const linkedWebsiteId = billingWebsiteOrderId || undefined;
+    const cleanAddr = customerAddress.trim();
+    const cleanCustomDesc = customisationDescription.trim();
+    const sale: Sale = {
+      id: makeId(),
+      number,
+      date,
+      ...(isPreorder ? { orderDate: todayIsoDate, deliveryDate } : {}),
+      customer: customer.trim() || 'Walk-in customer',
+      phone: phone.trim(),
+      items: cart,
+      subtotal,
+      discount: discountAmount,
+      taxRate: taxEnabled ? taxRate : 0,
+      gst,
+      total,
+      paid: amountCollectedNow,
+      ...(isPreorder ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
+      method: amountCollectedNow === 0 ? 'Unpaid (Book)' : isSplit ? 'Split' : method,
+      ...(isSplit && amountCollectedNow > 0 ? { payments: splitParts } : {}),
+      note: note.trim(),
+      pickup: deliveryDate || pickup,
+      orderType,
+      ...(industry.key === 'restaurant' && tableNumber.trim() ? { tableNumber: tableNumber.trim() } : {}),
+      ...(resolvedCustomerState ? { placeOfSupply: `${resolvedCustomerState.name} (${resolvedCustomerState.code})` } : {}),
+      isInterstate: isInterstateSale,
+      ...(customerGstinClean ? { customerGstin: customerGstinClean } : {}),
+      ...(cleanAddr ? { customerAddress: cleanAddr, deliveryAddress: cleanAddr } : {}),
+      ...(cleanCustomDesc ? { customisationDescription: cleanCustomDesc } : {}),
+      ...(customisationChargeAmount > 0 ? { customisationCharge: customisationChargeAmount } : {}),
+      ...(customisationImage ? { customisationImage } : {}),
+      ...(linkedWebsiteId ? { websiteOrderId: linkedWebsiteId } : {}),
+      sync: 'pending',
+    };
+    const nextAudit = appendAudit(auditLog, {
+      action: 'sale.created',
+      summary: `${number} · ${sale.customer} · ${sale.items.length} item${sale.items.length === 1 ? '' : 's'} · ${effectiveMethodLabel}`,
+      actor: auditActor,
+      ref: number,
+      amount: amountCollectedNow,
+    });
+
+    const nextSales = [sale, ...sales];
+    const nextProducts = products.map(p => {
+      const soldQty = cartQtyOf(p.id);
+      return soldQty > 0 && p.tracksStock !== false ? {
+        ...p,
+        stock: Math.max(0, p.stock - soldQty),
+        stockMovements: [...(p.stockMovements || []), {
+          id: makeId(), date, direction: 'OUT' as const, quantity: soldQty,
+          reason: `Offline sale ${number}`,
+        }],
+      } : p;
+    });
+
+    try {
+      const mode = await saveOfflinePosData({ products: nextProducts, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+      setStorageMode(mode);
+    } catch (error) {
+      notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.');
+      saleInProgress.current = false;
+      setSavingSale(false);
+      return;
+    }
+
+    setSales(nextSales);
+    setProducts(nextProducts);
+    setAuditLog(nextAudit);
+    setCart([]);
+    setCustomer('');
+    setPhone('');
+    setNote('');
+    setPickup('');
+    setOrderType(industry.orderTypes[0] || 'Counter sale');
+    setTableNumber('');
+    setCustomerState('');
+    setCustomerGstin('');
+    setCustomerAddress('');
+    setDeliveryDate('');
+    setCustomisationDescription('');
+    setCustomisationCharge('');
+    setCustomisationImage('');
+    setAdvanceAmount('');
+    setDiscount(0);
+    setDiscountMode('flat');
+    setCashTendered('');
+    setSplitParts([]);
+    if (isSplit) setMethod('UPI');
+    setBillingWebsiteOrderId(null);
+    setBillingWebsiteOrderNumber(null);
+    setMobileCartOpen(false);
+    setCompletedSale(sale);
+    void saveInvoiceToLaptop(sale);
+
+    if (linkedWebsiteId && isImportedOrderId(linkedWebsiteId)) {
+      patchImportedOrder(linkedWebsiteId, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' });
+    } else if (linkedWebsiteId) {
+      setWebsiteOrders(current => {
+        const next = current.map(o => o.id === linkedWebsiteId ? { ...o, orderStatus: 'DELIVERED', paymentStatus: 'PAID' } : o);
+        void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+        return next;
+      });
+      if (online && posSessionMode === 'online') {
+        void Promise.allSettled([
+          ApiClient.post(`/orders/${linkedWebsiteId}/generate-invoice`),
+          ApiClient.patch(`/orders/${linkedWebsiteId}/status`, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' }),
+        ]).then(() => refreshWebsiteOrders());
+      } else {
+        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: linkedWebsiteId, orderStatus: 'DELIVERED', paymentStatus: 'PAID', generateInvoice: true, createdAt: date }]);
+      }
+    }
+    notify(
+      'success',
+      isPreorder ? `Preorder ${number} booked` : `Bill ${number} saved`,
+      isPreorder
+        ? `Total ${money(total)} · Advance ${money(amountCollectedNow)} · Balance ${money(preorderBalance)} (Delivery ${deliveryDate}).`
+        : online && posSessionMode === 'online'
+          ? `${money(total)} received via ${effectiveMethodLabel}. Syncing to the cloud in the background.`
+          : `${money(total)} received via ${effectiveMethodLabel}. Saved securely on this device — it will sync when you’re back online.`,
+    );
+    if (autoPrintOnComplete === 'bill') {
+      try {
+        printInvoiceDocument(sale, shop, { template: invoiceTemplate, paperWidth });
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
+      }
+    } else if (autoPrintOnComplete === 'kot-and-bill') {
+      try {
+        printKotAndBill(sale, shop, { paperWidth });
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print KOT & bill.');
+      }
+    }
+    saleInProgress.current = false;
+    setSavingSale(false);
+  };
+
+  const settlePreorderBalance = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!collectBalanceSale) return;
+    const due = roundMoney(collectBalanceSale.balanceDue ?? Math.max(0, collectBalanceSale.total - collectBalanceSale.paid));
+    const collected = roundMoney(Math.min(due, Math.max(0, Number(collectBalanceAmount || 0))));
+    if (collected <= 0) {
+      notify('warning', 'Enter payment amount', 'Enter an amount greater than zero.');
+      return;
+    }
+    const nextPaid = roundMoney(collectBalanceSale.paid + collected);
+    const nextBalance = roundMoney(Math.max(0, collectBalanceSale.total - nextPaid));
+    const updatedSale: Sale = {
+      ...collectBalanceSale,
+      customer: customerLabel(collectBalanceSale.customer),
+      paid: nextPaid,
+      balanceDue: nextBalance,
+      method: collectBalanceSale.paid === 0 ? collectBalanceMethod : `${collectBalanceSale.method} + ${collectBalanceMethod}`,
+      sync: 'pending',
+    };
+    const nextSales = sales.map(s => (s.id === collectBalanceSale.id ? updatedSale : s));
+    const nextAudit = appendAudit(auditLog, {
+      action: 'sale.created',
+      summary: `Balance payment ${money(collected)} via ${collectBalanceMethod} on ${collectBalanceSale.number} (Balance left: ${money(nextBalance)})`,
+      actor: auditActor,
+      ref: collectBalanceSale.number,
+      amount: collected,
+    });
+    const mode = await saveOfflinePosData({ products, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    setStorageMode(mode);
+    setSales(nextSales);
+    setAuditLog(nextAudit);
+    setCollectBalanceSale(null);
+    setCollectBalanceAmount('');
+    setCompletedSale(updatedSale);
+    notify('success', `Collected ${money(collected)}`, nextBalance === 0 ? `${updatedSale.number} is now fully paid.` : `Remaining balance: ${money(nextBalance)}.`);
+  };
+
+  const resetProductForm = () => {
+    setEditingProductId(null);
+    setNewProdName('');
+    setNewProdCategory(industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery' : 'General');
+    setNewProdPrice('');
+    setNewProdStock(50);
+    setNewProdTracksStock(false);
+    setNewProdHsn('');
+    setNewProdEmoji('🏷️');
+    setNewProdUnit('pcs');
+    setNewProdPurchaseDate(new Date().toISOString().slice(0, 10));
+    setNewProdPurchasePrice('');
+    setNewProdWeight('');
+    setNewProdExtra('');
+    setNewProdVariants('');
+    setNewProdAddons('');
+    setNewProdBill(undefined);
+  };
+
+  const openEditProduct = (product: Product) => {
+    setEditingProductId(product.id);
+    setNewProdName(product.name);
+    setNewProdCategory(product.category);
+    setNewProdPrice(product.price);
+    setNewProdStock(product.stock);
+    setNewProdTracksStock(product.tracksStock !== false);
+    setNewProdHsn(product.hsn || '');
+    setNewProdEmoji(product.emoji);
+    setNewProdUnit(product.stockUnit || 'pcs');
+    setNewProdPurchaseDate(product.purchaseDate || '');
+    setNewProdPurchasePrice(product.purchasePrice ?? '');
+    setNewProdWeight(product.weight || '');
+    setNewProdExtra(product.extra || '');
+    setNewProdVariants(formatOptions(product.variants));
+    setNewProdAddons(formatOptions(product.addons));
+    setNewProdBill(product.purchaseBill);
+    setAddProductModalOpen(true);
+  };
+
+  // Add or edit products locally, recording any manual stock adjustment in the ledger.
+  const handleAddProductSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProdName.trim() || typeof newProdPrice !== 'number' || !Number.isFinite(newProdPrice) || newProdPrice < 0 || (newProdTracksStock && (typeof newProdStock !== 'number' || !Number.isFinite(newProdStock) || newProdStock < 0))) {
+      setToast(newProdTracksStock ? 'Enter a name, valid price, and stock quantity.' : 'Enter a service name and valid price.');
+      return;
+    }
+
+    if (editingProductId) {
+      const existing = products.find(product => product.id === editingProductId);
+      if (!existing) {
+        setToast('This product is no longer in the catalog.');
+        setEditingProductId(null);
+        return;
+      }
+      const nextStock = newProdTracksStock ? Number(newProdStock) : existing.stock;
+      const stockDifference = newProdTracksStock ? nextStock - existing.stock : 0;
+      const stockMovements = [...(existing.stockMovements || [])];
+      if (stockDifference !== 0) {
+        stockMovements.push({
+          id: makeId(), date: new Date().toISOString(), direction: stockDifference > 0 ? 'IN' : 'OUT',
+          quantity: Math.abs(stockDifference), reason: 'Stock level changed while editing product',
+        });
+      }
+      const updated: Product = {
+        ...existing,
+        name: newProdName.trim(),
+        category: newProdCategory.trim() || 'General',
+        price: Number(newProdPrice),
+        stock: nextStock,
+        tracksStock: newProdTracksStock,
+        hsn: newProdHsn.trim() || undefined,
+        emoji: newProdEmoji || '🏷️',
+        stockUnit: newProdUnit,
+        purchaseDate: newProdPurchaseDate || undefined,
+        purchasePrice: Number(newProdPurchasePrice || 0),
+        weight: newProdWeight.trim() || undefined,
+        extra: newProdExtra.trim() || undefined,
+        variants: parseOptions(newProdVariants).length ? parseOptions(newProdVariants) : undefined,
+        addons: parseOptions(newProdAddons).length ? parseOptions(newProdAddons) : undefined,
+        purchaseBill: newProdBill,
+        stockMovements,
+      };
+      setProducts(current => current.map(product => product.id === updated.id ? updated : product));
+      setAddProductModalOpen(false);
+      resetProductForm();
+      setToast(`Updated ${updated.name}; stock history saved.`);
+      recordAudit('product.updated', `${updated.name} edited`);
+      return;
+    }
+
+    const newProduct: Product = {
+      id: makeId(),
+      name: newProdName.trim(),
+      category: newProdCategory.trim() || 'General',
+      price: Number(newProdPrice),
+      stock: newProdTracksStock && typeof newProdStock === 'number' ? newProdStock : 0,
+      tracksStock: newProdTracksStock,
+      emoji: newProdEmoji || '🏷️',
+      color: '#f0fdf4',
+      hsn: newProdHsn.trim() || undefined,
+      stockUnit: newProdUnit,
+      purchaseDate: newProdPurchaseDate || undefined,
+      purchasePrice: Number(newProdPurchasePrice || 0),
+      weight: newProdWeight.trim() || undefined,
+      extra: newProdExtra.trim() || undefined,
+      ...(parseOptions(newProdVariants).length ? { variants: parseOptions(newProdVariants) } : {}),
+      ...(parseOptions(newProdAddons).length ? { addons: parseOptions(newProdAddons) } : {}),
+      ...(newProdBill ? { purchaseBill: newProdBill } : {}),
+      stockMovements: newProdTracksStock && newProdStock ? [{
+        id: makeId(), date: new Date().toISOString(), direction: 'IN',
+        quantity: Number(newProdStock), reason: 'Opening stock',
+      }] : [],
+    };
+
+    setProducts(prev => [newProduct, ...prev]);
+    setAddProductModalOpen(false);
+    resetProductForm();
+    setToast(`✓ Added product: ${newProduct.name}`);
+    recordAudit('product.created', `${newProduct.name} at ${money(newProduct.price)}`);
+  };
+
+  const handlePurchaseBillUpload = async (file?: File) => {
+    if (!file) { setNewProdBill(undefined); return; }
+    if (file.size > 8 * 1024 * 1024) {
+      setToast('Purchase bill must be 8 MB or smaller.');
+      return;
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read bill file.'));
+      reader.onerror = () => reject(new Error('Could not read bill file.'));
+      reader.readAsDataURL(file);
+    });
+    setNewProdBill({ name: file.name, type: file.type || 'application/octet-stream', dataUrl });
+  };
+
+  const handleCustomisationFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const compressed = await resizeCustomisationImage(file);
+      setCustomisationImage(compressed);
+    } catch (err) {
+      notify('error', 'Image upload failed', err instanceof Error ? err.message : 'Choose a valid image file.');
+    }
+  };
+
+  const saveStockMovement = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!stockModalProduct || typeof stockChange !== 'number' || !Number.isFinite(stockChange) || stockChange <= 0) {
+      setToast('Enter a valid stock quantity greater than zero.');
+      return;
+    }
+    const product = products.find(item => item.id === stockModalProduct.id);
+    if (!product) return;
+    if (stockDirection === 'OUT' && stockChange > product.stock) {
+      setToast(`Cannot remove ${stockChange}; only ${product.stock} ${product.stockUnit || 'units'} are in stock.`);
+      return;
+    }
+    const movement = {
+      id: makeId(), date: new Date().toISOString(), direction: stockDirection,
+      quantity: stockChange, reason: stockReason.trim() || (stockDirection === 'IN' ? 'Stock received' : 'Manual stock adjustment'),
+    };
+    const nextProducts = products.map(item => item.id === product.id ? {
+      ...item,
+      stock: Math.max(0, item.stock + (stockDirection === 'IN' ? stockChange : -stockChange)),
+      stockMovements: [...(item.stockMovements || []), movement],
+    } : item);
+    try {
+      const mode = await saveOfflinePosData({ products: nextProducts, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+      setStorageMode(mode);
+      setProducts(nextProducts);
+      setToast(`${stockDirection === 'IN' ? 'Stock received' : 'Stock removed'} · ${product.name}: ${stockChange} ${product.stockUnit || 'units'}`);
+      recordAudit('stock.moved', `${stockDirection} ${stockChange} ${product.stockUnit || 'units'} · ${product.name} · ${stockReason.trim() || 'manual'}`);
+      setStockModalProduct(null);
+      setStockChange('');
+      setStockReason('Purchase / restock');
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not save stock movement.');
+    }
+  };
+
+  // Download Helper
+  const download = (filename: string, content: string, type: string) => {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // Export Sales Report to CSV (Excel / Sheets)
+  const exportSales = () => {
+    const header = [
+      'Invoice no.', 'Date (ISO)', 'Order Date', 'Delivery Date', 'Customer', 'Phone', 'Address', 'Customisation', 'Items Breakdown',
+      'Subtotal (INR)', 'Discount (INR)', 'GST Rate (%)', 'GST Amount (INR)',
+      'Grand Total (INR)', 'Advance / Paid (INR)', 'Balance Due (INR)', 'Payment Method', 'Order Type', 'Table', 'Pickup / Appointment', 'Notes', 'Sync Status'
+    ];
+    const rows = sales.map(s => [
+      s.number, s.date, s.orderDate || s.date.slice(0, 10), s.deliveryDate || '', s.customer, s.phone,
+      s.deliveryAddress || s.customerAddress || '', s.customisationDescription || '',
+      s.items.map(i => `${i.name} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
+      s.subtotal, s.discount, s.taxRate, s.gst, s.total, s.paid,
+      s.balanceDue ?? Math.max(0, roundMoney(s.total - s.paid)),
+      s.method, s.orderType || '', s.tableNumber || '', s.pickup || '', s.note, s.sync
+    ]);
+    const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
+    download(`ollaibooks-sales-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setToast('Sales CSV exported for Excel / Google Sheets');
+  };
+
+  // Export active Orders tab (Shop / Website / All) to Excel CSV
+  const exportOrderTabCsv = () => {
+    if (!visibleOrderBook.length) {
+      setToast('No orders to export in this view');
+      return;
+    }
+    const csv = buildOrdersCsv(visibleOrderBook);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    download(`ollaibooks-${orderBookTab}-orders-${activeTenantId}-${dateStamp}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setToast(`${scopeReportTitle(orderBookTab)} exported to Excel CSV (${visibleOrderBook.length})`);
+  };
+
+  // Export active Orders tab (Shop / Website / All) to PDF
+  const exportOrderTabPdf = async () => {
+    if (!visibleOrderBook.length) {
+      setToast('No orders to export in this view');
+      return;
+    }
+    setExportingOrdersPdf(true);
+    try {
+      const filename = await exportOrdersPdfReport(visibleOrderBook, {
+        scope: orderBookTab,
+        shopName: shop.name,
+        shopGstin: shop.gstin,
+        shopPhone: shop.phone,
+        shopAddress: shop.address,
+        query: orderSearch,
+        tenantId: activeTenantId,
+      });
+      setToast(`${scopeReportTitle(orderBookTab)} PDF downloaded (${filename})`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not generate orders PDF.');
+    } finally {
+      setExportingOrdersPdf(false);
+    }
+  };
+
+  // Export Product Catalog to CSV
+  const exportProductsCatalog = () => {
+    const header = ['Name', 'Category', 'Selling Price (INR)', 'In Stock', 'Unit', 'Purchase Date', 'Purchase Cost (INR)', 'Weight / Pack Size', 'Extra Details', 'HSN / SAC Code', 'Purchase Bill'];
+    const rows = products.map(p => [p.name, p.category, p.price, p.stock, p.stockUnit || 'pcs', p.purchaseDate || '', p.purchasePrice || 0, p.weight || '', p.extra || '', p.hsn || '', p.purchaseBill?.name || '']);
+    const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
+    download(`ollaibooks-catalog-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setToast('Products catalogue exported to CSV');
+  };
+
+  // Download Sample Products Template for Excel
+  const downloadSampleTemplate = () => {
+    const sampleCsv = `Name,Category,Price,Stock,Unit,Purchase Date,Purchase Price,Weight,Extra,HSN
+Wireless Bluetooth Mouse,Electronics,799,35,pcs,2026-11-20,480,120 g,2.4GHz + BT 5.0,847160
+USB-C Fast Charger 30W,Electronics,1199,24,pcs,2026-11-20,720,95 g,PD 3.0 Wall Adapter,850440
+Cotton Crew Neck T-Shirt (M),Apparel,499,60,pcs,2026-11-18,260,220 g,100% Combed Cotton,610910
+Denim Slim Fit Jeans (32),Apparel,1499,18,pcs,2026-11-18,850,540 g,Indigo Stretch,620342
+Premium Basmati Rice,Grocery,680,40,bag,2026-11-22,510,5 kg,Aged Long Grain,100630
+Cold Pressed Groundnut Oil,Grocery,240,55,ltr,2026-11-22,185,1 L,Wood Pressed,150890
+Stainless Steel Water Bottle,Home & Kitchen,549,30,pcs,2026-11-19,310,1 L,Double Wall Insulated,732393
+A4 Printing Paper Ream (500 Sheets),Stationery,320,75,pack,2026-11-21,235,2.5 kg,75 GSM Bright White,480256
+Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard,Tempered Glass + Fit,998719`;
+    download('ollaibooks-products-sample.csv', `\uFEFF${sampleCsv}`, 'text/csv;charset=utf-8');
+    setToast('Sample multi-tenant CSV template downloaded');
+  };
+
+  const closeImportModal = () => {
+    setImportExcelModalOpen(false);
+    setImportPreview(null);
+    setImportError('');
+    setImportParsing(false);
+  };
+
+  const productImportKey = (name: string, category: string) =>
+    `${name.trim().toLocaleLowerCase()}::${(category || 'General').trim().toLocaleLowerCase()}`;
+
+  // Parse uploaded Excel (.xlsx), CSV, or PDF stock sheet for review
+  const handleImportExcel = async (file?: File) => {
+    if (!file) return;
+    setImportParsing(true);
+    setImportError('');
+    try {
+      const parsed = await parseCatalogImportFile(file);
+      setImportPreview(parsed);
+    } catch (err: any) {
+      const msg = err?.message || 'Could not parse file. Please upload a valid Excel (.xlsx), CSV, or text-based PDF.';
+      setImportError(msg);
+      setImportPreview(null);
+      setToast(msg);
+    } finally {
+      setImportParsing(false);
+    }
+  };
+
+  const updatePreviewRow = (tempId: string, patch: Partial<ParsedCatalogRow>) => {
+    setImportPreview(prev => prev ? {
+      ...prev,
+      rows: prev.rows.map(row => row.tempId === tempId ? { ...row, ...patch } : row),
+    } : null);
+  };
+
+  const toggleAllPreviewRows = (selected: boolean) => {
+    setImportPreview(prev => prev ? {
+      ...prev,
+      rows: prev.rows.map(row => ({ ...row, selected })),
+    } : null);
+  };
+
+  const confirmImportProducts = () => {
+    if (!importPreview) return;
+    const selectedRows = importPreview.rows.filter(r => r.selected && r.name.trim());
+    if (!selectedRows.length) {
+      setImportError('Select at least one valid product row to import.');
+      return;
+    }
+
+    const importedProducts: Product[] = selectedRows.map(row => ({
+      id: makeId(),
+      name: row.name.trim(),
+      category: (row.category || 'General').trim(),
+      price: Number.isFinite(row.price) && row.price >= 0 ? row.price : 0,
+      stock: Number.isFinite(row.stock) && row.stock >= 0 ? row.stock : 0,
+      emoji: 'icon:package',
+      color: '#f0f9ff',
+      hsn: row.hsn ? row.hsn.trim() : undefined,
+      stockUnit: row.unit.trim() || 'pcs',
+      purchaseDate: row.purchaseDate ? row.purchaseDate.trim() : undefined,
+      purchasePrice: Number.isFinite(row.purchasePrice) ? row.purchasePrice : 0,
+      weight: row.weight ? row.weight.trim() : undefined,
+      extra: row.extra ? row.extra.trim() : undefined,
+      stockMovements: row.stock > 0 ? [{
+        id: makeId(),
+        date: new Date().toISOString(),
+        direction: 'IN',
+        quantity: row.stock,
+        reason: `Imported from ${importPreview.sourceType.toUpperCase()}`,
+      }] : [],
+    }));
+
+    const seenProductKeys = new Set(products.map(p => productImportKey(p.name, p.category)));
+    const newProducts = importedProducts.filter(product => {
+      const key = productImportKey(product.name, product.category);
+      if (seenProductKeys.has(key)) return false;
+      seenProductKeys.add(key);
+      return true;
+    });
+    if (!newProducts.length) {
+      setToast('No new products added; matching products already exist. Existing stock and records were kept.');
+      return;
+    }
+    setProducts(prev => [...newProducts, ...prev]);
+    const skipped = importedProducts.length - newProducts.length;
+    const sourceLabel = importPreview.sourceType.toUpperCase();
+    closeImportModal();
+    setToast(`Added ${newProducts.length} products offline from ${sourceLabel}${skipped ? ` · skipped ${skipped} duplicates` : ''}. Existing products were kept.`);
+    recordAudit('product.imported', `Imported ${newProducts.length} products (${sourceLabel})${skipped ? `, skipped ${skipped}` : ''}`);
+  };
+
+  // Save & Delete Supplier Purchases
+  const handleSavePurchase = React.useCallback(async (record: PurchaseRecord, applyToStock: boolean) => {
+    // Purchased items go to Inventory (raw materials, parts, tools) only.
+    // Sellable Products (cakes, brownies...) are never created or changed here.
+    let nextInventory = inventory;
+    let updatedCount = 0;
+    let addedCount = 0;
+    if (applyToStock && record.items.length) {
+      const result = applyPurchaseToInventory(inventory, record);
+      nextInventory = result.inventory;
+      updatedCount = result.updated;
+      addedCount = result.added;
+    }
+
+    const nextPurchases = [record, ...purchases];
+    const nextAudit = appendAudit(auditLog, {
+      action: 'purchase.recorded',
+      summary: `${record.shopName} · ${record.items.length} item${record.items.length === 1 ? '' : 's'} · ${money(record.totalAmount)} (${record.entryMethod === 'upload' ? 'Bill Upload' : 'Manual'})`,
+      actor: auditActor,
+      ref: record.billNumber || record.id,
+      amount: record.totalAmount,
+    });
+
+    const mode = await saveOfflinePosData(
+      { products, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+      activeTenantId,
+    );
+    setStorageMode(mode);
+    if (nextInventory !== inventory) setInventory(nextInventory);
+    setPurchases(nextPurchases);
+    setAuditLog(nextAudit);
+
+    const stockNote = applyToStock && (updatedCount || addedCount)
+      ? ` Inventory updated (${updatedCount} updated, ${addedCount} new).`
+      : '';
+    notify('success', `Purchase saved · ${record.shopName}`, `${money(record.totalAmount)} recorded.${stockNote}`);
+  }, [products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
+
+  const handleDeletePurchase = React.useCallback(async (id: string) => {
+    const target = purchases.find((p) => p.id === id);
+    if (!target) return;
+    const nextPurchases = purchases.filter((p) => p.id !== id);
+    const nextInventory = target.addedToStock ? reversePurchaseFromInventory(inventory, target) : inventory;
+    const nextAudit = appendAudit(auditLog, {
+      action: 'purchase.deleted',
+      summary: `Removed purchase: ${target.shopName} · ${money(target.totalAmount)}`,
+      actor: auditActor,
+      ref: target.billNumber || target.id,
+      amount: target.totalAmount,
+    });
+    const mode = await saveOfflinePosData(
+      { products, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+      activeTenantId,
+    );
+    setStorageMode(mode);
+    setPurchases(nextPurchases);
+    if (nextInventory !== inventory) setInventory(nextInventory);
+    setAuditLog(nextAudit);
+    notify('info', 'Purchase removed', target.shopName);
+  }, [products, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
+
+  const handleInventoryChange = React.useCallback((next: InventoryItem[], summary: string) => {
+    setInventory(next);
+    recordAudit('settings.updated', summary);
+  }, [recordAudit]);
+
+  // Full Device Backup & Restore (JSON)
+  const backupData = () => ({ tenantId: activeTenantId, shop, products, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
+  const backupArchive = () => createLocalBackupArchive(backupData());
+  const archiveToBase64 = (archive: Uint8Array) => {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < archive.length; offset += chunkSize) binary += String.fromCharCode(...Array.from(archive.subarray(offset, offset + chunkSize)));
+    return btoa(binary);
+  };
+  const backupFileName = () => `ollaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
+
+  const exportBackup = async (options?: { silent?: boolean }) => {
+    const bridge = getDesktopBridge();
+    const at = new Date().toISOString();
+    let archive: Uint8Array;
+    try { archive = backupArchive(); }
+    catch (error) {
+      setLocalBackupError('Could not build the local backup archive.');
+      if (!options?.silent) notify('error', 'Backup could not be prepared', error instanceof Error ? error.message : 'Could not compress this workspace.');
+      return false;
+    }
+    if (bridge) {
+      const result = await bridge.saveBackupFile({ archiveBase64: archiveToBase64(archive), fileName: backupFileName(), business: shop.name });
+      if (!result.ok) {
+        setLocalBackupError(result.error || 'The local ZIP archive could not be saved.');
+        if (!options?.silent) notify('error', 'Backup not saved', result.error || 'Check that the Documents folder is writable.');
+        return false;
+      }
+      setLastBackupAt(at);
+      setLocalBackupError(null);
+      if (!options?.silent) {
+        recordAudit('backup.exported', `Local ZIP backup saved (${sales.length} bills, ${products.length} products)`);
+        notify('success', 'Backup saved', result.path, { duration: 8000, action: { label: 'Open folder', onClick: () => { void bridge.openFolder('backups', shop.name); } } });
+      }
+      return true;
+    }
+    if (options?.silent) return false; // browser and mobile file pickers require a user action
+    const archiveBuffer = archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([archiveBuffer], { type: 'application/zip' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${backupFileName()}.zip`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setLastBackupAt(at);
+    setLocalBackupError(null);
+    if (!options?.silent) {
+      notify('success', 'Backup downloaded', 'Saved to your Downloads folder: all data, an Excel workbook and an SQL copy.');
+      recordAudit('backup.exported', `ZIP backup downloaded (${sales.length} bills, ${products.length} products)`);
+    }
+    return true;
+  };
+
+  /** Desktop & Mobile app: save every invoice in Documents/ollaiBooks/<Business>/Invoices/YYYY/MM-Mon. */
+  const saveInvoiceToLaptop = async (sale: Sale, options?: { announce?: boolean }) => {
+    const bridge = getDesktopBridge();
+    if (!bridge) {
+      if (isAndroidApp()) {
+        const html = buildInvoiceHtml(sale, shop, { template: 'classic-gst', autoPrint: false });
+        const when = new Date(sale.date);
+        const months = ['01-Jan', '02-Feb', '03-Mar', '04-Apr', '05-May', '06-Jun', '07-Jul', '08-Aug', '09-Sep', '10-Oct', '11-Nov', '12-Dec'];
+        const mobileRes = await saveMobileDocumentFile({
+          business: shop.name,
+          folder: 'Invoices',
+          subPath: `${when.getFullYear()}/${months[when.getMonth()]}`,
+          fileName: `${sale.number}.html`,
+          data: html,
+        });
+        if (mobileRes.ok && mobileRes.path) {
+          setSales(current => current.map(s => (s.id === sale.id ? { ...s, filePath: mobileRes.path } : s)));
+          void refreshMobileFiles();
+          if (options?.announce) notify('success', 'Invoice saved on phone', mobileRes.path);
+        }
+      }
+      return;
+    }
+    const html = buildInvoiceHtml(sale, shop, { template: 'classic-gst', autoPrint: false });
+    const result = await bridge.saveInvoiceFile({ html, fileName: sale.number, business: shop.name, date: sale.date });
+    if (!result.ok || !result.path) {
+      notify('warning', 'Invoice PDF not saved', `${sale.number} is safe in the app, but the PDF couldn’t be written: ${result.error || 'unknown error'}.`);
+      return;
+    }
+    setSales(current => current.map(s => (s.id === sale.id ? { ...s, filePath: result.path } : s)));
+    if (options?.announce) {
+      notify('success', 'Invoice PDF saved', result.path, { action: { label: 'Open folder', onClick: () => { void bridge.openFolder('invoices', shop.name); } } });
+    }
+  };
+
+  // Desktop paths + mobile files + signed-in account details for the "Account, Data & Help" tab
+  React.useEffect(() => {
+    try { setAccount(JSON.parse(sessionStorage.getItem('ollaibooks_account') || 'null')); } catch { setAccount(null); }
+    const bridge = getDesktopBridge();
+    if (bridge) void bridge.getPaths(shop.name).then(setDesktopPaths).catch(() => setDesktopPaths(null));
+    void refreshMobileFiles();
+  }, [shop.name, refreshMobileFiles]);
+
+  // Flush queued website order updates when back online
+  React.useEffect(() => {
+    if (!online || posSessionMode !== 'online' || !authReady || !ready || loadedTenantId !== activeTenantId || !pendingWebsiteUpdates.length) return;
+    let cancelled = false;
+    const flush = async () => {
+      const remaining: PendingWebsiteUpdate[] = [];
+      for (const item of pendingWebsiteUpdates) {
+        try {
+          if (item.generateInvoice) await ApiClient.post(`/orders/${item.orderId}/generate-invoice`).catch(() => undefined);
+          if (item.orderStatus || item.paymentStatus) {
+            await ApiClient.patch(`/orders/${item.orderId}/status`, {
+              ...(item.orderStatus ? { orderStatus: item.orderStatus } : {}),
+              ...(item.paymentStatus ? { paymentStatus: item.paymentStatus } : {}),
+            });
+          }
+        } catch {
+          remaining.push(item);
+        }
+      }
+      if (!cancelled) {
+        setPendingWebsiteUpdates(remaining);
+        if (remaining.length < pendingWebsiteUpdates.length) void refreshWebsiteOrders();
+      }
+    };
+    void flush();
+    return () => { cancelled = true; };
+  }, [online, posSessionMode, authReady, ready, loadedTenantId, activeTenantId, pendingWebsiteUpdates, refreshWebsiteOrders]);
+
+  // A changed workspace creates a local ZIP backup on desktop after a short quiet period.
+  // Cloud sync remains independently controlled by the user's cloud setting.
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId || !getDesktopBridge()) return;
+    if (!sales.length && !products.length && !purchases.length) return;
+    const timer = window.setTimeout(() => { void exportBackup({ silent: true }); }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [ready, loadedTenantId, activeTenantId, sales, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const backupAgeDays = lastBackupAt ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 864e5) : null;
+  const billsSinceBackup = lastBackupAt ? sales.filter(s => s.date > lastBackupAt).length : sales.length;
+  const autoDeviceBackup = Boolean(getDesktopBridge());
+  // With automatic device backups on, there is nothing to remind about.
+  const backupOverdue = !autoDeviceBackup && (sales.length + products.length + purchases.length) > 0 && (backupAgeDays === null || backupAgeDays >= 7);
+
+  /** "Allow & continue": protect local storage, get file permission, save the first backup. One toast only. */
+  const allowDeviceStorage = async () => {
+    try { localStorage.setItem(STORAGE_CONSENT_KEY, 'granted'); } catch { /* ignore */ }
+    setStorageConsent('granted');
+    setStoragePersistence(await requestPersistentStorage());
+    const files = canWriteDeviceFiles() ? await requestPermission('files') : 'unsupported';
+    recordAudit('settings.updated', 'Device storage allowed: automatic local backups on');
+    const bridge = getDesktopBridge();
+    if (bridge && await exportBackup({ silent: true })) {
+      notify('success', 'This device is ready', 'Bills save here automatically, and a backup ZIP is kept in Documents/ollaiBooks.', {
+        action: { label: 'Open folder', onClick: () => { void bridge.openFolder('backups', shop.name); } },
+      });
+      return;
+    }
+    if (files === 'denied') {
+      notify('warning', 'Bills are saved — file access is off', 'Backups can’t be written to Documents. Turn it on in Settings → Permissions.');
+      return;
+    }
+    if (canWriteDeviceFiles()) void refreshMobileFiles();
+    notify('success', 'This device is ready', 'Every bill is saved here automatically, even without internet.');
+  };
+  const deferDeviceStorage = () => {
+    try { localStorage.setItem(STORAGE_CONSENT_KEY, 'later'); } catch { /* ignore */ }
+    setStorageConsent('later');
+  };
+
+  // ---------------------------------------------------------------------------
+  // Cloud copy: bills (per bill) + full workspace copy (products, purchases,
+  // stock, shop, settings, reminders, audit log). The device is always the main copy; the
+  // cloud is for backup, sync and moving to a new device.
+  // ---------------------------------------------------------------------------
+  const cloudPayload = React.useMemo(
+    () => ({ shop, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
+    [shop, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog],
+  );
+  const lastCloudPayload = React.useRef<string | null>(null);
+  // Set once the cloud copy was checked/restored for this workspace. Until then an
+  // empty device must never upload, or it would overwrite a good cloud copy.
+  const cloudChecked = React.useRef<string | null>(null);
+  const cloudReady = online && posSessionMode === 'online' && authReady && ready && loadedTenantId === activeTenantId;
+
+  const pushWorkspaceCopy = React.useCallback(async (manual = false) => {
+    if (!cloudReady) return false;
+    if (!products.length && !sales.length && cloudChecked.current !== activeTenantId) return false;
+    const body = JSON.stringify(cloudPayload);
+    if (!manual && body === lastCloudPayload.current) return true;
+    if (body.length > 9_500_000) {
+      setCloudBackupError('This workspace is too large for a cloud backup. Your data is still saved on this device.');
+      notify('warning', 'Cloud copy is too large', 'Remove very large logo or purchase-bill photos. Everything is still safe on this device.');
+      return false;
+    }
+    try {
+      const result = await ApiClient.put<{ savedAt: string }>('/offline-pos/snapshot', { data: cloudPayload, updatedAt: new Date().toISOString() });
+      lastCloudPayload.current = body;
+      setCloudBackupAt(result?.savedAt || new Date().toISOString());
+      setCloudBackupError(null);
+      return true;
+    } catch {
+      setCloudBackupError('The latest cloud backup did not complete. Your data is still saved on this device.');
+      if (manual) notify('error', 'Cloud backup didn’t go through', 'Everything is still saved on this device. Try again when the internet is stable.');
+      return false;
+    }
+  }, [cloudReady, cloudPayload, products.length, sales.length, activeTenantId, notify]);
+
+  // Automatic mode: keep the cloud copy current ~20s after changes.
+  React.useEffect(() => {
+    if (!cloudAuto || !cloudReady) return;
+    const timer = window.setTimeout(() => { void pushWorkspaceCopy(); }, 20000);
+    return () => window.clearTimeout(timer);
+  }, [cloudAuto, cloudReady, pushWorkspaceCopy]);
+
+  /** Uploads every bill still waiting (in batches), then the workspace copy. */
+  const syncEverything = async () => {
+    if (!online) { notify('offline', 'You’re offline', 'Everything is saved on this device. Sync again when you’re online.'); return; }
+    if (posSessionMode !== 'online') { requestSync(); return; }
+    if (cloudBusy !== 'idle') return;
+    if (!products.length && !sales.length && cloudChecked.current !== activeTenantId) {
+      void restoreFromCloud(false);
+      return;
+    }
+    setCloudBusy('backup');
+    try {
+      const waiting = sales.filter(sale => sale.sync === 'pending');
+      const syncedIds = new Set<string>();
+      for (let i = 0; i < waiting.length; i += 100) {
+        const result = await ApiClient.post<{ syncedIds: string[] }>('/offline-pos/sync', {
+          sales: waiting.slice(i, i + 100).map(sale => ({ id: sale.id, sale, updatedAt: sale.date })),
+        });
+        (result.syncedIds || []).forEach(id => syncedIds.add(id));
+      }
+      const at = new Date().toISOString();
+      if (syncedIds.size) {
+        setSales(current => current.map(sale => syncedIds.has(sale.id) ? { ...sale, sync: 'synced', syncedAt: at } : sale));
+        setLastSyncedAt(at);
+      }
+      const copied = await pushWorkspaceCopy(true);
+      if (copied) {
+        recordAudit('sync.success', `Cloud backup: ${syncedIds.size} bill(s) uploaded, workspace copy saved`);
+        notify('success', 'Cloud backup complete', `${syncedIds.size ? `${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} uploaded. ` : ''}Products, stock, settings and reminders are backed up.`);
+      }
+    } catch {
+      recordAudit('sync.failed', 'Manual cloud backup failed');
+      notify('error', 'Sync didn’t go through', 'Everything is still saved on this device. Try again in a moment.');
+    } finally {
+      setCloudBusy('idle');
+    }
+  };
+
+  /**
+   * Merges the cloud copy into this device. Never deletes anything here:
+   * bills/products/reminders are added by ID; settings fill only empty fields
+   * (or everything, when this device has no data yet).
+   */
+  const restoreFromCloud = React.useCallback(async (automatic = false) => {
+    if (!cloudReady || cloudBusy !== 'idle') return;
+    setCloudBusy('restore');
+    try {
+      const snapshot = await ApiClient.get<{ data: any; billCount: number }>('/offline-pos/snapshot');
+      const cloudSales: Sale[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { items: Sale[]; nextCursor: string | null } = await ApiClient.get(`/offline-pos/sales${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+        cloudSales.push(...(page.items || []).map(sale => ({ ...sale, sync: 'synced' as const })));
+        cursor = page.nextCursor;
+      } while (cursor);
+      const data = snapshot?.data || {};
+      cloudChecked.current = activeTenantId;
+      const cloudProducts: Product[] = Array.isArray(data.products) ? data.products : [];
+      const cloudPurchases: PurchaseRecord[] = Array.isArray(data.purchases) ? data.purchases : [];
+      const cloudInventory: InventoryItem[] = Array.isArray(data.inventory) ? data.inventory : [];
+      const cloudReminders: PosReminder[] = Array.isArray(data.reminders) ? data.reminders : [];
+      const cloudPendingWebsiteUpdates: PendingWebsiteUpdate[] = Array.isArray(data.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates : [];
+      const cloudAudit: AuditEntry[] = Array.isArray(data.auditLog) ? data.auditLog : [];
+      if (!cloudSales.length && !cloudProducts.length && !cloudPurchases.length && !cloudReminders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
+        if (!automatic) notify('info', 'Nothing in the cloud yet', 'Use “Sync & back up now” to make the first cloud copy.');
+        return;
+      }
+      const deviceWasEmpty = !products.length && !sales.length;
+      const mergeById = <T extends { id?: string },>(current: T[], incoming: T[]) => {
+        const seen = new Set(current.map(item => item.id).filter(Boolean));
+        return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
+      };
+      const newBills = cloudSales.filter(sale => !sales.some(local => local.id === sale.id)).length;
+      const newProducts = cloudProducts.filter(p => !products.some(local => local.id === p.id)).length;
+      setSales(current => mergeById(current, cloudSales).sort((a, b) => b.date.localeCompare(a.date)));
+      setProducts(current => mergeById(current, cloudProducts));
+      setPurchases(current => mergeById(current, cloudPurchases).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+      setInventory(current => mergeById(current, cloudInventory));
+      setReminders(current => mergeById(current, cloudReminders));
+      setPendingWebsiteUpdates(current => mergeById(current, cloudPendingWebsiteUpdates));
+      setAuditLog(current => mergeById(current, cloudAudit));
+      if (data.shop) {
+        setShop(prev => {
+          if (deviceWasEmpty) return { ...prev, ...data.shop };
+          const filled = { ...prev } as Record<string, unknown>;
+          for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
+            if (filled[key] === undefined || filled[key] === '' || filled[key] === null) filled[key] = value;
+          }
+          return filled as unknown as Shop;
+        });
+      }
+      if (deviceWasEmpty && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
+      if (deviceWasEmpty && typeof data.taxRate === 'number') setTaxRate(data.taxRate);
+      recordAudit('backup.restored', `Cloud copy merged: ${newBills} new bill(s), ${newProducts} new product(s)`);
+      notify('success', automatic ? 'Your data is back on this device' : 'Cloud copy restored', `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
+    } catch {
+      if (!automatic) notify('error', 'Couldn’t restore from the cloud', 'Check your internet and try again. Nothing on this device was changed.');
+    } finally {
+      setCloudBusy('idle');
+    }
+  }, [cloudReady, cloudBusy, products, sales, activeTenantId, notify, recordAudit]);
+
+  // New or reset device: if this workspace is empty here, bring the cloud copy back automatically.
+  const autoRestoreTried = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!cloudAuto || !cloudReady || autoRestoreTried.current === activeTenantId) return;
+    autoRestoreTried.current = activeTenantId;
+    if (!products.length && !sales.length) void restoreFromCloud(true);
+  }, [cloudAuto, cloudReady, activeTenantId, products.length, sales.length, restoreFromCloud]);
+
+  const importBackup = async (file?: File) => {
+    if (!file) return;
+    try {
+      const data = file.name.toLowerCase().endsWith('.zip')
+        ? restoreJsonFromLocalArchive(new Uint8Array(await file.arrayBuffer()))
+        : JSON.parse(await file.text());
+      if (!Array.isArray(data.products) || !Array.isArray(data.sales)) throw new Error('Invalid backup format');
+      if (storageLocked) {
+        // The user chose to restore: the restored backup becomes this device's copy.
+        unblockOfflinePosData(activeTenantId);
+        setStorageLocked(false);
+      }
+      // Restore additively so importing an older backup never deletes newer local records.
+      const mergeById = <T extends { id?: string },>(current: T[], incoming: T[]) => {
+        const seen = new Set(current.map(item => item.id).filter(Boolean));
+        return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
+      };
+      setProducts(current => mergeById(current, data.products));
+      setSales(current => mergeById(current, data.sales));
+      if (Array.isArray(data.purchases)) setPurchases(current => mergeById(current, data.purchases));
+      if (Array.isArray(data.inventory)) setInventory(current => mergeById(current, data.inventory));
+      if (Array.isArray(data.reminders)) setReminders(current => mergeById(current, data.reminders));
+      if (Array.isArray(data.heldOrders)) setHeldOrders(current => mergeById(current, data.heldOrders));
+      if (Array.isArray(data.importedWebsiteOrders)) setImportedWebsiteOrders(current => mergeById(current, data.importedWebsiteOrders));
+      if (Array.isArray(data.pendingWebsiteUpdates)) setPendingWebsiteUpdates(current => mergeById(current, data.pendingWebsiteUpdates));
+      if (Array.isArray(data.auditLog)) setAuditLog(current => mergeById(current, data.auditLog));
+      if (data.shop) setShop(prev => ({ ...prev, ...data.shop }));
+      if (typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
+      if (typeof data.taxRate === 'number') setTaxRate(data.taxRate);
+      setToast('Backup restored successfully on this device');
+      recordAudit('backup.restored', `Backup merged: ${data.sales.length} bills, ${data.products.length} products`);
+    } catch {
+      setToast('Failed to read file. Choose a valid OllaiBooks JSON or ZIP backup.');
+    }
+  };
+
+  // Machine / Thermal & Invoice Printing
+  const printReceipt = (sale: Sale, templateOverride?: InvoiceTemplateId) => {
+    try {
+      printInvoiceDocument(sale, shop, {
+        template: templateOverride || invoiceTemplate,
+        paperWidth,
+      });
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Allow pop-ups to print bill.');
+    }
+  };
+
+  useKeyboardShortcuts({
+    F1: () => { setTab('billing'); window.setTimeout(() => document.querySelector<HTMLInputElement>('.pos-search input')?.focus(), 0); },
+    F2: () => {
+      if (cart.length && !window.confirm('Start a new bill? The current items will be cleared.')) return;
+      setCart([]); setCustomer(''); setPhone(''); setNote(''); setTableNumber(''); setCustomisationDescription(''); setCustomisationCharge(''); setCustomisationImage(''); setAdvanceAmount(''); setDeliveryDate(''); setCustomerAddress(''); setDiscount(0); setSplitParts([]); setCashTendered('');
+      setBillingWebsiteOrderId(null); setBillingWebsiteOrderNumber(null); setTab('billing');
+    },
+    F3: () => { if (tab === 'billing') holdCurrentBill(false); },
+    F4: () => { if (tab === 'billing') holdCurrentBill(true); },
+    F6: industry.key === 'restaurant' ? () => { setTab('billing'); setShowTables(v => !v); } : undefined,
+    F8: () => { if (tab === 'billing') setMethod('Split'); },
+    F9: () => { if (tab === 'billing' && hasBillableItems) openCheckout(); },
+    F10: () => setDayEndOpen(true),
+  }, authReady && ready);
+
+  // Sidebar: grouped, merged tabs. Orders = website + shop + all; Reports = sales + purchases.
+  const navGroups = [
+    { label: 'SELL', items: [
+      { id: 'dashboard', label: 'Dashboard', icon: Activity },
+      { id: 'billing', label: industry.key === 'salon' ? 'Appointments' : 'New Bill', icon: ShoppingCart },
+      { id: 'all-orders', label: 'Orders', icon: Receipt },
+    ] },
+    { label: 'BUY & STOCK', items: [
+      { id: 'purchases', label: 'Purchases', icon: ShoppingBag },
+      { id: 'inventory', label: 'Stock', icon: Boxes },
+      { id: 'products', label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : 'Products', icon: Package },
+    ] },
+    { label: 'INSIGHTS', items: [
+      { id: 'sales-report', label: 'Reports', icon: FileSpreadsheet },
+    ] },
+    { label: 'SETUP', items: [
+      { id: 'settings', label: 'Settings', icon: Settings2 },
+      { id: 'integrations', label: 'Integrations', icon: Plug },
+      { id: 'help', label: 'Backup & Help', icon: CircleHelp },
+    ] },
+  ] as const;
+  const navItems: ReadonlyArray<{ id: string; label: string }> = navGroups.flatMap(group => [...group.items] as Array<{ id: string; label: string }>);
+  /** Which sidebar item a tab belongs to (merged tabs share one item). */
+  const navIdFor = (t: typeof tab) =>
+    t === 'website-orders' || t === 'shop-orders' || t === 'all-orders' ? 'all-orders'
+      : t === 'purchase-report' ? 'sales-report'
+      : t;
+
+  const isOrderTab = tab === 'website-orders' || tab === 'shop-orders' || tab === 'all-orders';
+
+  return !authReady || !ready || loadedTenantId !== activeTenantId ? (
+    <main className="pos-auth-loading">
+      <div className="flex flex-col items-center gap-3">
+        <RefreshCw className="h-6 w-6 animate-spin text-[var(--brand-blue)]" />
+        <span>{authReady ? 'Loading this workspace’s offline records…' : 'Authenticating your subscribed workspace…'}</span>
+      </div>
+    </main>
+  ) : (
+    <main className={`pos-app ${sidebarCollapsed ? 'pos-sidebar-is-collapsed' : ''}`} style={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}>
+      {/* 1. Sidebar Navigation */}
+      <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
+        <div className="pos-sidebar-header">
+          <a className="pos-brand" href={currentRoute}>
+            <BrandLogo className="pos-brand-logo" />
+            <span>
+              <b>OllaiBooks</b>
+              <small style={{ display: 'block', fontSize: 10, fontWeight: 700, opacity: 0.72, lineHeight: 1.15 }}>
+                {formatAppVersionLabel(currentAppVersion)}
+              </small>
+            </span>
+          </a>
+          <button
+            type="button"
+            className="pos-icon-button pos-sidebar-toggle"
+            onClick={() => {
+              setSidebarCollapsed(true);
+              setMobileMenu(false);
+            }}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+          >
+            <ChevronLeft size={18} />
+          </button>
+        </div>
+
+        {/* Multi-Tenant Workspace Selector */}
+        <div className="relative mb-5">
+          <button
+            onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
+            className="pos-store-select w-full text-left cursor-pointer hover:border-[var(--brand-blue)] transition"
+            title="Switch Tenant Workspace"
+          >
+            <div className={`pos-store-avatar ${shop.logo ? 'has-logo' : ''}`}>
+              {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : shop.name.slice(0, 1).toUpperCase()}
+            </div>
+            <span>
+              <b>{shop.name}</b>
+              <small>{shop.gstin ? `GSTIN ${shop.gstin}` : (resolvedShopState?.name || 'Tap to switch store')}</small>
+            </span>
+            <ChevronDown size={15} />
+          </button>
+
+          {workspaceMenuOpen && (
+            <div className="absolute top-full left-0 right-0 z-30 mt-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+              <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Select Workspace
+              </div>
+              {workspaces.map(wp => (
+                <button
+                  key={wp.tenantId}
+                  onClick={() => handleSwitchWorkspace(wp.tenantId)}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                    wp.tenantId === activeTenantId ? 'bg-[var(--brand-blue-soft)] font-bold text-[var(--brand-blue-hover)]' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="truncate">{wp.tenantName}</span>
+                  {wp.tenantId === activeTenantId && <Check size={14} className="text-[var(--brand-blue)]" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <nav className="pos-nav" aria-label="Main">
+          {navGroups.map(group => (
+            <div key={group.label} className="pos-nav-group">
+              <div className="pos-nav-label">{group.label}</div>
+              {group.items.map(item => {
+                const Icon = item.icon;
+                const active = navIdFor(tab) === item.id;
+                const badge = item.id === 'all-orders' ? pendingCount : 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => {
+                      if (item.id === 'all-orders') openOrderTab('all-orders');
+                      else setTab(item.id);
+                      setMobileMenu(false);
+                    }}
+                    className={`pos-nav-item ${active ? 'active' : ''}`}
+                  >
+                    <Icon size={18} />
+                    <span>{item.label}</span>
+                    {badge > 0 && <i title={`${badge} bill${badge === 1 ? '' : 's'} waiting to sync`}>{badge}</i>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="pos-sidebar-bottom">
+          <div className="pos-love">
+            <ShieldCheck size={16} className="text-emerald-600 flex-shrink-0" />
+            <div className="flex flex-col text-left">
+              <span className="font-bold text-slate-800 text-[11px]">{vaultEncrypted ? 'Your data is encrypted' : 'Saved on this device'}</span>
+              <span className="text-[9px] text-slate-500 font-normal">{vaultEncrypted ? 'AES-256 vault · only this device can read it' : 'Export a backup now and then'}</span>
+            </div>
+          </div>
+          <div className={`pos-sidebar-note ${online ? '' : 'is-offline'}`}>
+            <span className="pos-dot" />
+            {!online
+              ? `Offline · ${pendingCount} bill${pendingCount === 1 ? '' : 's'} waiting to sync`
+              : pendingCount
+                ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} syncing soon`
+                : lastSyncedAt ? `All synced · ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'All bills in sync'}
+          </div>
+          <div className="pos-support-links">
+            <span>Need a hand? We’re here.</span>
+            <a href="tel:+919600732162">Call OllaiBooks: +91 96007 32162</a>
+            <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer">Chat on WhatsApp</a>
+          </div>
+          <button
+            className="pos-signout"
+            onClick={() => { signOutPosSession(); router.replace('/login'); }}
+          >
+            <LogOut size={14} /> Sign out workspace
+          </button>
+        </div>
+      </aside>
+
+      {/* 2. Main Work Area */}
+      <section className="pos-main">
+        {/* Top Header Bar */}
+        <header className="pos-topbar">
+          <button
+            className="pos-icon-button pos-menu-button"
+            onClick={() => {
+              setSidebarCollapsed(false);
+              setMobileMenu(!mobileMenu);
+            }}
+            aria-label="Toggle menu"
+          >
+            <Menu size={20} />
+          </button>
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              className="pos-icon-button pos-sidebar-expand"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label="Expand sidebar"
+              title="Open sidebar"
+            >
+              <ChevronRight size={18} />
+            </button>
+          )}
+          <div className="pos-crumb">
+            {shop.name} <span>/</span> <b>{navItems.find(n => n.id === navIdFor(tab))?.label}</b>
+          </div>
+
+          {webMode && (
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 whitespace-nowrap"
+              title="Return to main web CRM dashboard"
+            >
+              <ChevronLeft size={15} /> Dashboard
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setNativeModalOpen(true)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--brand-blue-border)] bg-white px-3.5 py-1.5 text-xs font-semibold text-[var(--brand-blue-hover)] shadow-sm hover:bg-[var(--brand-blue-soft)] active:scale-95 transition-all whitespace-nowrap"
+            title="Convert and install native app for Android APK, Windows, Mac, or iOS"
+          >
+            <Download size={15} /> <span className="pos-btn-label">Get App</span>
+          </button>
+
+          <button type="button" onClick={() => setCalculatorOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 whitespace-nowrap" aria-label="Open calculator">
+            <Calculator size={15} /> <span className="pos-btn-label">Calculator</span>
+          </button>
+
+          {hasCounterPin && (
+            <button
+              type="button"
+              onClick={() => { setPinInput(''); setPinError(''); setCounterLocked(true); }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200 transition whitespace-nowrap"
+              title="Lock counter screen with PIN"
+            >
+              <Lock size={14} /> <span className="pos-btn-label">Lock</span>
+            </button>
+          )}
+
+          {/* Quick Mobile Cart Pill Button */}
+          {cart.length > 0 && (
+            <button
+              onClick={() => { setTab('billing'); setMobileCartOpen(prev => (tab === 'billing' ? !prev : true)); }}
+              className="pos-mobile-cart-toggle md:hidden flex items-center gap-2 rounded-full bg-[var(--brand-blue)] px-4 py-2 text-xs font-bold text-white shadow-lg whitespace-nowrap"
+            >
+              <ShoppingCart size={15} />
+              <span>{cart.reduce((a, b) => a + b.quantity, 0)} items</span>
+              <span>· {money(total)}</span>
+              <span className="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Bill &amp; Pay →</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={requestSync}
+            className={`pos-connection ${!online || posSessionMode === 'offline' ? 'disconnected' : pendingCount || syncingSales ? 'pending' : 'connected'}`}
+            title={
+              !online
+                ? 'Offline mode — bills are saved locally on this device'
+                : posSessionMode === 'offline'
+                  ? (canAutoUpgradeToOnline() ? 'Internet is back — switching to online and syncing your bills' : 'Internet is back — sign in online once to sync your bills')
+                  : 'Click to sync bills to the cloud now'
+            }
+          >
+            {!online || posSessionMode === 'offline' ? (
+              <WifiOff size={15} />
+            ) : syncingSales ? (
+              <RefreshCw size={15} className="animate-spin" />
+            ) : pendingCount ? (
+              <Cloud size={15} />
+            ) : (
+              <Wifi size={15} />
+            )}
+            <span>
+              {!online
+                ? 'Offline · Saved on device'
+                : posSessionMode === 'offline'
+                  ? (canAutoUpgradeToOnline() ? 'Offline login · Connecting to cloud…' : 'Offline login · Sign in to sync')
+                  : syncingSales
+                    ? 'Online · Syncing…'
+                    : pendingCount
+                      ? 'Online · Pending Sync'
+                      : 'Online · Synced'}
+            </span>
+            {pendingCount > 0 && <i className="pos-connection-count">{pendingCount}</i>}
+          </button>
+
+          <div className="pos-date">
+            {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+          </div>
+
+          <button
+            className="pos-help"
+            onClick={() => notify('info', 'How OllaiBooks keeps your data safe', 'Every bill, product and customer is saved instantly on this device in an encrypted vault, works without internet, and syncs to your cloud workspace when you’re online.', { duration: 8000 })}
+            title="Help & Info"
+          >
+            <CircleHelp size={17} />
+          </button>
+        </header>
+
+        {storageLocked && (
+          <div role="alert" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <span>
+              <b className="block">Your saved data on this device could not be opened — nothing has been deleted.</b>
+              Saving is paused so the saved copy is not overwritten. Close any other OllaiBooks window and reopen the app. If it still fails, restore your latest backup from Account, Data &amp; Help.
+            </span>
+            <span className="flex gap-2">
+              <button type="button" className="pos-secondary-action" onClick={() => window.location.reload()}>Reopen data</button>
+              <button type="button" className="pos-primary-action" onClick={() => setTab('help')}>Restore backup</button>
+            </span>
+          </div>
+        )}
+
+        {/* Mobile Quick-Switch Strip (1-tap access on phone/tablet) */}
+        <div className="pos-mobile-quick-tabs md:hidden" role="navigation" aria-label="Quick tabs">
+          {([
+            { id: 'billing', label: 'New Bill' },
+            { id: 'all-orders', label: `Orders (${orderBook.length})` },
+            { id: 'purchases', label: 'Purchases' },
+            { id: 'inventory', label: 'Stock' },
+            { id: 'products', label: 'Products' },
+            { id: 'sales-report', label: 'Reports' },
+            { id: 'help', label: 'Backup' },
+          ] as const).map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'all-orders') openOrderTab('all-orders');
+                else setTab(item.id);
+              }}
+              className={`pos-mobile-quick-pill ${navIdFor(tab) === item.id ? 'active' : ''}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {!online && (
+          <div className="pos-offline-banner" role="status">
+            <OfflineCounterIllustration className="pos-offline-art" />
+            <div className="pos-offline-copy">
+              <b>You’re offline — and that’s completely fine.</b>
+              <span>
+                Keep billing as usual. {pendingCount
+                  ? `${pendingCount} bill${pendingCount === 1 ? ' is' : 's are'} saved and encrypted on this device, ready to sync.`
+                  : 'New bills will be saved and encrypted on this device.'}{' '}
+                We’ll sync everything automatically when the internet returns.
+              </span>
+              <div className="pos-offline-chips">
+                <span><ShieldCheck size={13} /> {vaultEncrypted ? 'AES-256 encrypted' : 'Stored locally'}</span>
+                <span><Printer size={13} /> Printing works</span>
+                <span><Building2 size={13} /> {shop.name}{shop.gstin ? ` · ${shop.gstin}` : ''}</span>
+              </div>
+            </div>
+            <button type="button" className="pos-offline-action" onClick={requestSync}>
+              <RefreshCw size={14} /> Try sync
+            </button>
+          </div>
+        )}
+
+        {storageConsent === null && (
+          <div className="pos-modal-overlay fixed inset-0 z-[60] grid place-items-center bg-slate-900/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="storage-consent-title">
+            <div className="pos-consent-card">
+              <div className="pos-consent-head">
+                <BrandLogo className="h-11 w-11" />
+                <div>
+                  <h2 id="storage-consent-title">Set up this device</h2>
+                  <span>Bills, stock and customers stay on this device and work offline.</span>
+                </div>
+              </div>
+              <PermissionsCenter compact />
+              <p className="pos-consent-foot-note">Cloud sync stays off until you turn it on in Settings. You can change permissions any time in Settings → Permissions.</p>
+              <div className="pos-consent-actions">
+                <button type="button" className="pos-secondary-action" onClick={deferDeviceStorage}>Not now</button>
+                <button type="button" className="pos-primary-action" onClick={() => void allowDeviceStorage()}><ShieldCheck size={15} /> Allow &amp; continue</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {backupOverdue && tab !== 'help' && (
+          <div className="pos-backup-banner" role="status">
+            <AlertCircle size={18} />
+            <span>
+              <b>{lastBackupAt ? `No backup for ${backupAgeDays} days.` : 'You haven’t made a backup yet.'}</b>{' '}
+              {billsSinceBackup} bill{billsSinceBackup === 1 ? '' : 's'} exist only inside this app. A backup takes 2 seconds.
+            </span>
+            <button type="button" onClick={() => void exportBackup()}>Back up now</button>
+          </div>
+        )}
+
+        {tab === 'dashboard' && (
+          <section className="pos-section">
+            <div className="pos-page-heading">
+              <div>
+                <div className="pos-eyebrow"><Activity size={14} /> OFFLINE BUSINESS OVERVIEW</div>
+                <h1>{dashPeriod === 'today' ? 'Today' : dashPeriod === 'yesterday' ? 'Yesterday' : dashPeriod === 'week' ? 'Last 7 days' : 'This month'} at a glance<span>.</span></h1>
+                <div className="mt-2 inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="tablist" aria-label="Dashboard period">
+                  {([['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'Last 7 days'], ['month', 'This month']] as const).map(([id, label]) => (
+                    <button key={id} type="button" role="tab" aria-selected={dashPeriod === id} onClick={() => setDashPeriod(id)}
+                      className={`rounded-md px-3 py-1 text-xs font-bold transition ${dashPeriod === id ? 'bg-[var(--brand-blue)] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p>{industry.title} workspace · local sales, payment totals, and stock alerts on this device.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button className="pos-secondary-action" onClick={() => setDayEndOpen(true)}><FileSpreadsheet size={15} /> Day-end report</button>
+                <button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}><Receipt size={15} /> All orders</button>
+                <button className="pos-secondary-action" onClick={() => openOrderTab('website-orders')}><Globe size={15} /> Website orders</button>
+                <button className="pos-primary-action" onClick={() => setTab('billing')}><ShoppingCart size={15} /> Start a bill</button>
+              </div>
+            </div>
+
+            <PageTabs
+              ariaLabel="Dashboard sections"
+              value={dashTab}
+              onChange={setDashTab}
+              tabs={[
+                { id: 'overview', label: 'Overview', icon: Activity },
+                { id: 'orders', label: 'Orders & stock', icon: Receipt, badge: lowStockProducts.length, warn: lowStockProducts.length > 0 },
+                { id: 'reminders', label: 'Calendar', icon: Calendar, badge: upcomingDeliveryCount + pinnedUpcomingCount || undefined },
+                { id: 'backup', label: 'Backup status', icon: Cloud, badge: (localBackupError || cloudBackupError) ? '!' : undefined, warn: true },
+              ]}
+            />
+
+            {dashTab === 'backup' && (<>
+            <div className={`pos-backup-status ${localBackupError ? 'warn' : lastBackupAt ? 'ok' : 'warn'} mb-4`} role="status">
+              {localBackupError ? <AlertCircle size={18} /> : lastBackupAt ? <CheckCircle2 size={18} /> : <Download size={18} />}
+              <div>
+                <b>{localBackupError ? 'Local backup needs attention' : lastBackupAt ? `Local ZIP backup saved ${new Date(lastBackupAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Your data is saved locally on this device'}</b>
+                <span>{localBackupError || (autoDeviceBackup ? 'Compressed ZIP archives update automatically after changes and include all records, Excel, and SQL.' : `Autosaved in ${storageMode === 'indexeddb' ? 'encrypted device storage' : 'browser storage'}. Download a compressed ZIP with Excel and SQL for a portable copy.`)}</span>
+              </div>
+              <button type="button" className="pos-secondary-action" onClick={() => void exportBackup()}>Back up now</button>
+            </div>
+
+            <div className={`pos-backup-status ${cloudBackupError || !cloudBackupAt ? 'warn' : 'ok'} mb-4`} role="status">
+              {cloudBusy === 'backup' ? <RefreshCw className="animate-spin" size={18} /> : cloudBackupError || !cloudBackupAt ? <CloudOff size={18} /> : <CheckCircle2 size={18} />}
+              <div>
+                <b>
+                  {cloudBusy === 'backup'
+                    ? 'Backing up your data…'
+                    : cloudBackupError
+                      ? 'Cloud backup needs attention'
+                    : (shop.cloudSync ?? 'manual') === 'manual'
+                      ? 'Cloud backup is off · local-only mode'
+                      : cloudBackupAt
+                        ? `Last successful cloud backup: ${new Date(cloudBackupAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+                        : 'No cloud backup yet'}
+                </b>
+                <span>
+                  {cloudBackupError || (cloudBackupAt
+                    ? (shop.cloudSync ?? 'manual') === 'manual'
+                      ? 'Cloud backup is manual. Use Account, Data & Help → Sync & back up now after making changes.'
+                      : !online
+                      ? 'You’re offline. New changes are saved on this device until it reconnects.'
+                      : pendingCount
+                        ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} still need to sync.`
+                        : 'Your last cloud backup completed successfully.'
+                    : (shop.cloudSync ?? 'manual') === 'manual'
+                      ? 'Your workspace stays on this computer. Turn on Cloud sync in settings if you want a cloud copy.'
+                      : online
+                      ? 'Your data is saved on this device. Open backup settings to create a cloud copy.'
+                      : 'You’re offline. Your data is saved on this device, but no cloud backup has been confirmed yet.')}
+                </span>
+              </div>
+              <button type="button" className="pos-secondary-action" onClick={() => setTab('help')}>Backup status</button>
+            </div>
+            </>)}
+
+            {dashTab === 'overview' && (
+              <div className="pos-metric-row pos-dashboard-metrics">
+              <div className="pos-metric-card">
+                <div className="flex items-center justify-between gap-2"><span>Orders {dashLabel}</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]"><ShoppingBag size={14} /></span></div>
+                <b>{dashSales.length + dashWebsiteOrders.length}</b>
+                <small>{dashSales.length} shop · {dashWebsiteOrders.length} website</small>
+              </div>
+              <div className="pos-metric-card">
+                <div className="flex items-center justify-between gap-2"><span>Shop revenue {dashLabel}</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600"><IndianRupee size={14} /></span></div>
+                <b>{money(dashRevenue)}</b>
+                <small>{dashSales.length} local bills</small>
+              </div>
+              <div className="pos-metric-card">
+                <div className="flex items-center justify-between gap-2"><span>Average bill {dashLabel}</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]"><Receipt size={14} /></span></div>
+                <b>{money(dashAverageBill)}</b>
+                <small>Across {dashSales.length} local bills</small>
+              </div>
+              <div className="pos-metric-card">
+                <div className="flex items-center justify-between gap-2"><span>Low stock</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><Package size={14} /></span></div>
+                <b>{lowStockProducts.length}</b>
+                <small>Items need attention</small>
+              </div>
+              <div className="pos-metric-card">
+                <div className="flex items-center justify-between gap-2"><span>Upcoming reminders</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Clock size={14} /></span></div>
+                <b>{upcomingReminders.length}</b>
+                <small>Saved on this device</small>
+              </div>
+            </div>
+            )}
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              {dashTab === 'overview' && (<>
+              <div className="pos-data-card">
+                <div className="pos-data-heading"><div><h2>Payments · {dashLabel}</h2><span>Payment totals from bills saved on this device</span></div><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-600"><Banknote size={17} /></span></div>
+                <div className="pos-card-body">
+                  {Object.keys(todayPaymentTotals).length ? (
+                    <div className="divide-y divide-slate-100">
+                      {Object.entries(todayPaymentTotals).map(([label, amount]) => (
+                        <div key={label} className="flex items-center justify-between gap-3 py-3 text-xs">
+                          <span className="inline-flex items-center gap-2 font-semibold text-slate-700">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]">
+                              {label.toLowerCase().includes('upi') ? <QrCode size={13} /> : label.toLowerCase().includes('card') ? <CreditCard size={13} /> : <Banknote size={13} />}
+                            </span>
+                            {label}
+                          </span>
+                          <b className="text-sm text-slate-900 tabular-nums">{money(amount)}</b>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]"><Banknote size={18} /></span>
+                      <p className="text-xs text-slate-500">No bills {dashLabel}. Try another period above.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="pos-data-card">
+                <div className="pos-data-heading"><div><h2>Top-selling · {dashLabel}</h2><span>Ranked by units sold in local bills</span></div><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--brand-blue-soft)] border border-[var(--brand-blue-border)] text-[var(--brand-blue)]"><Activity size={17} /></span></div>
+                <div className="pos-card-body">
+                  {topSellingItems.length ? (
+                    <div className="divide-y divide-slate-100">
+                      {topSellingItems.map((item, index) => (
+                        <div key={`${item.name}:${index}`} className="flex items-center justify-between gap-3 py-3 text-xs">
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className="flex h-6 w-6 flex-none items-center justify-center rounded-md bg-[var(--brand-blue-soft)] text-[11px] font-bold text-[var(--brand-blue-hover)]">#{index + 1}</span>
+                            <span className="min-w-0">
+                              <b className="block truncate text-slate-900">{item.name}</b>
+                              <small className="block text-slate-500">{item.quantity} sold</small>
+                            </span>
+                          </span>
+                          <b className="text-sm text-slate-900 tabular-nums">{money(item.revenue)}</b>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]"><Activity size={18} /></span>
+                      <p className="text-xs text-slate-500">No items sold {dashLabel}. Try another period above.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+              </>)}
+              {dashTab === 'orders' && (<>
+              <div className="pos-data-card">
+                <div className="pos-data-heading"><div><h2>Current order book</h2><span>Combined view · shop and website orders stay labelled by source</span></div><button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}>View all <span>→</span></button></div>
+                <div className="pos-card-body">
+                  {orderBook.slice(0, 6).length ? <div className="divide-y divide-slate-100">{orderBook.slice(0, 6).map(order => <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"><div className="min-w-0"><b className="text-slate-900">{order.orderNumber}</b><span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${order.source === 'shop' ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'bg-violet-50 text-violet-700'}`}>{order.source === 'shop' ? 'SHOP' : 'WEBSITE'}</span><small className="mt-1 block truncate text-slate-500">{order.customerName} · {new Date(order.date).toLocaleString('en-IN')}</small>{order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-0.5 block text-[var(--brand-blue-hover)]">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}</div><b className="text-sm text-slate-900 tabular-nums">{money(order.total)}</b></div>)}</div> : (
+                    <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
+                      <SyncCloudIllustration className="w-20 h-auto" />
+                      <p className="text-xs text-slate-500">No orders saved yet. Start a bill to see live records here.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="pos-data-card">
+                <div className="pos-data-heading"><div><h2>Stock alerts</h2><span>Low raw materials, parts &amp; tools in Catalog &amp; Stock</span></div><button className="pos-secondary-action" onClick={() => setTab('inventory')}>Manage stock <span>→</span></button></div>
+                <div className="pos-card-body">
+                  {lowStockProducts.slice(0, 6).length ? <div className="divide-y divide-slate-100">{lowStockProducts.slice(0, 6).map(product => <div key={product.id} className="flex items-center justify-between gap-3 py-3 text-xs"><span><b className="text-slate-900">{product.name}</b><small className="mt-1 block text-slate-500">{product.category}</small></span><b className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800">{product.stock} {product.stockUnit || 'pcs'}</b></div>)}</div> : (
+                    <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600"><ShieldCheck size={20} /></span>
+                      <b className="text-xs text-slate-800">All stock levels look healthy</b>
+                      <p className="text-[11px] text-slate-500">Low-quantity alerts will automatically appear here.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+              </>)}
+
+              {dashTab === 'reminders' && (
+                <div className="xl:col-span-2">
+                  <BusinessCalendar
+                    events={reminders}
+                    deliveries={calendarDeliveries}
+                    money={money}
+                    onAdd={event => {
+                      setReminders(current => [...current, { ...event, id: makeId() }].sort((x, y) => x.startsAt.localeCompare(y.startsAt)));
+                      recordAudit('settings.updated', `Calendar: added “${event.title}”${event.important ? ' (pinned)' : ''}`);
+                      notify('success', event.important ? 'Important date pinned' : 'Saved to calendar', event.title);
+                    }}
+                    onDelete={id => setReminders(current => current.filter(item => item.id !== id))}
+                    onOpenDelivery={delivery => {
+                      const [source, ...rest] = delivery.id.split(':');
+                      const id = rest.join(':');
+                      if (source === 'shop') {
+                        const sale = sales.find(item => item.id === id);
+                        if (sale) openOrderDetails(sale);
+                        else notify('warning', 'Order not found', 'It may have been deleted on this device.');
+                      } else {
+                        const order = websiteOrders.find(item => String(item.id) === id);
+                        if (order) openOrderDetails(websiteOrderToPrintableSale(order) as unknown as Sale);
+                        else notify('warning', 'Website order not found', 'Fetch website orders and try again.');
+                      }
+                    }}
+                    onOpenBill={delivery => {
+                      const [source, ...rest] = delivery.id.split(':');
+                      const id = rest.join(':');
+                      const sale = source === 'shop'
+                        ? sales.find(item => item.id === id)
+                        : (() => { const order = websiteOrders.find(item => String(item.id) === id); return order ? websiteOrderToPrintableSale(order) : undefined; })();
+                      if (sale) setInvoiceViewer({ sale, mode: invoiceTemplate, title: `Bill · ${sale.number}` });
+                      else notify('warning', 'Bill not found', 'This order is no longer on this device.');
+                    }}
+                    onTogglePin={id => setReminders(current => current.map(item => item.id === id
+                      ? { ...item, important: !(item.important || item.kind === 'important'), kind: item.kind === 'important' ? 'event' : item.kind }
+                      : item))}
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 1: Fast Billing Checkout */}
+        {tab === 'billing' && (
+          <>
+            <div className="pos-bill-toolbar">
+              <div className="pos-bill-toolbar-stats">
+                <span>Today <b>{money(todayRevenue)}</b></span>
+                <span className="pos-stat-sep" />
+                <span><b>{todaySales.length}</b> bill{todaySales.length === 1 ? '' : 's'}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {industry.key === 'restaurant' && (
+                  <button type="button" className={`pos-secondary-action ${showTables ? 'pos-rt-active' : ''}`} onClick={() => setShowTables(v => !v)} title="Tables (F6)">
+                    <LayoutGrid size={15} /> Tables{runningTables.length ? ` (${runningTables.length})` : ''}
+                  </button>
+                )}
+                <button type="button" className="pos-secondary-action" onClick={() => { setDashTab('reminders'); setTab('dashboard'); }} title="Calendar: deliveries and pinned dates">
+                  <Calendar size={15} /> <span className="pos-btn-label">Calendar{upcomingDeliveryCount ? ` (${upcomingDeliveryCount})` : ''}</span>
+                </button>
+                <button type="button" className="pos-secondary-action" onClick={() => setDayEndOpen(true)} title="Day-end report (F10)">
+                  <FileSpreadsheet size={15} /> <span className="pos-btn-label">Day-end</span>
+                </button>
+                <details className="pos-keys-pop">
+                  <summary className="pos-secondary-action" title="Keyboard shortcuts">⌨ <span className="pos-btn-label">Keys</span></summary>
+                  <div className="pos-keys-list">
+                    {BILLING_SHORTCUTS.filter(([key]) => key !== 'F6' || industry.key === 'restaurant').map(([key, label]) => (
+                      <span key={key}><kbd>{key}</kbd>{label}</span>
+                    ))}
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            {industry.key === 'restaurant' && showTables && (
+              <TablesBoard
+                tableCount={shop.tableCount || 12}
+                running={runningTables}
+                money={money}
+                onOpen={openTable}
+                onTableCountChange={count => setShop(prev => ({ ...prev, tableCount: count }))}
+              />
+            )}
+
+            {billingWebsiteOrderNumber && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs text-violet-950">
+                <span className="flex items-center gap-2 font-semibold">
+                  <Globe size={15} className="text-violet-700" />
+                  Billing Website Order <b>{billingWebsiteOrderNumber}</b> — completing this bill will automatically mark the website order Paid &amp; Delivered.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setBillingWebsiteOrderId(null); setBillingWebsiteOrderNumber(null); }}
+                  className="rounded-lg border border-violet-300 bg-white px-2.5 py-1 font-bold text-violet-800 hover:bg-violet-100"
+                >
+                  Unlink
+                </button>
+              </div>
+            )}
+
+            {heldOrders.length > 0 && (
+              <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold text-amber-900">
+                    <PauseCircle size={14} /> Running / Held Bills ({heldOrders.length})
+                  </span>
+                  <span className="text-[11px] text-amber-800">Tap any bill to resume or print KOT</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {heldOrders.map(h => {
+                    const heldTotal = h.items.reduce((s, i) => s + i.price * i.quantity, 0);
+                    return (
+                      <div key={h.id} className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs shadow-xs">
+                        <button
+                          type="button"
+                          onClick={() => resumeHeldOrder(h.id)}
+                          className="text-left font-bold text-slate-900 hover:text-[var(--brand-blue)]"
+                        >
+                          {h.label} · {h.items.length} item{h.items.length === 1 ? '' : 's'} · {money(heldTotal)}
+                        </button>
+                        <button
+                          type="button"
+                          title="Print KOT"
+                          onClick={() => {
+                            try {
+                              printKitchenOrderTicket({ orderNumber: h.label, orderDate: h.createdAt, customer: { name: h.customer || 'Walk-in' }, orderType: h.orderType, tableNumber: h.tableNumber, items: h.items, note: h.note }, { paperWidth, shopName: shop.name });
+                            } catch { /* ignore */ }
+                          }}
+                          className="rounded p-1 text-amber-700 hover:bg-amber-50"
+                        >
+                          <Printer size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove held bill"
+                          onClick={() => discardHeldOrder(h.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="pos-billing-layout">
+              {/* Left Column: Product Catalog */}
+              <section className={`pos-catalog ${activeProducts.length === 0 ? 'pos-catalog-empty-state' : ''}`}>
+                <div className="pos-catalog-top pos-catalog-top-fast">
+                  <div className="flex w-full items-center gap-2">
+                    <div className="pos-search pos-search-fast">
+                      <Search size={18} />
+                      <input
+                        autoFocus
+                        aria-label={`Search ${industry.itemPlural}`}
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key !== 'Enter' || !query.trim()) return;
+                          e.preventDefault();
+                          const q = query.trim().toLowerCase();
+                          const exact = activeProducts.find(p => (p.hsn && p.hsn.toLowerCase() === q) || p.name.toLowerCase() === q) || (filteredProducts.length === 1 ? filteredProducts[0] : null);
+                          if (exact) {
+                            addToCart(exact);
+                            setQuery('');
+                          }
+                        }}
+                        placeholder={industry.searchPlaceholder}
+                      />
+                    </div>
+                    {/* Quick Add Product Button */}
+                    <button
+                      type="button"
+                      onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}
+                      className="pos-primary-action"
+                      style={{ height: 46, padding: '0 14px' }}
+                      title={`Add a new ${industry.itemSingular} offline`}
+                    >
+                      <Plus size={15} />
+                      <span className="hidden sm:inline">{industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Category Filter Pills with Icons */}
+                <div className="pos-categories">
+                  {categories.map(c => (
+                    <button
+                      key={c}
+                      className={category === c ? 'selected' : ''}
+                      onClick={() => setCategory(c)}
+                    >
+                      {getCategoryIcon(c)}
+                      <span>{c}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Product Grid with Icons & Petpooja inline qty controls */}
+                <div className="pos-product-grid">
+                  {filteredProducts.map(p => {
+                    const inCart = cart.find(item => item.productId === p.id);
+                    return (
+                      <div
+                        className={`pos-product ${inCart ? 'in-cart' : ''}`}
+                        key={p.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => addToCart(p)}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addToCart(p); } }}
+                      >
+                        <span className="pos-product-art">
+                          {renderProductCardArt(p)}
+                          {inCart ? (
+                            <span className="pos-card-qty-badge">{Number(inCart.quantity.toFixed(3))}</span>
+                          ) : (
+                            <i><Plus size={14} /></i>
+                          )}
+                        </span>
+                        <span className="pos-product-name">{p.name}</span>
+                        <span className="pos-product-meta">
+                          <b>{money(p.price)}</b>
+                          <small>{p.tracksStock === false ? 'Service · no stock limit' : `${p.stock} ${p.stockUnit || 'pcs'} in stock`}</small>
+                        </span>
+                        {inCart && (
+                          <div className="pos-card-stepper" onClick={e => e.stopPropagation()}>
+                            <button type="button" aria-label={`Remove ${p.name}`} onClick={() => setQuantity(p.id, -1)}><Minus size={12} /></button>
+                            <span>{Number(inCart.quantity.toFixed(3))}</span>
+                            <button type="button" aria-label={`Add ${p.name}`} onClick={() => setQuantity(p.id, 1)}><Plus size={12} /></button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filteredProducts.length === 0 && activeProducts.length > 0 && (
+                  <div className="pos-empty">
+                    <Search size={24} />
+                    <b>No products found</b>
+                    <span>Try another keyword, or click "+ Add Product" to add one offline.</span>
+                  </div>
+                )}
+
+                {activeProducts.length === 0 && (
+                  <div className="pos-empty">
+                    <div className="pos-empty-card">
+                      <div className="pos-empty-icon"><Package size={25} /></div>
+                      <span className="pos-empty-eyebrow">READY WHEN YOU ARE</span>
+                      <b>Your catalog starts here</b>
+                      <span className="pos-empty-description">Add {industry.itemPlural} one at a time or bring in your existing list. Your catalog is saved on this device and works offline.</span>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <button type="button" className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}><Plus size={15} /> {industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</button>
+                        <button type="button" className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}><Upload size={15} /> Import Excel / PDF</button>
+                      </div>
+                      <span className="pos-empty-footnote">Excel, CSV, and PDF supported · You can restore archived items anytime</span>
+                    </div>
+                  </div>
+                )}
+
+              </section>
+
+              {/* Right Column: Checkout Cart Panel */}
+              <aside className={`pos-cart-panel ${mobileCartOpen ? 'block mobile-cart-open' : 'hidden md:flex'}`}>
+                <div className="pos-cart-heading">
+                  <div className="pos-cart-heading-icon">
+                    <ShoppingBag size={17} />
+                  </div>
+                  <div>
+                    <h2>{industry.key === 'restaurant' ? 'Current order' : industry.key === 'salon' ? 'Current appointment' : 'Current bill'}</h2>
+                    <span>{cart.reduce((n, i) => n + i.quantity, 0)} items in bill</span>
+                  </div>
+                  <button
+                    title="Clear bill"
+                    onClick={() => setCart([])}
+                    disabled={!cart.length}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                  {mobileCartOpen && <button className="pos-cart-close" aria-label="Close bill panel" onClick={() => setMobileCartOpen(false)}><X size={18} /></button>}
+                </div>
+
+                {/* Compact Customer & Order Details */}
+                <div className="pos-cart-details pos-cart-top">
+                  <div className="pos-order-type-bar" role="group" aria-label="Sale type">
+                    {industry.orderTypes.map(value => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setOrderType(value)}
+                        className={`pos-order-pill ${orderType === value ? 'active' : ''}`}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                  </div>
+
+                  {industry.key === 'restaurant' && orderType === 'Dine-in' && (
+                    <label className="pos-field-label">
+                      <span>Table number</span>
+                      <input value={tableNumber} onChange={e => setTableNumber(e.target.value)} placeholder="e.g. Table 4" />
+                    </label>
+                  )}
+
+                  {isPreorder && (
+                    <div className="pos-preorder-card">
+                      <div className="pos-preorder-card-head">
+                        <span><Calendar size={14} /> Pre-order details</span>
+                        <button type="button" onClick={() => openCheckout(customer.trim() && phone.replace(/\D/g, '').length >= 10 ? 'delivery' : 'customer')} className={deliveryDate ? 'ok' : 'todo'}>
+                          {deliveryDate ? <><Pencil size={12} /> Edit</> : 'Fill in'}
+                        </button>
+                      </div>
+                      {deliveryDate || customer || customerAddress || customisationDescription || customisationImage ? (
+                        <div className="pos-preorder-card-body" onClick={() => openCheckout('delivery')}>
+                          {customisationImage && <img src={customisationImage} alt="Customisation reference" />}
+                          <dl>
+                            <div><dt>Delivery</dt><dd className={deliveryDate ? '' : 'missing'}>{deliveryDate ? new Date(deliveryDate).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }) : 'Not set'}</dd></div>
+                            <div><dt>Customer</dt><dd>{customer || 'Walk-in'}{phone ? ` · ${phone}` : ''}</dd></div>
+                            {customerAddress && <div><dt>Address</dt><dd>{customerAddress}</dd></div>}
+                            {customisationDescription && <div><dt>Design</dt><dd>{customisationDescription}</dd></div>}
+                            {customisationChargeAmount > 0 && <div><dt>Charge</dt><dd>{money(customisationChargeAmount)}</dd></div>}
+                          </dl>
+                        </div>
+                      ) : (
+                        <p className="pos-preorder-card-empty">Add delivery date, customer and design details.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pos-cart-body">
+                <div className="pos-cart-lines">
+                  {cart.length ? (
+                    cart.map(item => (
+                      <div className="pos-cart-line" key={lineKeyOf(item)}>
+                        <div className="pos-cart-line-name">
+                          <b>{item.name}</b>
+                          {item.note && <small className="pos-line-note">Note: {item.note}</small>}
+                          <button
+                            type="button"
+                            className="pos-line-note-btn"
+                            onClick={() => { const value = window.prompt(`Kitchen note for ${item.name}`, item.note || ''); if (value !== null) setLineNote(lineKeyOf(item), value); }}
+                          >
+                            {item.note ? 'Edit note' : '+ Note'}
+                          </button>
+                          <span>{money(item.price)} / {products.find(p => p.id === item.productId)?.tracksStock === false ? 'service' : products.find(p => p.id === item.productId)?.stockUnit || 'pcs'} {item.hsn ? `· HSN: ${item.hsn}` : ''}</span>
+                        </div>
+                        <div className="pos-quantity">
+                          <button onClick={() => setQuantity(lineKeyOf(item), -1)} aria-label="Decrease">
+                            <Minus size={13} />
+                          </button>
+                          <b>{Number(item.quantity.toFixed(3))}</b>
+                          <button onClick={() => setQuantity(lineKeyOf(item), 1)} aria-label="Increase">
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                        <b className="pos-line-total">{money(item.quantity * item.price)}</b>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="pos-cart-empty">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]">
+                        <ShoppingCart size={22} />
+                      </div>
+                      <b>Ready for the next customer</b>
+                      <span>Tap any item on the left to start a bill. It works with or without internet.</span>
+                    </div>
+                  )}
+                </div>
+
+                </div>
+
+                <div className="pos-cart-footer">
+                {/* Calculations & Totals */}
+                <div className="pos-cart-summary">
+                  <div>
+                    <span>Items ({cart.reduce((n, i) => n + i.quantity, 0)})</span>
+                    <b>{money(subtotal)}</b>
+                  </div>
+                  {isPreorder && customisationChargeAmount > 0 && (
+                    <div>
+                      <span>Customisation charge</span>
+                      <b>+{money(customisationChargeAmount)}</b>
+                    </div>
+                  )}
+                  <div className="pos-discount-input">
+                    <span className="flex items-center gap-1.5">
+                      Discount
+                      <button
+                        type="button"
+                        onClick={() => { setDiscountMode(m => (m === 'flat' ? 'percent' : 'flat')); setDiscount(0); }}
+                        className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                        title="Switch between ₹ and % discount"
+                      >
+                        {discountMode === 'flat' ? '₹' : '%'}
+                      </button>
+                    </span>
+                    <label>
+                      {discountMode === 'flat' ? '₹ ' : '% '}
+                      <input
+                        type="number"
+                        min="0"
+                        max={discountMode === 'percent' ? 100 : grossSubtotal}
+                        value={discount || ''}
+                        onChange={e => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          setDiscount(discountMode === 'percent' ? Math.min(100, v) : Math.min(grossSubtotal, v));
+                        }}
+                        placeholder="0"
+                      />
+                    </label>
+                  </div>
+                  {discountAmount > 0 && (
+                    <>
+                      <div className="pos-cart-discount-line">
+                        <span>Less discount{discountMode === 'percent' ? ` (${discount}%)` : ''}</span>
+                        <b>−{money(discountAmount)}</b>
+                      </div>
+                      <div>
+                        <span>Taxable amount</span>
+                        <b>{money(taxable)}</b>
+                      </div>
+                    </>
+                  )}
+                  {taxEnabled && (
+                  <div>
+                    <span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% on {money(taxable)}</small></span>
+                    <b>+{money(gst)}</b>
+                  </div>
+                  )}
+                  <div className="pos-grand-total">
+                    <span>{isPreorder ? 'Amount Total' : 'Total Due'}</span>
+                    <b>{money(total)}</b>
+                  </div>
+                </div>
+
+                {/* Petpooja-style Action Row: Hold / KOT / Save & Bill */}
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!hasBillableItems}
+                    onClick={() => holdCurrentBill(false)}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-45 transition"
+                  >
+                    <PauseCircle size={15} /> Hold / Table
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasBillableItems}
+                    onClick={() => holdCurrentBill(true)}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-45 transition"
+                  >
+                    <Printer size={15} /> KOT &amp; Hold
+                  </button>
+                </div>
+
+                {/* Submit Checkout Button */}
+                <button
+                  className={`pos-next-button mt-2 ${!hasBillableItems ? 'is-empty' : ''}`}
+                  disabled={!hasBillableItems || savingSale}
+                  onClick={() => openCheckout()}
+                >
+                  <span className="pos-next-text">
+                    <b>
+                      {savingSale
+                        ? 'Saving bill…'
+                        : !hasBillableItems
+                          ? 'Add items to start a bill'
+                          : isPreorder
+                            ? 'Continue to advance & payment'
+                            : 'Continue to payment'}
+                    </b>
+                    <small>
+                      {!hasBillableItems
+                        ? 'Tap a product to add it to the cart'
+                        : isPreorder
+                          ? 'Customer · delivery · advance'
+                          : 'Customer · payment mode · print'}
+                    </small>
+                  </span>
+                  {hasBillableItems && <span className="pos-next-amount">{money(total)}</span>}
+                  <span className="pos-next-arrow" aria-hidden="true">
+                    {savingSale ? <RefreshCw size={17} className="animate-spin" /> : !hasBillableItems ? <ShoppingCart size={16} /> : <ChevronRight size={18} />}
+                  </span>
+                </button>
+
+                </div>
+              </aside>
+            </div>
+          </>
+        )}
+
+        {/* TAB 2A / 2B / 2C: Website Orders, Shop Orders, All Orders (Three Dedicated Tabs) */}
+        {isOrderTab && (
+          <section className="pos-section">
+            <div className="pos-page-heading">
+              <div>
+                <div className="pos-eyebrow">
+                  {tab === 'website-orders' ? <><Globe size={14} /> CONNECTED WEBSITE ORDERS</> : tab === 'shop-orders' ? <><Receipt size={14} /> SHOP / COUNTER BILLS</> : <><FileSpreadsheet size={14} /> UNIFIED ORDER BOOK</>}
+                </div>
+                <h1>
+                  {tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}
+                  <span>.</span>
+                </h1>
+                <p>
+                  {tab === 'website-orders'
+                    ? 'Orders from your connected website — confirm, mark paid, generate GST invoice, or load directly into POS billing.'
+                    : tab === 'shop-orders'
+                      ? 'Every counter bill created in this app (stored encrypted offline and synced to your cloud workspace).'
+                      : 'Combined live feed of both Website Orders and Shop / POS bills.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {tab !== 'shop-orders' && (
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    onClick={() => { void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
+                  >
+                    <RefreshCw size={15} /> Refresh Website
+                  </button>
+                )}
+                <button type="button" className="pos-secondary-action" onClick={exportOrderTabCsv}>
+                  <FileSpreadsheet size={16} /> Export for Excel
+                </button>
+                <button
+                  type="button"
+                  className="pos-primary-action"
+                  disabled={exportingOrdersPdf}
+                  onClick={() => void exportOrderTabPdf()}
+                >
+                  <FileText size={16} /> {exportingOrdersPdf ? 'Generating PDF…' : 'Export PDF'}
+                </button>
+              </div>
+            </div>
+
+            <div className="pos-metric-row">
+              <div className="pos-metric-card">
+                <span>Sales today</span>
+                <b>{money(todayRevenue)}</b>
+                <small>{todaySales.length} shop · {todayWebsiteOrders.length} website today</small>
+              </div>
+              <div className="pos-metric-card">
+                <span>Website orders</span>
+                <b>{websiteOrders.length}</b>
+                <small>{pendingWebsiteUpdates.length ? `${pendingWebsiteUpdates.length} update queued offline` : online ? 'Connected live' : 'Offline cached copy'}</small>
+              </div>
+              <div className="pos-metric-card">
+                <span>Shop bills</span>
+                <b>{sales.length}</b>
+                <small>{pendingCount ? `${pendingCount} waiting to sync` : 'All synced'}</small>
+                <button type="button" className="mt-2 inline-flex items-center gap-1 self-start text-left text-xs font-bold text-[var(--brand-blue-hover)] hover:underline" onClick={requestSync}>
+                  {syncingSales ? <><RefreshCw size={12} className="animate-spin" /> Syncing…</> : !online ? <><CloudOff size={12} /> Sync (offline)</> : posSessionMode === 'offline' ? 'Sign in online to sync' : pendingCount ? 'Sync now →' : <><CheckCircle2 size={12} /> All synced</>}
+                </button>
+              </div>
+              <div className="pos-metric-card">
+                <span>All-time shop revenue</span>
+                <b>{money(sales.reduce((s, v) => s + (v.status === 'void' ? 0 : v.total), 0))}</b>
+                <small>{orderBook.length} total combined orders</small>
+              </div>
+            </div>
+
+            <div className="pos-data-card">
+              <div className="pos-data-heading">
+                <div>
+                  <h2>{tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
+                  <span>Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {tab !== 'shop-orders' && (
+                    <>
+                      <button className="pos-secondary-action" onClick={() => setTab('integrations')}>
+                        <Plug size={15} /> Connect website
+                      </button>
+                      <button className="pos-primary-action" onClick={() => setOrderImportOpen(true)}>
+                        <Upload size={15} /> Import orders
+                      </button>
+                    </>
+                  )}
+                  <button className="pos-secondary-action" onClick={() => void exportBackup()}>
+                    <Download size={16} /> Full Backup
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Order source">
+                  {([
+                    { tabId: 'website-orders', bookId: 'website', label: `Website Orders (${websiteOrders.length})` },
+                    { tabId: 'shop-orders', bookId: 'shop', label: `Shop Orders (${sales.length})` },
+                    { tabId: 'all-orders', bookId: 'all', label: `All Orders (${orderBook.length})` },
+                  ] as const).map(item => (
+                    <button
+                      key={item.tabId}
+                      role="tab"
+                      aria-selected={orderBookTab === item.bookId}
+                      onClick={() => openOrderTab(item.tabId)}
+                      className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition whitespace-nowrap ${orderBookTab === item.bookId ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="pos-search sm:w-64"><Search size={15} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order, customer, item…" /></label>
+              </div>
+
+              {visibleOrderBook.length ? (
+                <>
+                  {/* Desktop Table */}
+                  <div className="pos-table-scroll hidden xl:block">
+                    <table className="pos-table">
+                      <thead>
+                        <tr>
+                          <th>ORDER</th>
+                          <th>SOURCE</th>
+                          <th>CUSTOMER</th>
+                          <th>DATE</th>
+                          <th>PAYMENT / STATUS</th>
+                          <th className="right">TOTAL</th>
+                          <th>BILL &amp; ACTIONS</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleOrderBook.map(order => {
+                          const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
+                          const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
+                          const isBusy = workingWebsiteOrderId === order.id;
+                          return (
+                            <tr key={`${order.source}:${order.id}`}>
+                              <td>
+                                {order.source === 'shop' ? (
+                                  <button type="button" className="text-left font-bold text-[var(--brand-blue)] hover:underline" onClick={() => openOrderDetails(order.raw as Sale)} title="Open order details">
+                                    {order.orderNumber}
+                                  </button>
+                                ) : <b>{order.orderNumber}</b>}
+                                <small>{order.items.length} item{order.items.length === 1 ? '' : 's'}</small>
+                                {order.source === 'shop' && (order.raw as Sale).customisationImage && (
+                                  <button type="button" onClick={() => openOrderDetails(order.raw as Sale)} className="mt-1 flex items-center gap-1.5 rounded-md border border-slate-200 bg-white p-0.5 pr-2 text-[10px] font-bold text-slate-700 hover:border-[var(--brand-blue)]" title="View customisation design">
+                                    <img src={(order.raw as Sale).customisationImage} alt="" className="h-7 w-7 rounded object-cover" />
+                                    Design
+                                  </button>
+                                )}
+                              </td>
+                              <td>
+                                <span className={`pos-method-pill ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>{order.source === 'website' ? order.sourceLabel : 'Shop / POS'}</span>
+                              </td>
+                              <td>
+                                <b>{order.customerName}</b>
+                                <small>{order.customerPhone || 'No phone'}</small>
+                                {order.source === 'shop' && (order.raw as Sale).deliveryDate && (
+                                  <small className="block text-blue-700 font-semibold">
+                                    Delivery: {new Date((order.raw as Sale).deliveryDate!).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+                                  </small>
+                                )}
+                                {order.source === 'shop' && ((order.raw as Sale).deliveryAddress || (order.raw as Sale).customisationDescription) && (
+                                  <small className="block text-slate-500 truncate max-w-[200px]" title={(order.raw as Sale).customisationDescription || (order.raw as Sale).deliveryAddress}>
+                                    {(order.raw as Sale).customisationDescription || (order.raw as Sale).deliveryAddress}
+                                  </small>
+                                )}
+                              </td>
+                              <td>
+                                {order.date ? dateLabel(order.date) : '—'}
+                                {order.date && <small>{new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>}
+                              </td>
+                              <td>
+                                <span className="pos-method-pill">{order.paymentMethod} · {order.paymentStatus}</span>
+                                {order.source === 'website' && (
+                                  <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{webStatus}</span>
+                                )}
+                                {order.source === 'shop' && (
+                                  (order.raw as Sale).sync === 'synced'
+                                    ? <span className="pos-sync-chip synced" title={(order.raw as Sale).syncedAt ? `Synced ${new Date((order.raw as Sale).syncedAt!).toLocaleString('en-IN')}` : 'Synced'}><Cloud size={11} /> Synced</span>
+                                    : <span className="pos-sync-chip pending" title="Saved on this device; waiting to sync"><CloudOff size={11} /> On device</span>
+                                )}
+                                {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
+                                {order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-1 block text-slate-500">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}
+                              </td>
+                              <td className="right">
+                                <b>{money(order.total)}</b>
+                                {order.source === 'shop' && ((order.raw as Sale).advanceAmount !== undefined || Math.max(0, order.total - ((order.raw as Sale).paid ?? order.total)) > 0.01) && (
+                                  <small className="block text-[11px] text-slate-600 tabular-nums">
+                                    Adv {money((order.raw as Sale).paid)} ·{' '}
+                                    <span className={Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 ? 'font-bold text-amber-700' : 'text-emerald-700'}>
+                                      Bal {money(Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid))}
+                                    </span>
+                                  </small>
+                                )}
+                              </td>
+                              <td>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const s = order.raw as Sale;
+                                        const due = roundMoney(s.balanceDue ?? Math.max(0, s.total - s.paid));
+                                        setCollectBalanceSale(s);
+                                        setCollectBalanceAmount(due);
+                                        setCollectBalanceMethod('UPI');
+                                      }}
+                                      className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
+                                      title="Collect remaining preorder balance"
+                                    >
+                                      Collect Bal
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="pos-row-action"
+                                    title="View / Print Customer Bill"
+                                    onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
+                                  >
+                                    <Eye size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="pos-row-action"
+                                    title="Print KOT"
+                                    onClick={() => {
+                                      try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); }
+                                      catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); }
+                                    }}
+                                  >
+                                    <Printer size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="pos-row-action"
+                                    title="Print Modern GST Invoice"
+                                    onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${order.orderNumber}` })}
+                                  >
+                                    <FileText size={15} />
+                                  </button>
+                                  {order.source === 'shop' && (order.raw as Sale).status !== 'void' && (
+                                    <button type="button" className="pos-row-action" title="Cancel bill" onClick={() => voidSale((order.raw as Sale).id)}>
+                                      <Ban size={15} />
+                                    </button>
+                                  )}
+                                  {order.source === 'website' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => billWebsiteOrderInPos(order.raw)}
+                                        className="rounded-lg bg-[var(--brand-blue)] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[var(--brand-blue-hover)]"
+                                        title="Load items into Fast Billing to collect payment & issue GST bill"
+                                      >
+                                        Bill in POS
+                                      </button>
+                                      {webStatus !== 'DELIVERED' && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => void updateWebsiteOrderStatus(order.id, webStatus === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', webStatus === 'PENDING' ? undefined : 'PAID')}
+                                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                                        >
+                                          {webStatus === 'PENDING' ? 'Confirm' : 'Mark Paid'}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => void generateWebsiteCloudInvoice(order.raw)}
+                                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                                      >
+                                        {order.raw?.invoice?.invoiceNumber ? 'Cloud Bill' : '1-Click Bill'}
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile Cards (clean touch layout with all buttons visible) */}
+                  <div className="pos-order-cards divide-y divide-slate-100 xl:hidden">
+                    {visibleOrderBook.map(order => {
+                      const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
+                      const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
+                      const isBusy = workingWebsiteOrderId === order.id;
+                      return (
+                        <div key={`m:${order.source}:${order.id}`} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <b className="text-sm text-slate-900">{order.orderNumber}</b>
+                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>
+                                  {order.source === 'website' ? 'Website' : 'Shop'}
+                                </span>
+                                {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
+                                {order.source === 'website' && (
+                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{webStatus}</span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs font-semibold text-slate-700">{order.customerName}{order.customerPhone ? ` · ${order.customerPhone}` : ''}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {order.items.length} item{order.items.length === 1 ? '' : 's'} · {order.paymentMethod} · {order.paymentStatus}
+                                {order.date ? ` · ${dateLabel(order.date)} ${new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                              </p>
+                              {order.source === 'shop' && (order.raw as Sale).deliveryDate && (
+                                <p className="mt-1 text-[11px] font-semibold text-blue-700">
+                                  Preorder Delivery: {(order.raw as Sale).deliveryDate}
+                                  {(order.raw as Sale).deliveryAddress ? ` · ${(order.raw as Sale).deliveryAddress}` : ''}
+                                </p>
+                              )}
+                              {order.source === 'shop' && ((order.raw as Sale).customisationDescription || (order.raw as Sale).customisationImage) && (
+                                <div className="mt-1.5 flex cursor-pointer items-center gap-2" role="button" tabIndex={0} onClick={() => openOrderDetails(order.raw as Sale)} onKeyDown={e => { if (e.key === 'Enter') openOrderDetails(order.raw as Sale); }} title="Open customisation">
+                                  {(order.raw as Sale).customisationImage && (
+                                    <img
+                                      src={(order.raw as Sale).customisationImage}
+                                      alt="Customisation"
+                                      className="h-9 w-9 rounded border border-slate-200 object-cover flex-shrink-0"
+                                    />
+                                  )}
+                                  {(order.raw as Sale).customisationDescription && (
+                                    <span className="text-[11px] text-slate-600 line-clamp-2">{(order.raw as Sale).customisationDescription}</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <div className="text-right">
+                              <b className="text-base font-extrabold text-slate-900 tabular-nums">{money(order.total)}</b>
+                              {order.source === 'shop' && ((order.raw as Sale).advanceAmount !== undefined || Math.max(0, order.total - ((order.raw as Sale).paid ?? order.total)) > 0.01) && (
+                                <span className="block text-[11px] text-slate-600 tabular-nums">
+                                  Adv {money((order.raw as Sale).paid)} ·{' '}
+                                  <b className={Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 ? 'text-amber-700' : 'text-emerald-700'}>
+                                    Bal {money(Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid))}
+                                  </b>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const s = order.raw as Sale;
+                                  const due = roundMoney(s.balanceDue ?? Math.max(0, s.total - s.paid));
+                                  setCollectBalanceSale(s);
+                                  setCollectBalanceAmount(due);
+                                  setCollectBalanceMethod('UPI');
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-white"
+                              >
+                                <BadgeIndianRupee size={14} /> Collect Balance
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-2 text-xs font-bold text-white"
+                            >
+                              <Eye size={14} /> View Bill
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${order.orderNumber}` })}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                            >
+                              <FileText size={14} /> GST Invoice
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'kot', title: `KOT · ${order.orderNumber}` })}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
+                            >
+                              <Printer size={14} /> KOT
+                            </button>
+                            {order.source === 'shop' && (order.raw as Sale).status !== 'void' && (
+                              <button
+                                type="button"
+                                onClick={() => voidSale((order.raw as Sale).id)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700"
+                              >
+                                <Ban size={14} /> Cancel bill
+                              </button>
+                            )}
+                            {order.source === 'website' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => billWebsiteOrderInPos(order.raw)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white"
+                                >
+                                  <ShoppingCart size={14} /> Bill in POS
+                                </button>
+                                {webStatus !== 'DELIVERED' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void updateWebsiteOrderStatus(order.id, webStatus === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', webStatus === 'PENDING' ? undefined : 'PAID')}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"
+                                  >
+                                    <Check size={14} /> {webStatus === 'PENDING' ? 'Confirm' : 'Mark Paid & Done'}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="pos-empty pos-empty-large">
+                  <span className="pos-empty-illustration flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                    <Receipt size={24} />
+                  </span>
+                  <b>No matching orders</b>
+                  <span>{orderBookTab === 'website' && !websiteOrders.length ? 'Website orders appear here when this device is online and they are loaded.' : 'Try another source or search, or create a shop bill.'}</span>
+                  <button className="pos-primary-action" onClick={() => setTab('billing')}>
+                    Start New Bill <span>→</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Purchases & Supplier Bills Tab */}
+        {tab === 'purchases' && (
+          <PurchasesPanel
+            purchases={purchases}
+            products={inventory.map(i => ({ id: i.id, name: i.name, stockUnit: i.unit, purchasePrice: i.lastRate }))}
+            money={money}
+            onSavePurchase={handleSavePurchase}
+            onDeletePurchase={handleDeletePurchase}
+            onNotify={notify}
+          />
+        )}
+
+        {tab === 'inventory' && (
+          <InventoryPanel inventory={inventory} money={money} onChange={handleInventoryChange} onNotify={notify} />
+        )}
+
+        {(tab === 'sales-report' || tab === 'purchase-report') && (
+          <div className="mt-4">
+            <PageTabs
+              ariaLabel="Report type"
+              value={tab as 'sales-report' | 'purchase-report'}
+              onChange={setTab}
+              tabs={[
+                { id: 'sales-report', label: 'Sales report', icon: Receipt, badge: salesAuditRows.length },
+                { id: 'purchase-report', label: 'Purchase report', icon: ShoppingBag, badge: purchaseAuditRows.length },
+              ]}
+            />
+          </div>
+        )}
+
+        {tab === 'sales-report' && (
+          <AuditBillReport title="Sales Register" kind="sales" shop={auditShop} description="Every sales bill with GST, received and balance. Filter by financial year or dates, then download Excel or print a PDF." rows={salesAuditRows} money={money} onPrint={printAuditReport} />
+        )}
+
+        {tab === 'purchase-report' && (
+          <AuditBillReport title="Purchase Register" kind="purchase" shop={auditShop} description="Every supplier bill with amount paid and credit outstanding. Filter by financial year or dates, then download Excel or print a PDF." rows={purchaseAuditRows} money={money} onPrint={printAuditReport} />
+        )}
+
+        {/* TAB 3: Catalog & Stock Management */}
+        {tab === 'products' && (
+          <section className="pos-section">
+            <div className="pos-page-heading">
+              <div>
+                <div className="pos-eyebrow">
+                  <Package size={14} /> {industry.key === 'salon' ? 'SERVICE & RETAIL CATALOG' : industry.key === 'restaurant' ? 'MENU CATALOG' : 'PRODUCTS YOU SELL'}
+                </div>
+                <h1>{industry.key === 'salon' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu & Stock' : industry.key === 'bakery' ? 'Bakery Products' : 'Products'}<span>.</span></h1>
+                <p>Manage {industry.itemPlural}, pricing, stock tracking, and tax codes for this workspace.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className="pos-secondary-action" onClick={exportProductsCatalog}>
+                  <FileSpreadsheet size={15} /> Export Catalog CSV
+                </button>
+                <button className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}>
+                  <Upload size={15} /> Import Excel / PDF
+                </button>
+                <button className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}>
+                  <Plus size={17} /> {industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}
+                </button>
+              </div>
+            </div>
+
+            <div className="pos-stock-note">
+              <Sparkles size={17} />
+              <span>
+                <b>Products have no stock limit.</b> Raw materials, parts and tools bought on supplier bills are tracked in Catalog &amp; Stock.
+              </span>
+            </div>
+
+            <PageTabs
+              ariaLabel="Product list"
+              value={productsTab}
+              onChange={setProductsTab}
+              tabs={[
+                { id: 'active', label: 'On sale', icon: Package, badge: products.filter(p => !p.isArchived).length },
+                { id: 'archived', label: 'Archived', icon: Archive, badge: products.filter(p => p.isArchived).length },
+              ]}
+            />
+
+            {products.filter(p => productsTab === 'archived' ? p.isArchived : !p.isArchived).length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+                {productsTab === 'archived' ? 'No archived items.' : 'No products yet. Use “Add Item” to add what you sell.'}
+              </p>
+            )}
+
+            <div className="pos-product-admin-grid">
+              {products.filter(p => productsTab === 'archived' ? p.isArchived : !p.isArchived).map(p => (
+                <div className={`pos-stock-card ${p.isArchived ? 'opacity-60' : ''}`} key={p.id}>
+                  <span className="pos-product-art" style={{ background: p.color || '#f8fafc' }}>
+                    {renderProductCardArt(p)}
+                  </span>
+                  <div className="pos-stock-info">
+                    <span>{p.category} {p.hsn ? `· HSN: ${p.hsn}` : ''}</span>
+                    <b>{p.name} {p.isArchived && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Archived</span>}</b>
+                  <strong>{money(p.price)}{p.tracksStock === false ? ' / service' : ` / ${p.stockUnit || 'pcs'}`}</strong>
+                    <small>Purchased: {p.purchaseDate || '—'} · Cost: {money(p.purchasePrice || 0)}</small>
+                    {p.weight && <small>Weight: {p.weight}</small>}
+                    {p.extra && <small>{p.extra}</small>}
+                  {p.purchaseBill && (
+                    <a href={p.purchaseBill.dataUrl} download={p.purchaseBill.name} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[var(--brand-blue-hover)] underline">
+                      View purchase bill · {p.purchaseBill.name}
+                    </a>
+                  )}
+                    <small>{p.stockMovements?.length || 0} stock movements recorded</small>
+                  </div>
+                  {p.tracksStock === false ? <span className="rounded-full bg-violet-50 px-2 py-1 text-center text-[10px] font-bold text-violet-700">Service · no stock tracking</span> : <label className={p.stock <= 5 ? 'low' : ''}>
+                    <small>IN STOCK ({p.stockUnit || 'pcs'})</small>
+                    <b>{p.stock.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</b>
+                  </label>}
+                  {p.tracksStock !== false && <button
+                    className="pos-secondary-action pos-stock-movement"
+                    onClick={() => { setStockModalProduct(p); setStockChange(''); setStockDirection('IN'); }}
+                    title="Record stock received or removed"
+                  >
+                    <ArrowUpFromLine size={14} /> Stock movement
+                  </button>}
+                  <button className="pos-row-action pos-edit-product" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={() => openEditProduct(p)}>
+                    <Pencil size={15} />
+                  </button>
+                  <button
+                    className="pos-row-action"
+                    title={p.isArchived ? 'Restore product to billing' : 'Archive product from billing'}
+                    aria-label={p.isArchived ? `Restore ${p.name}` : `Archive ${p.name}`}
+                    onClick={() => {
+                      setProducts(prev => prev.map(item => item.id === p.id ? { ...item, isArchived: !item.isArchived } : item));
+                      setToast(p.isArchived ? `${p.name} restored to billing.` : `${p.name} archived; its history and stock are preserved.`);
+                      recordAudit('product.archived', `${p.isArchived ? 'Restored' : 'Archived'} ${p.name}`);
+                    }}
+                  >
+                    {p.isArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 5: Account, data on this laptop, backups & helpline */}
+        {tab === 'help' && (
+          <section className="pos-section">
+            <div className="pos-page-heading">
+              <div>
+                <div className="pos-eyebrow"><ShieldCheck size={14} /> YOUR ACCOUNT &amp; DATA</div>
+                <h1>Account, data &amp; help<span>.</span></h1>
+                <p>Who is signed in, where your invoices are saved, how safe your backups are, and how to reach us.</p>
+              </div>
+            </div>
+
+            <PageTabs
+              ariaLabel="Account and help sections"
+              value={helpTab}
+              onChange={setHelpTab}
+              tabs={[
+                { id: 'account', label: 'Account & support', icon: User },
+                { id: 'data', label: 'Data on this device', icon: Monitor },
+                { id: 'backup', label: 'Backups & cloud', icon: Cloud },
+              ]}
+            />
+
+            <div className="pos-help-grid">
+              {helpTab === 'account' && (<>
+              {/* Account */}
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Account</h2><span>This counter’s sign-in and subscription</span></div><User size={20} /></div>
+                <dl className="pos-kv">
+                  <div><dt>Business</dt><dd>{shop.name}</dd></div>
+                  {shop.gstin && <div><dt>GSTIN</dt><dd>{shop.gstin}</dd></div>}
+                  <div><dt>Signed in as</dt><dd>{account?.name || '—'}{account?.email ? <small>{account.email}</small> : null}</dd></div>
+                  <div><dt>Sign-in type</dt><dd><span className={`pos-sync-chip ${posSessionMode === 'online' ? 'synced' : 'pending'}`}>{posSessionMode === 'online' ? 'Online sign-in' : 'Offline sign-in'}</span></dd></div>
+                  {(() => {
+                    const ws = workspaces.find(w => w.tenantId === activeTenantId) as (WorkspaceItem & { subscriptionEndsAt?: string }) | undefined;
+                    const offlineUntil = typeof window !== 'undefined' ? Number(sessionStorage.getItem('billdesk_pos_offline_expires_at') || 0) : 0;
+                    return (
+                      <>
+                        {ws?.subscriptionEndsAt && <div><dt>Subscription valid till</dt><dd>{new Date(ws.subscriptionEndsAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</dd></div>}
+                        {posSessionMode === 'offline' && offlineUntil > 0 && <div><dt>Offline access until</dt><dd>{new Date(offlineUntil).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}<small>Sign in online before this to keep billing.</small></dd></div>}
+                      </>
+                    );
+                  })()}
+                  <div><dt>App</dt><dd>{nativePlatformLabel()} · {formatAppVersionLabel(currentAppVersion)}</dd></div>
+                  <div><dt>Cloud sync</dt><dd>{pendingCount ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} waiting` : 'All bills synced'}{lastSyncedAt ? <small>Last sync {new Date(lastSyncedAt).toLocaleString('en-IN')}</small> : null}</dd></div>
+                </dl>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="pos-secondary-action" onClick={requestSync}><RefreshCw size={14} /> Sync now</button>
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    disabled={checkingForUpdate}
+                    onClick={async () => {
+                      setCheckingForUpdate(true);
+                      try {
+                        const bridge = getDesktopBridge();
+                        if (bridge?.checkForUpdates) {
+                          const status = await bridge.checkForUpdates();
+                          if (status?.status === 'up-to-date') {
+                            notify('success', 'App is up to date', `Running ${formatAppVersionLabel(currentAppVersion)}.`);
+                          } else if (status?.status === 'error') {
+                            notify('warning', 'Update check failed', status.message || 'Check your internet connection.');
+                          }
+                        } else {
+                          window.dispatchEvent(new CustomEvent('ob:manual-update-check'));
+                          if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+                            const reg = await navigator.serviceWorker.getRegistration();
+                            await reg?.update().catch(() => undefined);
+                          }
+                          notify('info', 'Checking for updates…', `Current app version: ${formatAppVersionLabel(currentAppVersion)}`);
+                        }
+                      } finally {
+                        setCheckingForUpdate(false);
+                      }
+                    }}
+                  >
+                    <RefreshCw size={14} className={checkingForUpdate ? 'animate-spin' : ''} /> Check for updates
+                  </button>
+                </div>
+              </div>
+              </>)}
+
+              {helpTab === 'data' && (<>
+              {/* Data on this device: live data (left) + backup location (right) */}
+              {(() => {
+                const folder = safeSegment(shop.name, 'My Business');
+                const lastBackupLabel = lastBackupAt
+                  ? new Date(lastBackupAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                  : 'No backup yet';
+                const savedPdfs = sales.filter(s => s.filePath).length;
+                return (<>
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Where your live data is</h2><span>The working copy of bills, stock and settings</span></div><Monitor size={20} /></div>
+                {desktopPaths ? (
+                  <>
+                    <div className="pos-path-row">
+                      <div><b>App database (encrypted)</b><code title={desktopPaths.appData}>{desktopPaths.appData}</code><small>Holds your live bills, stock and settings. Don’t delete or move this folder.</small></div>
+                    </div>
+                    <div className="pos-path-row">
+                      <div><b>Invoice PDFs</b><code title={desktopPaths.invoices}>{desktopPaths.invoices}</code><small>Sorted into Year \ Month folders · {savedPdfs} of {sales.length} bills saved as PDF.</small></div>
+                      <button type="button" className="pos-secondary-action" onClick={() => void getDesktopBridge()?.openFolder('invoices', shop.name)}><ExternalLink size={14} /> Open</button>
+                    </div>
+                    {sales.some(s => !s.filePath) && (
+                      <button
+                        type="button"
+                        className="pos-secondary-action mt-2"
+                        onClick={async () => {
+                          const missing = sales.filter(s => !s.filePath).slice(0, 200);
+                          notify('sync', `Saving ${missing.length} invoice PDF${missing.length === 1 ? '' : 's'}…`, 'You can keep billing meanwhile.');
+                          for (const s of missing) await saveInvoiceToLaptop(s);
+                          notify('success', 'Invoice PDFs saved', desktopPaths.invoices, { action: { label: 'Open folder', onClick: () => { void getDesktopBridge()?.openFolder('invoices', shop.name); } } });
+                        }}
+                      >
+                        <FileText size={14} /> Save missing invoice PDFs
+                      </button>
+                    )}
+                  </>
+                ) : isAndroidApp() ? (
+                  <>
+                    <div className="pos-path-row">
+                      <div><b>Encrypted vault on this phone (active)</b><code>{storageMode === 'indexeddb' ? 'App storage · AES-256 encrypted database' : 'App storage · local storage'}</code><small>{sales.length} bills, {products.length} products, {websiteOrders.length} cached website orders.</small></div>
+                    </div>
+                    <div className="pos-path-row">
+                      <div><b>Invoice files</b><code>{`Documents/ollaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/ollaiBooks/{folder}/Invoices.</small></div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="pos-path-row">
+                      <div><b>This browser (active)</b><code>Browser storage · encrypted IndexedDB</code><small>Saved inside this browser on this computer only. Clearing browser data or using another browser will not show these bills — keep backups.</small></div>
+                    </div>
+                    <div className="pos-path-row">
+                      <div><b>Invoice files</b><code>Downloads folder (when you save or print to PDF)</code><small>Install the desktop app to save every invoice automatically to Documents\ollaiBooks\{folder}\Invoices.</small></div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Backup location</h2><span>Last backup: {lastBackupLabel}</span></div><ArrowDownToLine size={20} /></div>
+                {desktopPaths ? (
+                  <>
+                    <div className="pos-path-row">
+                      <div><b>Automatic backups (ZIP · Excel · SQL)</b><code title={desktopPaths.backups}>{desktopPaths.backups}</code><small>Saved automatically after changes. The newest 30 full backups are kept.</small></div>
+                      <button type="button" className="pos-secondary-action" onClick={() => void getDesktopBridge()?.openFolder('backups', shop.name)}><ExternalLink size={14} /> Open</button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="pos-primary-action" onClick={() => void exportBackup({ silent: false })}><Download size={14} /> Back up now</button>
+                    </div>
+                    <p className="pos-help-note">Copy the Backups folder to a pen drive or Google Drive once a week, in case this laptop is lost.</p>
+                  </>
+                ) : isAndroidApp() ? (
+                  <div className="space-y-2.5">
+                    <div className="pos-path-row">
+                      <div><b>Backups on this phone</b><code>{`Documents/ollaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/ollaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="pos-primary-action"
+                        onClick={() => void exportBackup({ silent: false })}
+                      >
+                        <Download size={14} /> Back up to phone now
+                      </button>
+                      {sales.some(s => !s.filePath) && (
+                        <button
+                          type="button"
+                          className="pos-secondary-action"
+                          onClick={async () => {
+                            const missing = sales.filter(s => !s.filePath).slice(0, 100);
+                            notify('sync', `Saving ${missing.length} bill${missing.length === 1 ? '' : 's'} to phone…`, 'You can keep billing meanwhile.');
+                            for (const s of missing) await saveInvoiceToLaptop(s);
+                            await refreshMobileFiles();
+                            notify('success', 'Offline invoices saved on phone', `Saved ${missing.length} bill file${missing.length === 1 ? '' : 's'}.`);
+                          }}
+                        >
+                          <FileText size={14} /> Save missing invoices
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="pos-secondary-action"
+                        onClick={() => void refreshMobileFiles()}
+                      >
+                        <RefreshCw size={14} /> Refresh files
+                      </button>
+                    </div>
+                    {mobileSavedFiles.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                        <b className="block text-xs text-slate-800">Saved files on this phone ({mobileSavedFiles.length})</b>
+                        <div className="divide-y divide-slate-200/70">
+                          {mobileSavedFiles.map(file => (
+                            <div key={file.path} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                              <div className="min-w-0">
+                                <b className="block truncate text-slate-900">{file.name}</b>
+                                <small className="block truncate text-[11px] text-slate-500">{file.path}</small>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void shareMobileDocumentOrText({ title: file.name, text: `OllaiBooks offline file: ${file.path}` })}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
+                              >
+                                Share
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="pos-path-row">
+                      <div><b>Your browser’s Downloads folder</b><code>{'Downloads\\ollaibooks-backup-YYYY-MM-DD-HH-MM.zip'}</code><small>Each “Back up now” downloads one ZIP (all records + Excel + SQL). Your browser decides the folder — usually Downloads.</small></div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="pos-primary-action" onClick={() => void exportBackup({ silent: false })}><Download size={14} /> Back up now</button>
+                    </div>
+                    <div className="pos-path-row">
+                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\ollaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OllaiBooks › {folder} › Backups · Mac: ~/Documents/ollaiBooks/{folder}/Backups</small></div>
+                    </div>
+                  </>
+                )}
+              </div>
+                </>);
+              })()}
+              </>)}
+
+              {helpTab === 'backup' && (<>
+              {/* Backup awareness */}
+              <div className={`pos-data-card pos-help-card ${backupOverdue ? 'pos-help-warn' : ''}`}>
+                <div className="pos-data-heading"><div><h2>Backups</h2><span>Your safety net if this laptop is lost or reset</span></div><ArrowDownToLine size={20} /></div>
+                <div className={`pos-backup-status ${backupOverdue ? 'warn' : 'ok'}`}>
+                  {backupOverdue ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+                  <div>
+                    <b>{lastBackupAt ? `Last backup ${backupAgeDays === 0 ? 'today' : `${backupAgeDays} day${backupAgeDays === 1 ? '' : 's'} ago`}` : 'No backup yet'}</b>
+                    <span>{billsSinceBackup ? `${billsSinceBackup} bill${billsSinceBackup === 1 ? '' : 's'} not in a backup yet.` : 'All bills are in your latest backup.'}</span>
+                  </div>
+                </div>
+                <ul className="pos-help-list">
+                  <li>Keep one copy <b>off this laptop</b> — a pen drive or Google Drive — every week.</li>
+                  <li>{(shop.cloudSync ?? 'manual') === 'auto' ? 'Cloud sync is enabled for this workspace.' : 'Cloud sync is off. Enable it in settings only if you want a cloud copy.'}</li>
+                  <li>To move to a new laptop: install the app, sign in online, then <b>Restore backup</b> in Store &amp; Tax Setup.</li>
+                </ul>
+                <button type="button" className="pos-primary-action mt-3" onClick={() => void exportBackup()}><ArrowDownToLine size={14} /> Back up now</button>
+              </div>
+
+              {/* Cloud backup & sync */}
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Cloud backup &amp; sync</h2><span>A copy of everything in your OllaiBooks account</span></div><Cloud size={20} /></div>
+                <div className="flex flex-wrap gap-2">
+                  {([['manual', 'Local device only', 'Recommended · nothing leaves this computer until you enable cloud'], ['auto', 'Cloud sync on', 'Syncs whenever you’re online']] as const).map(([value, label, hint]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setShop(prev => ({ ...prev, cloudSync: value }))}
+                      className={`flex-1 min-w-[150px] rounded-lg border px-3 py-2 text-left text-xs transition ${((shop.cloudSync ?? 'manual') === value) ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+                    >
+                      <b className="block text-[13px]">{label}</b>
+                      <span>{hint}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className={`pos-backup-status ${pendingCount ? 'warn' : 'ok'} mt-3`}>
+                  {pendingCount ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+                  <div>
+                    <b>{(shop.cloudSync ?? 'manual') === 'manual' ? 'Cloud backup is off · local-only mode' : cloudBackupAt ? `Cloud copy saved ${new Date(cloudBackupAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Cloud backup is enabled · no copy confirmed yet'}</b>
+                    <span>{pendingCount ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} only on this device so far.` : 'No bills are waiting to sync. The timestamp shows the last workspace backup.'}</span>
+                  </div>
+                </div>
+                <ul className="pos-help-list">
+                  <li>Bills, products &amp; stock, shop details, tax, reminders and the activity log are all included.</li>
+                  <li>This device is always the main copy and works fully offline.</li>
+                  <li>Restoring <b>adds</b> what’s missing here and never deletes anything on this device.</li>
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="pos-primary-action" disabled={cloudBusy !== 'idle'} onClick={() => void syncEverything()}>
+                    <RefreshCw size={14} className={cloudBusy === 'backup' ? 'animate-spin' : ''} /> {cloudBusy === 'backup' ? 'Backing up…' : 'Sync & back up now'}
+                  </button>
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    disabled={cloudBusy !== 'idle' || !online || posSessionMode !== 'online'}
+                    onClick={() => { if (window.confirm('Bring the cloud copy onto this device? Missing bills, products and reminders are added; nothing here is deleted.')) void restoreFromCloud(false); }}
+                  >
+                    <ArrowDownToLine size={14} /> {cloudBusy === 'restore' ? 'Restoring…' : 'Restore from cloud'}
+                  </button>
+                </div>
+              </div>
+              </>)}
+
+              {helpTab === 'account' && (<>
+              {/* Helpline */}
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Need help?</h2><span>Real people, {SUPPORT.hours}</span></div><CircleHelp size={20} /></div>
+                <div className="pos-helpline">
+                  <a href={SUPPORT.phoneHref}><Smartphone size={16} /><span><b>Call us</b>{SUPPORT.phone}</span></a>
+                  <a href={SUPPORT.whatsapp} target="_blank" rel="noreferrer"><Share2 size={16} /><span><b>WhatsApp</b>Fastest reply, send screenshots</span></a>
+                  <a href={`mailto:${SUPPORT.email}`}><FileText size={16} /><span><b>Email</b>{SUPPORT.email}</span></a>
+                </div>
+                <p className="pos-help-note">When you contact us, share your business name and app version ({formatAppVersionLabel(currentAppVersion)}). Never share your password or PIN.</p>
+              </div>
+              </>)}
+            </div>
+          </section>
+        )}
+
+        {tab === 'integrations' && (
+          <IntegrationsPanel
+            online={online}
+            shopName={shop.name}
+            websiteOrderCount={websiteOrders.length}
+            websiteOrdersSavedAt={websiteOrdersSavedAt}
+            onRefreshOrders={refreshWebsiteOrders}
+            onNotify={notify}
+          />
+        )}
+
+        {/* TAB 4: Store & Tax Settings */}
+        {tab === 'settings' && (
+          <section className="pos-section">
+            <div className="pos-page-heading">
+              <div>
+                <div className="pos-eyebrow">
+                  <Settings2 size={14} /> MULTI-TENANT CONFIGURATION
+                </div>
+                <h1>Store & Tax Settings<span>.</span></h1>
+                <p>Customize your legal business profile, receipt header, and default GST rates.</p>
+              </div>
+            </div>
+
+            <PageTabs
+              ariaLabel="Settings sections"
+              value={settingsTab}
+              onChange={setSettingsTab}
+              tabs={[
+                { id: 'business', label: 'Business profile', icon: Building2 },
+                { id: 'invoice', label: 'Invoice & printing', icon: Printer },
+                { id: 'tax', label: 'Tax & Excel', icon: Calculator },
+                { id: 'theme', label: 'App theme', icon: Palette },
+                { id: 'permissions', label: 'Permissions', icon: MonitorSmartphone },
+                { id: 'security', label: 'Security & PIN', icon: ShieldCheck },
+                { id: 'audit', label: 'Audit trail', icon: FileSpreadsheet },
+              ]}
+            />
+
+            {settingsTab !== 'audit' && (
+            <div className={`pos-settings-layout ${settingsTab === 'invoice' ? '' : settingsTab === 'business' ? 'with-preview' : 'single'}`}>
+              {/* Store Details Card */}
+              {(settingsTab === 'business' || settingsTab === 'invoice') && (
+              <div className="pos-data-card pos-settings-card">
+                <div className="pos-data-heading">
+                  <div>
+                    <h2>{settingsTab === 'invoice' ? 'Invoice & payment details' : 'Business Profile'}</h2>
+                    <span>{settingsTab === 'invoice' ? 'UPI, bank, signature and terms printed on your invoices' : 'Your customers see this on every receipt, GST invoice and KOT'}</span>
+                  </div>
+                  {settingsTab === 'invoice' ? <Receipt size={21} /> : <Building2 size={21} />}
+                </div>
+                {settingsTab === 'business' && (<>
+                <div className="pos-logo-row">
+                  <div className="pos-logo-preview">
+                    {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : <LogoUploadIllustration className="w-14 h-14" />}
+                  </div>
+                  <div className="pos-logo-copy">
+                    <b>Company logo</b>
+                    <span>Shows in the app, on A4 invoices and (in black &amp; white) on thermal bills. PNG or JPG with a clear background works best.</span>
+                    <div className="pos-logo-actions">
+                      <label className="pos-secondary-action pos-import-button cursor-pointer">
+                        <Upload size={14} /> {shop.logo ? 'Change logo' : 'Upload logo'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          onChange={async e => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              const logo = await resizeLogo(file);
+                              setShop(prev => ({ ...prev, logo }));
+                              recordAudit('logo.updated', `Logo uploaded (${file.name})`);
+                              notify('success', 'Logo looks great', 'It’s saved on this device and will appear on all your bills — even offline.');
+                            } catch (error) {
+                              notify('error', 'Logo not added', error instanceof Error ? error.message : 'Try a different image.');
+                            }
+                          }}
+                        />
+                      </label>
+                      {shop.logo && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 flex-none"
+                          onClick={() => { setShop(prev => ({ ...prev, logo: undefined })); recordAudit('logo.updated', 'Logo removed'); notify('info', 'Logo removed', 'Bills will show your store initial instead.'); }}
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <label>
+                  Legal Business / Store Name
+                  <input
+                    value={shop.name}
+                    onChange={e => setShop({ ...shop, name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Business type & offline template
+                  <input list="billdesk-industry-types" value={shop.businessType} onChange={e => setShop({ ...shop, businessType: e.target.value })} placeholder="Type your business type" />
+                  <datalist id="billdesk-industry-types">
+                    <option value="Bakery & Confectionery" />
+                    <option value="Salon & Spa" />
+                    <option value="Restaurant" />
+                    <option value="Café & Restaurant" />
+                    <option value="Retail & E-Commerce" />
+                    <option value="Supermarket & Grocery" />
+                    <option value="Electronics & Tech Store" />
+                    <option value="Professional Services" />
+                    <option value="Healthcare & Pharmacy" />
+                  </datalist>
+                  <span className="pos-label-muted">This workspace’s template is saved offline. Current template: {industry.title}.</span>
+                </label>
+                <label>
+                  Phone Number
+                  <input
+                    value={shop.phone}
+                    onChange={e => setShop({ ...shop, phone: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Store Address
+                  <input
+                    value={shop.address}
+                    onChange={e => setShop({ ...shop, address: e.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>GSTIN <span className="pos-label-muted">(15 chars · auto-detects state)</span></span>
+                  <input
+                    value={shop.gstin}
+                    onChange={e => {
+                      const nextGstin = e.target.value.toUpperCase();
+                      const detected = detectGstState(nextGstin);
+                      setShop({
+                        ...shop,
+                        gstin: nextGstin,
+                        ...(detected ? { state: detected.name } : {}),
+                      } as typeof shop);
+                    }}
+                    placeholder="29ABCDE1234F1Z5"
+                    maxLength={15}
+                  />
+                </label>
+                <label>
+                  <span>Business State <span className="pos-label-muted">(CGST+SGST vs IGST)</span></span>
+                  <select
+                    value={(shop as { state?: string }).state || resolvedShopState?.name || ''}
+                    onChange={e => setShop({ ...shop, state: e.target.value } as typeof shop)}
+                  >
+                    <option value="">Auto-detect from GSTIN / Address</option>
+                    {INDIAN_GST_STATES.map(st => (
+                      <option key={st.code} value={st.name}>{st.name} ({st.code})</option>
+                    ))}
+                  </select>
+                </label>
+                {shop.gstin && !GSTIN_PATTERN.test(shop.gstin) && (
+                  <small className="pos-hint-error">This GSTIN doesn’t look complete yet. It should be 15 characters, e.g. 33ABCDE1234F1Z5.</small>
+                )}
+                <label>
+                  <span>GST registration <span className="pos-label-muted">(decides the invoice title)</span></span>
+                  <select
+                    value={shop.gstRegistration || (shop.gstin ? 'regular' : 'unregistered')}
+                    onChange={e => setShop({ ...shop, gstRegistration: e.target.value as GstRegistrationType })}
+                  >
+                    <option value="regular">Regular taxpayer · prints “TAX INVOICE”</option>
+                    <option value="composition">Composition scheme · prints “BILL OF SUPPLY”</option>
+                    <option value="unregistered">Not registered · prints “CASH MEMO”</option>
+                  </select>
+                </label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label>
+                    Email
+                    <input type="email" value={shop.email || ''} onChange={e => setShop({ ...shop, email: e.target.value })} placeholder="billing@yourstore.in" />
+                  </label>
+                  <label>
+                    FSSAI licence <span className="pos-label-muted">(food business)</span>
+                    <input value={shop.fssai || ''} onChange={e => setShop({ ...shop, fssai: e.target.value.replace(/\D/g, '').slice(0, 14) })} placeholder="14-digit number" inputMode="numeric" />
+                  </label>
+                </div>
+
+                </>)}
+                {settingsTab === 'invoice' && (<>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto]">
+                  <label>
+                    UPI ID <span className="pos-label-muted">(printed so customers can pay)</span>
+                    <input value={shop.upiId || ''} onChange={e => setShop({ ...shop, upiId: e.target.value.trim() })} placeholder="yourstore@okaxis" />
+                  </label>
+                  <label>
+                    Invoice primary colour
+                    <input type="color" className="pos-color-input" value={shop.brandColor || '#0066ff'} onChange={e => setShop({ ...shop, brandColor: e.target.value })} />
+                  </label>
+                  <label>
+                    Invoice secondary colour
+                    <input type="color" className="pos-color-input" value={shop.secondaryColor || '#64748b'} onChange={e => setShop({ ...shop, secondaryColor: e.target.value })} />
+                  </label>
+                </div>
+                <label>
+                  Bank details <span className="pos-label-muted">(A4 invoices)</span>
+                  <textarea rows={2} value={shop.bankDetails || ''} onChange={e => setShop({ ...shop, bankDetails: e.target.value })} placeholder={'Bank: State Bank of India · A/c 1234567890\nIFSC: SBIN0001234 · Branch: Anna Nagar'} />
+                </label>
+                <label>
+                  Terms &amp; conditions
+                  <textarea rows={2} value={shop.terms || ''} onChange={e => setShop({ ...shop, terms: e.target.value })} placeholder={'1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction.'} />
+                </label>
+                <div className="pos-logo-row">
+                  <div className="pos-logo-preview pos-signature-preview">
+                    {shop.signatureImage ? <img src={shop.signatureImage} alt="Authorised signature" /> : <PenLine size={26} className="text-slate-400" />}
+                  </div>
+                  <div className="pos-logo-copy">
+                    <b>Authorised signature</b>
+                    <span>Printed above “Authorised Signatory” on A4 GST invoices. Sign on white paper, take a photo and upload it — PNG with a clear background looks best.</span>
+                    <div className="pos-logo-actions">
+                      <label className="pos-secondary-action pos-import-button cursor-pointer">
+                        <Upload size={14} /> {shop.signatureImage ? 'Change signature' : 'Upload signature'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={async e => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              const signatureImage = await resizeSignature(file);
+                              setShop(prev => ({ ...prev, signatureImage }));
+                              recordAudit('settings.updated', `Authorised signature uploaded (${file.name})`);
+                              notify('success', 'Signature saved', 'It will print on every A4 invoice.');
+                            } catch (error) {
+                              notify('error', 'Signature not added', error instanceof Error ? error.message : 'Try a different image.');
+                            }
+                          }}
+                        />
+                      </label>
+                      {shop.signatureImage && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 flex-none"
+                          onClick={() => { setShop(prev => ({ ...prev, signatureImage: undefined })); recordAudit('settings.updated', 'Authorised signature removed'); notify('info', 'Signature removed', 'Invoices will show a blank signing space.'); }}
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <label>
+                  Thank-you line on bills
+                  <input value={shop.footerNote || ''} onChange={e => setShop({ ...shop, footerNote: e.target.value })} placeholder="Thank you! Please visit again." maxLength={90} />
+                </label>
+                </>)}
+              </div>
+              )}
+
+              {/* Right Column: Tax & Backup + Machine Printing stacked evenly */}
+              <div className="flex flex-col gap-4 min-w-0">
+                {settingsTab === 'business' && (
+                  <div className="pos-data-card pos-settings-card pos-live-preview">
+                    <div className="pos-data-heading">
+                      <div>
+                        <h2>Live invoice preview</h2>
+                        <span>Updates as you type · sample customer and items</span>
+                      </div>
+                      <Eye size={20} />
+                    </div>
+                    <iframe
+                      title="Live invoice preview"
+                      sandbox=""
+                      srcDoc={buildInvoiceHtml(buildSampleSale(taxEnabled ? taxRate : 0, false), shop, { template: invoiceTemplate === 'thermal' ? 'classic-gst' : invoiceTemplate, paperWidth, autoPrint: false })}
+                    />
+                    <button type="button" className="pos-secondary-action" onClick={() => setSettingsTab('invoice')}>
+                      <Printer size={14} /> Invoice &amp; printing options
+                    </button>
+                  </div>
+                )}
+                {settingsTab === 'theme' && (<>
+                {/* App theme: two contrasting colours */}
+                <div className="pos-data-card pos-settings-card">
+                  <div className="pos-data-heading">
+                    <div>
+                      <h2>App Theme</h2>
+                      <span>Pick two contrasting colours to style the whole app</span>
+                    </div>
+                    <Palette size={21} />
+                  </div>
+                  <div className="pos-theme-presets" role="radiogroup" aria-label="Theme presets">
+                    {APP_THEME_PRESETS.map(preset => {
+                      const selected = (shop.appAccentColor || BRAND_ACCENT).toLowerCase() === preset.accent && (shop.appSidebarColor || BRAND_SIDEBAR).toLowerCase() === preset.sidebar;
+                      return (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`pos-theme-swatch ${selected ? 'is-selected' : ''}`}
+                          onClick={() => setShop({ ...shop, appAccentColor: preset.accent, appSidebarColor: preset.sidebar })}
+                        >
+                          <span className="pos-theme-swatch-preview" style={{ background: preset.sidebar }}>
+                            <i style={{ background: preset.accent }} />
+                          </span>
+                          {preset.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label>
+                      Main colour <span className="pos-label-muted">(buttons, tabs)</span>
+                      <input type="color" className="pos-color-input" value={shop.appAccentColor || BRAND_ACCENT} onChange={e => setShop({ ...shop, appAccentColor: e.target.value })} />
+                    </label>
+                    <label>
+                      Contrast colour <span className="pos-label-muted">(sidebar)</span>
+                      <input type="color" className="pos-color-input" value={shop.appSidebarColor || BRAND_SIDEBAR} onChange={e => setShop({ ...shop, appSidebarColor: e.target.value })} />
+                    </label>
+                  </div>
+                  <button type="button" className="pos-secondary-action" onClick={() => setShop({ ...shop, appAccentColor: undefined, appSidebarColor: undefined })}>
+                    Reset to OllaiBooks blue
+                  </button>
+                </div>
+                </>)}
+
+                {settingsTab === 'tax' && (<>
+                {/* Tax & Backup Card */}
+                <div className="pos-data-card pos-settings-card">
+                  <div className="pos-data-heading">
+                    <div>
+                      <h2>Tax Rates & Excel Sync</h2>
+                      <span>GST rates applied during billing calculation</span>
+                    </div>
+                    <BadgeIndianRupee size={21} />
+                  </div>
+                  <div className="pos-setting-toggle">
+                    <span>
+                      <b>Enable GST Calculation</b>
+                      <small>Calculate CGST + SGST (or IGST) automatically on sales.</small>
+                    </span>
+                    <button
+                      className={`pos-switch ${taxEnabled ? 'on' : ''}`}
+                      onClick={() => setTaxEnabled(!taxEnabled)}
+                      aria-label="Toggle GST"
+                    >
+                      <i />
+                    </button>
+                  </div>
+                  <label>
+                    Default GST Rate (%)
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={taxRate}
+                      onChange={e => setTaxRate(Math.max(0, Math.min(100, Number(e.target.value))))}
+                    />
+                  </label>
+
+                  <div className="pos-backup-block">
+                    <FileSpreadsheet size={21} />
+                    <div>
+                      <b>Connect Spreadsheets</b>
+                      <span>Export sales and products directly to Excel or Google Sheets.</span>
+                    </div>
+                    <button onClick={downloadSampleTemplate}>
+                      <Download size={14} /> Sample CSV
+                    </button>
+                  </div>
+
+                  <button className="pos-secondary-action pos-sheet-export" onClick={exportSales}>
+                    <FileSpreadsheet size={16} /> Export All Sales to Excel CSV
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button type="button" className="pos-secondary-action w-full justify-center" onClick={() => void exportBackup()}>
+                      <ArrowDownToLine size={15} /> Device Backup
+                    </button>
+                    <label className="pos-secondary-action pos-import-button w-full justify-center cursor-pointer">
+                      <ArrowUpFromLine size={15} /> Restore Backup
+                      <input type="file" accept="application/zip,.zip,application/json,.json" onChange={e => importBackup(e.target.files?.[0])} />
+                    </label>
+                  </div>
+                </div>
+                </>)}
+
+                {settingsTab === 'invoice' && (<>
+                {/* Machine Printing & Invoice Templates Card */}
+                <div className="pos-data-card pos-settings-card">
+                  <div className="pos-data-heading">
+                    <div>
+                      <h2>Machine Printing &amp; Invoice Templates</h2>
+                      <span>Configure thermal machine width, extra GST invoice template, and auto-print</span>
+                    </div>
+                    <Printer size={21} />
+                  </div>
+                  <label>
+                    Default Bill / Invoice Template
+                    <select
+                      value={invoiceTemplate}
+                      onChange={e => setInvoiceTemplate(e.target.value as InvoiceTemplateId)}
+                    >
+                      <option value="thermal">Thermal POS Receipt (80mm / 58mm Machine)</option>
+                      <option value="classic-gst">Classic GST Tax Invoice (A4 Bordered)</option>
+                      <option value="modern-gst">Modern Branded GST Invoice (Extra A4 Template)</option>
+                    </select>
+                  </label>
+                  <label>
+                    Thermal Machine Paper Width
+                    <select
+                      value={paperWidth}
+                      onChange={e => setPaperWidth(e.target.value as ThermalPaperWidth)}
+                    >
+                      <option value="80mm">80mm Standard POS Thermal Roll</option>
+                      <option value="58mm">58mm Compact / Handheld Machine Roll</option>
+                    </select>
+                  </label>
+                  <label>
+                    After Completing Sale (Auto-Print)
+                    <select
+                      value={autoPrintOnComplete}
+                      onChange={e => setAutoPrintOnComplete(e.target.value as 'none' | 'bill' | 'kot-and-bill')}
+                    >
+                      <option value="none">Show Print &amp; KOT Popup (Recommended)</option>
+                      <option value="bill">Auto-Print Customer Bill Immediately</option>
+                      <option value="kot-and-bill">Auto-Print KOT + Customer Bill Together</option>
+                    </select>
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="pos-secondary-action" onClick={() => setShowTemplatePreview(v => !v)}>
+                      <FileText size={14} /> {showTemplatePreview ? 'Hide preview' : 'Preview this template'}
+                    </button>
+                    <button
+                      type="button"
+                      className="pos-secondary-action"
+                      onClick={() => {
+                        try {
+                          printInvoiceDocument(buildSampleSale(taxEnabled ? taxRate : 0, false), shop, { template: invoiceTemplate, paperWidth });
+                        } catch (error) {
+                          notify('error', 'Print window blocked', error instanceof Error ? error.message : 'Allow pop-ups and try again.');
+                        }
+                      }}
+                    >
+                      <Printer size={14} /> Test print
+                    </button>
+                    <button
+                      type="button"
+                      className="pos-secondary-action"
+                      onClick={() => {
+                        try {
+                          printKitchenOrderTicket(buildSampleSale(taxRate), { paperWidth, shopName: shop.name });
+                        } catch (error) {
+                          notify('error', 'Print window blocked', error instanceof Error ? error.message : 'Allow pop-ups and try again.');
+                        }
+                      }}
+                    >
+                      <Receipt size={14} /> Test KOT
+                    </button>
+                  </div>
+                  {showTemplatePreview && (
+                    <div className={`pos-template-preview ${invoiceTemplate === 'thermal' ? 'thermal' : 'a4'}`}>
+                      <iframe
+                        title="Invoice template preview"
+                        sandbox=""
+                        srcDoc={buildInvoiceHtml(buildSampleSale(taxEnabled ? taxRate : 0, false), shop, { template: invoiceTemplate, paperWidth, autoPrint: false })}
+                      />
+                      <small>Sample bill with your logo, GSTIN and settings. Real bills use the customer’s details.</small>
+                    </div>
+                  )}
+                </div>
+                </>)}
+
+                {settingsTab === 'permissions' && (
+                  <div className="pos-data-card pos-settings-card">
+                    <div className="pos-data-heading">
+                      <div>
+                        <h2>Device permissions</h2>
+                        <span>What OllaiBooks may use on this device, and how to switch it back on if blocked</span>
+                      </div>
+                      <MonitorSmartphone size={21} />
+                    </div>
+                    <PermissionsCenter
+                      onAllowed={(key) => {
+                        if (key === 'storage') void requestPersistentStorage().then(setStoragePersistence);
+                        recordAudit('settings.updated', `Device permission allowed: ${key}`);
+                      }}
+                    />
+                  </div>
+                )}
+
+                {settingsTab === 'security' && (<>
+                {/* Offline Security & Counter PIN Lock Card */}
+                <div className="pos-data-card pos-settings-card">
+                  <div className="pos-data-heading">
+                    <div>
+                      <h2>Offline Vault &amp; Counter PIN Lock</h2>
+                      <span>Protect local bills, customer records &amp; counter terminal</span>
+                    </div>
+                    <ShieldCheck size={21} className="text-emerald-600" />
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 space-y-1">
+                    <div className="flex items-center justify-between font-bold">
+                      <span className="flex items-center gap-1.5"><Lock size={13} /> Local Vault Encryption</span>
+                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] text-emerald-800">
+                        {vaultEncrypted ? 'AES-GCM-256 + SHA-256' : 'Standard Storage'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800">
+                      All offline bills, stock, and customer records for this workspace are encrypted at rest on this device.
+                    </p>
+                  </div>
+                  <label>
+                    <span>Counter Lock PIN <span className="pos-label-muted">(4–6 digits)</span></span>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={newPinInput}
+                        onChange={e => setNewPinInput(e.target.value.replace(/\D/g, ''))}
+                        placeholder={hasCounterPin ? 'Enter new 4–6 digit PIN' : 'Set 4–6 digit PIN'}
+                        className="flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (newPinInput.length < 4) {
+                            setToast('Enter at least 4 digits for the Counter PIN.');
+                            return;
+                          }
+                          await setOfflineCounterPin(activeTenantId, newPinInput);
+                          setHasCounterPin(true);
+                          setNewPinInput('');
+                          setToast('✓ Counter PIN saved securely on this device.');
+                          recordAudit('security.pin_set', 'Counter PIN lock set or changed');
+                        }}
+                        className="pos-primary-action"
+                      >
+                        <KeyRound size={14} /> {hasCounterPin ? 'Update PIN' : 'Enable PIN'}
+                      </button>
+                    </div>
+                  </label>
+                  {hasCounterPin && (
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        type="button"
+                        onClick={() => { setPinInput(''); setPinError(''); setCounterLocked(true); }}
+                        className="pos-secondary-action"
+                      >
+                        <Lock size={14} /> Lock Counter Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await setOfflineCounterPin(activeTenantId, null);
+                          setHasCounterPin(false);
+                          setToast('Counter PIN lock disabled for this workspace.');
+                          recordAudit('security.pin_removed', 'Counter PIN lock turned off');
+                        }}
+                        className="text-xs font-semibold text-rose-600 hover:underline"
+                      >
+                        Remove PIN
+                      </button>
+                    </div>
+                  )}
+                </div>
+                </>)}
+              </div>
+            </div>
+            )}
+
+            {/* Sync status + audit trail */}
+            {settingsTab === 'audit' && (
+            <div className="pos-data-card pos-audit-card">
+              <div className="pos-data-heading">
+                <div>
+                  <h2>Sync status &amp; audit trail</h2>
+                  <span>Every bill, sync, stock change and setting is recorded in a tamper-evident log, stored encrypted on this device</span>
+                </div>
+                <AuditShieldIllustration className="w-16 h-auto" />
+              </div>
+
+              <div className="pos-sync-states">
+                <div className={`pos-sync-state ${online ? 'ok' : 'warn'}`}>
+                  {online ? <Wifi size={18} /> : <WifiOff size={18} />}
+                  <div><b>{online ? 'Online' : 'Offline'}</b><span>{online ? 'Connected to the internet' : 'Billing continues on this device'}</span></div>
+                </div>
+                <div className={`pos-sync-state ${pendingCount ? 'warn' : 'ok'}`}>
+                  <CloudOff size={18} />
+                  <div><b>{pendingCount} waiting</b><span>{pendingCount ? 'Saved on device, not yet in cloud' : 'Nothing waiting to sync'}</span></div>
+                </div>
+                <div className="pos-sync-state ok">
+                  <Cloud size={18} />
+                  <div><b>{sales.filter(s => s.sync === 'synced').length} synced</b><span>{lastSyncedAt ? `Last sync ${new Date(lastSyncedAt).toLocaleString('en-IN')}` : 'No sync yet on this device'}</span></div>
+                </div>
+                {(() => {
+                  const chain = verifyAuditChain(auditLog);
+                  return (
+                    <div className={`pos-sync-state ${chain.ok ? 'ok' : 'bad'}`}>
+                      <ShieldCheck size={18} />
+                      <div><b>{chain.ok ? 'Log verified' : 'Log altered'}</b><span>{chain.ok ? `${chain.checked} entries, chain intact` : `Mismatch at entry ${(chain.brokenAt ?? 0) + 1}`}</span></div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-3">
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Audit filter">
+                  {([['all', 'All'], ['sale', 'Bills'], ['sync', 'Sync & network'], ['stock', 'Stock & products'], ['settings', 'Settings & security']] as const).map(([id, label]) => (
+                    <button key={id} type="button" role="tab" aria-selected={auditFilter === id} onClick={() => setAuditFilter(id)} className={`pos-audit-filter ${auditFilter === id ? 'active' : ''}`}>{label}</button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className="pos-secondary-action" onClick={requestSync}><RefreshCw size={14} /> Sync now</button>
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    onClick={() => {
+                      const rows = [['Time', 'Action', 'Details', 'Reference', 'Amount (INR)', 'By', 'Hash'], ...auditLog.map(a => [new Date(a.at).toLocaleString('en-IN'), AUDIT_LABELS[a.action] || a.action, a.summary, a.ref || '', a.amount ?? '', a.actor, a.hash])];
+                      download(`ollaibooks-audit-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `﻿${rows.map(r => r.map(csvCell).join(',')).join('\n')}`, 'text/csv;charset=utf-8');
+                      notify('success', 'Audit log exported', 'Open it in Excel or share it with your accountant.');
+                    }}
+                    disabled={!auditLog.length}
+                  >
+                    <Download size={14} /> Export
+                  </button>
+                </div>
+              </div>
+
+              <ol className="pos-audit-list">
+                {(() => {
+                  const prefixes: Record<typeof auditFilter, string[]> = {
+                    all: [], sale: ['sale.'], sync: ['sync.', 'network.'], stock: ['stock.', 'product.', 'purchase.'], settings: ['settings.', 'logo.', 'backup.', 'security.'],
+                  };
+                  const list = auditLog
+                    .filter(a => auditFilter === 'all' || prefixes[auditFilter].some(p => a.action.startsWith(p)))
+                    .slice(-60)
+                    .reverse();
+                  if (!list.length) {
+                    return <li className="pos-audit-empty">Nothing recorded here yet. Your next bill or change will show up instantly.</li>;
+                  }
+                  return list.map(a => (
+                    <li key={a.id} className={`pos-audit-item sev-${auditSeverity(a.action)}`}>
+                      <span className="pos-audit-dot" />
+                      <div className="pos-audit-main">
+                        <b>{AUDIT_LABELS[a.action] || a.action}</b>
+                        <span>{a.summary}</span>
+                      </div>
+                      <div className="pos-audit-meta">
+                        {typeof a.amount === 'number' && <b>{money(a.amount)}</b>}
+                        <span>{new Date(a.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                        <code title="Chain hash">#{a.hash}</code>
+                      </div>
+                    </li>
+                  ));
+                })()}
+              </ol>
+            </div>
+            )}
+          </section>
+        )}
+
+        {/* Global Footer */}
+        <footer className="pos-footer">
+          <span>
+            OllaiBooks POS · {shop.name}
+          </span>
+          <span>
+            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {pendingCount ? `${pendingCount} to sync` : 'All synced'}
+          </span>
+        </footer>
+      </section>
+
+      {/* Checkout: ONE popup with drop-down steps — Customer → Delivery & design (pre-order) → Advance & payment */}
+      {checkoutOpen && (hasBillableItems || isPreorder) && (() => {
+        const phoneDigits = phone.replace(/\D/g, '');
+        const phoneOk = phoneDigits.length >= 10;
+        const splitOk = !(method === 'Split' && amountCollectedNow > 0 && (splitParts.length < 1 || Math.abs(splitRemaining(amountCollectedNow, splitParts)) >= 0.01));
+        const customerDone = (!isPreorder || (Boolean(customer.trim()) && phoneOk)) && customerGstinValid;
+        const deliveryDone = !isPreorder || Boolean(deliveryDate);
+        const paymentDone = splitOk;
+        const missing: string[] = [];
+        if (!hasBillableItems) missing.push('an item or customisation charge');
+        if (isPreorder && !customer.trim()) missing.push('customer name');
+        if (isPreorder && !phoneOk) missing.push('10-digit phone');
+        if (!customerGstinValid) missing.push('valid GSTIN');
+        if (isPreorder && !deliveryDate) missing.push('delivery date');
+        if (!splitOk) missing.push(`split total of ${money(amountCollectedNow)}`);
+        const ready = missing.length === 0 && !savingSale;
+        const confirm = () => { if (!ready) return; setCheckoutOpen(false); void finishSale(); };
+        const steps: Array<{ id: 'customer' | 'delivery' | 'payment'; title: string; required: boolean; done: boolean; summary: string }> = [
+          {
+            id: 'customer',
+            title: 'Customer',
+            required: isPreorder,
+            done: customerDone,
+            summary: customer.trim() ? `${customer.trim()}${phoneDigits ? ` · ${phone}` : ''}` : isPreorder ? 'Name & phone required' : 'Walk-in (optional)',
+          },
+          ...(isPreorder ? [{
+            id: 'delivery' as const,
+            title: 'Delivery & design',
+            required: true,
+            done: deliveryDone,
+            summary: deliveryDate
+              ? `${new Date(deliveryDate).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}${customisationDescription ? ' · design noted' : ''}${customisationImage ? ' · photo' : ''}`
+              : 'Delivery date required',
+          }] : []),
+          {
+            id: 'payment',
+            title: isPreorder ? 'Advance & payment' : 'Payment',
+            required: true,
+            done: paymentDone,
+            summary: amountCollectedNow > 0 ? `${money(amountCollectedNow)} by ${method}` : 'Nothing collected now',
+          },
+        ];
+        const goNext = (id: string) => {
+          const index = steps.findIndex(step => step.id === id);
+          const next = steps.slice(index + 1).find(step => !step.done) || steps[index + 1];
+          setCheckoutStep(next ? next.id : 'payment');
+        };
+        return (
+          <div
+            className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/50 backdrop-blur-sm sm:items-center sm:p-4"
+            role="dialog" aria-modal="true" aria-label={isPreorder ? 'Book pre-order' : 'Complete bill'}
+            onClick={() => setCheckoutOpen(false)}
+            onKeyDown={e => { if (e.key === 'Escape') setCheckoutOpen(false); }}
+          >
+            <div className="pos-preorder-sheet pos-checkout-sheet" onClick={e => e.stopPropagation()}>
+              <div className="pos-preorder-head">
+                <div>
+                  <h2>{isPreorder ? 'Book pre-order' : 'Complete bill'}</h2>
+                  <span>{cart.reduce((n, item) => n + item.quantity, 0)} item{cart.reduce((n, item) => n + item.quantity, 0) === 1 ? '' : 's'} · {orderType} · {money(total)}</span>
+                </div>
+                <button type="button" className="pos-row-action" aria-label="Close" onClick={() => setCheckoutOpen(false)}><X size={16} /></button>
+              </div>
+
+              <div className="pos-checkout-body text-xs">
+                {/* Steps (drop-down) */}
+                <div className="pos-steps">
+                  {steps.map((step, index) => {
+                    const open = checkoutStep === step.id;
+                    return (
+                      <div key={step.id} className={`pos-step ${open ? 'open' : ''} ${step.done ? 'done' : step.required ? 'todo' : ''}`}>
+                        <button type="button" className="pos-step-head" aria-expanded={open} onClick={() => setCheckoutStep(step.id)}>
+                          <i>{step.done && !open ? <Check size={13} /> : index + 1}</i>
+                          <span className="pos-step-title">
+                            <b>{step.title}{step.required && <em> *</em>}</b>
+                            {!open && <small>{step.summary}</small>}
+                          </span>
+                          <ChevronDown size={16} className={open ? 'rotate-180 transition' : 'transition'} />
+                        </button>
+
+                        {open && step.id === 'customer' && (
+                          <div className="pos-step-body space-y-2.5">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              <label className="pos-field-label">
+                                <span>{industry.customerLabel} name {isPreorder && <span className="text-rose-600">*</span>}</span>
+                                <input
+                                  autoFocus
+                                  list="pos-checkout-customers"
+                                  value={customer}
+                                  onChange={e => {
+                                    const val = e.target.value;
+                                    setCustomer(val);
+                                    const match = recentCustomers.find(c => c.name.toLowerCase() === val.trim().toLowerCase());
+                                    if (match?.phone && !phone) setPhone(match.phone);
+                                    if (match?.state && !customerState) setCustomerState(match.state);
+                                  }}
+                                  placeholder={isPreorder ? 'Required' : 'Walk-in customer'}
+                                  className={isPreorder && !customer.trim() ? 'pos-input-required' : ''}
+                                />
+                                <datalist id="pos-checkout-customers">
+                                  {recentCustomers.map(c => <option key={c.name} value={c.name}>{c.phone ? `${c.name} (${c.phone})` : c.name}</option>)}
+                                </datalist>
+                              </label>
+                              <label className="pos-field-label">
+                                <span>Phone {isPreorder && <span className="text-rose-600">*</span>}</span>
+                                <input
+                                  inputMode="tel"
+                                  maxLength={15}
+                                  value={phone}
+                                  onChange={e => setPhone(e.target.value.replace(/[^\d+ ]/g, ''))}
+                                  placeholder={isPreorder ? '10-digit mobile (required)' : 'For WhatsApp bill'}
+                                  className={isPreorder && !phoneOk ? 'pos-input-required' : ''}
+                                />
+                                {isPreorder && phoneDigits.length > 0 && !phoneOk && <small className="text-rose-600">Enter a 10-digit mobile number.</small>}
+                              </label>
+                            </div>
+                            <label className="pos-field-label">
+                              <span>Customer GSTIN <span className="font-normal text-slate-500">(only for business customers)</span></span>
+                              <input value={customerGstin} onChange={e => setCustomerGstin(e.target.value.toUpperCase())} maxLength={15} placeholder="33ABCDE1234F1Z5" />
+                              {!customerGstinValid && <small className="text-rose-600">A GSTIN has 15 characters. Fix it or leave it empty.</small>}
+                            </label>
+                            <button type="button" className="pos-primary-action" disabled={!customerDone} onClick={() => goNext('customer')}>Continue</button>
+                          </div>
+                        )}
+
+                        {open && step.id === 'delivery' && (
+                          <div className="pos-step-body space-y-2.5">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">Booking Date</span>
+                          <b className="text-xs font-bold text-slate-800">Today · {todayIsoDate}</b>
+                        </div>
+
+                        <label className="rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 block">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                            Delivery Date <span className="text-rose-600">*</span>
+                          </span>
+                          <input
+                            type="date"
+                            min={todayIsoDate}
+                            value={deliveryDate}
+                            onChange={e => setDeliveryDate(e.target.value)}
+                            className="mt-0.5 w-full bg-transparent text-xs font-bold text-slate-900 outline-none"
+                          />
+                        </label>
+                      </div>
+
+                      <label className="block">
+                        <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                          <MapPin size={12} className="text-[var(--brand-blue)]" />
+                          Delivery / Customer Address
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={customerAddress}
+                          onChange={e => setCustomerAddress(e.target.value)}
+                          placeholder="Door / shop no., street, landmark, area, PIN"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                          <FileText size={12} className="text-[var(--brand-blue)]" />
+                          Customisation Description
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={customisationDescription}
+                          onChange={e => setCustomisationDescription(e.target.value)}
+                          placeholder="Message, flavor, weight, color, custom embroidery/print notes…"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
+                        />
+                      </label>
+
+                      <label className="block">
+                        <span className="mb-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                          <span className="inline-flex items-center gap-1.5">
+                            <IndianRupee size={12} className="text-[var(--brand-blue)]" />
+                            Customisation Charge Amount (₹)
+                          </span>
+                          <small className="text-[10px] font-semibold text-slate-500">Whole numbers only</small>
+                        </span>
+                        <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 focus-within:border-[var(--brand-blue)]">
+                          <span className="text-xs font-bold text-slate-500">₹</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={7}
+                            value={customisationCharge}
+                            onKeyDown={blockNonIntKeyDown}
+                            onChange={e => setCustomisationCharge(sanitizeIntDigits(e.target.value))}
+                            placeholder="0"
+                            aria-label="Customisation charge amount in whole rupees"
+                            className="w-full bg-transparent text-xs font-bold text-slate-900 placeholder:text-slate-400 outline-none"
+                          />
+                        </div>
+                      </label>
+
+                      <div>
+                        <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                          <ImageIcon size={12} className="text-[var(--brand-blue)]" />
+                          Customisation Design Image
+                        </span>
+                        {customisationImage ? (
+                          <div className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-white p-2">
+                            <img
+                              src={customisationImage}
+                              alt="Customisation preview"
+                              className="h-14 w-14 rounded-lg border border-slate-200 object-cover flex-shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-bold text-slate-800 truncate">Reference image attached</p>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                <label className="cursor-pointer text-[11px] font-bold text-[var(--brand-blue)] hover:underline">
+                                  Change photo
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={handleCustomisationFileChange}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setCustomisationImage('')}
+                                  className="text-[11px] font-bold text-rose-600 hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-blue-300 bg-white px-3 py-2.5 text-[11px] font-bold text-blue-700 hover:bg-blue-50 transition">
+                            <Upload size={14} />
+                            <span>Upload customisation / reference image</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={handleCustomisationFileChange}
+                            />
+                          </label>
+                        )}
+                      </div>
+                            <button type="button" className="pos-primary-action" disabled={!deliveryDone} onClick={() => goNext('delivery')}>Continue</button>
+                          </div>
+                        )}
+
+                        {open && step.id === 'payment' && (
+                          <div className="pos-step-body space-y-2.5">
+                            {isPreorder && (
+                              <div className="space-y-1.5">
+                                <span className="block font-semibold text-slate-700">Advance taken now</span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {[
+                                    { label: 'No advance', val: 0 },
+                                    { label: '25%', val: roundMoney(total * 0.25) },
+                                    { label: '50%', val: roundMoney(total * 0.5) },
+                                    { label: 'Full', val: total },
+                                  ].map(preset => (
+                                    <button key={preset.label} type="button" onClick={() => setAdvanceAmount(preset.val)}
+                                      className={`pos-chip ${effectiveAdvance === preset.val ? 'active' : ''}`}>{preset.label}</button>
+                                  ))}
+                                  <label className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold">
+                                    ₹<input type="number" min="0" max={total} value={advanceAmount === '' ? '' : advanceAmount}
+                                      onChange={e => { const raw = e.target.value; if (raw === '') { setAdvanceAmount(''); return; } const v = Number(raw); setAdvanceAmount(Number.isFinite(v) ? Math.min(total, Math.max(0, v)) : 0); }}
+                                      className="w-20 bg-transparent text-right outline-none" placeholder="0" />
+                                  </label>
+                                </div>
+                              </div>
+                            )}
+                            {amountCollectedNow > 0 ? (
+                              <>
+                                <span className="block font-semibold text-slate-700">Paid by</span>
+                                <div className="pos-payment-methods">
+                                  {[
+                                    { id: 'UPI', label: 'UPI', icon: QrCode },
+                                    { id: 'Cash', label: 'Cash', icon: Banknote },
+                                    { id: 'Card', label: 'Card', icon: CreditCard },
+                                    { id: 'Split', label: 'Split', icon: Layers },
+                                  ].map(m => {
+                                    const Icon = m.icon;
+                                    return (
+                                      <button key={m.id} type="button" className={method === m.id ? 'selected' : ''} onClick={() => setMethod(m.id)}>
+                                        <Icon size={14} /><span>{m.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {method === 'Split' && (
+                                  <SplitPaymentEditor total={amountCollectedNow} parts={splitParts} onChange={setSplitParts} money={money} />
+                                )}
+                                {method === 'Cash' && (
+                                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="mr-1 font-semibold text-slate-700">Cash received</span>
+                                      {[Math.ceil(amountCollectedNow), 100, 200, 500, 2000].filter((v, idx, arr) => v >= amountCollectedNow && arr.indexOf(v) === idx).slice(0, 4).map(amt => (
+                                        <button key={amt} type="button" onClick={() => setCashTendered(amt)} className={`pos-chip ${cashTendered === amt ? 'active' : ''}`}>
+                                          {amt === Math.ceil(amountCollectedNow) ? 'Exact' : `₹${amt}`}
+                                        </button>
+                                      ))}
+                                      <input type="number" min="0" value={cashTendered} onChange={e => setCashTendered(e.target.value === '' ? '' : Number(e.target.value))}
+                                        placeholder={String(Math.ceil(amountCollectedNow))} className="ml-auto h-8 w-24 rounded-lg border border-slate-300 bg-white px-2 text-right font-bold text-slate-900" />
+                                    </div>
+                                    {typeof cashTendered === 'number' && cashTendered > 0 && (
+                                      <div className={`flex items-center justify-between text-sm font-bold ${cashChange >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                        <span>{cashChange >= 0 ? 'Change to return' : 'Short by'}</span><span>{money(Math.abs(cashChange))}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">Nothing collected now — the full {money(total)} is due on delivery.</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Bill summary */}
+                <aside className="pos-checkout-summary space-y-2.5">
+                  <h3>Bill summary</h3>
+                  <div className="pos-checkout-lines">
+                    {cart.map(item => (
+                      <div key={lineKeyOf(item)}>
+                        <span className="min-w-0 truncate"><b>{item.name}</b> <small>× {item.quantity}</small></span>
+                        <b className="tabular-nums">{money(item.price * item.quantity)}</b>
+                      </div>
+                    ))}
+                    {isPreorder && customisationChargeAmount > 0 && (
+                      <div><span>Customisation charge</span><b className="tabular-nums">{money(customisationChargeAmount)}</b></div>
+                    )}
+                    {!cart.length && !(isPreorder && customisationChargeAmount > 0) && <div><span>No items yet</span></div>}
+                  </div>
+                  <div className="pos-checkout-totals">
+                    <div><span>Subtotal</span><b>{money(grossSubtotal)}</b></div>
+                    {discountAmount > 0 && <div><span>Less discount</span><b>−{money(discountAmount)}</b></div>}
+                    {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxable)}</b></div>}
+                    {taxEnabled && <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%</span><b>+{money(gst)}</b></div>}
+                    <div className="grand"><span>Total</span><b>{money(total)}</b></div>
+                    {isPreorder && <div><span>Advance now</span><b>{money(effectiveAdvance)}</b></div>}
+                    {isPreorder && <div className="due"><span>Balance on delivery</span><b>{money(preorderBalance)}</b></div>}
+                  </div>
+                </aside>
+              </div>
+
+              <div className="pos-preorder-foot">
+                <small className={missing.length ? 'text-rose-600 font-semibold' : 'text-emerald-700 font-semibold'}>
+                  {missing.length ? `Still needed: ${missing.join(', ')}` : 'Everything is filled in.'}
+                </small>
+                <button type="button" className="pos-charge-button pos-checkout-confirm" disabled={!ready} onClick={confirm}>
+                  <Check size={18} />
+                  <span>{isPreorder ? 'Book pre-order' : 'Save bill'}</span>
+                  <span>{money(isPreorder ? amountCollectedNow : total)}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {orderImportOpen && (
+        <WebsiteOrderImportModal
+          existingIds={new Set(importedWebsiteOrders.map(o => o.id))}
+          importedCount={importedWebsiteOrders.length}
+          money={money}
+          onConnect={() => { setOrderImportOpen(false); setTab('integrations'); }}
+          onClose={() => setOrderImportOpen(false)}
+          onClearImported={() => {
+            const count = importedWebsiteOrders.length;
+            setImportedWebsiteOrders([]);
+            recordAudit('settings.updated', `Removed ${count} imported website orders`);
+            notify('info', 'Imported orders removed', `${count} order${count === 1 ? '' : 's'} removed from this device.`);
+          }}
+          onImport={(orders, mode) => {
+            setImportedWebsiteOrders(current => {
+              const byId = new Map(current.map(o => [o.id, o]));
+              for (const order of orders) {
+                if (mode === 'replace' || !byId.has(order.id)) {
+                  const previous = byId.get(order.id);
+                  // Keep work already done on an order (status set in the app) unless the file says otherwise
+                  byId.set(order.id, previous ? { ...previous, ...order, orderStatus: order.orderStatus === 'PENDING' ? previous.orderStatus : order.orderStatus } : order);
+                }
+              }
+              return Array.from(byId.values());
+            });
+            recordAudit('settings.updated', `Imported ${orders.length} website orders from ${orders[0]?.importFile || 'file'}`);
+            notify('success', `${orders.length} website order${orders.length === 1 ? '' : 's'} imported`, 'They are in Orders → Website.');
+            setOrderImportOpen(false);
+            openOrderTab('website-orders');
+          }}
+        />
+      )}
+
+      {/* Counter PIN Lock Overlay */}
+      {counterLocked && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
+          <form
+            onSubmit={async e => {
+              e.preventDefault();
+              const ok = await verifyOfflineCounterPin(activeTenantId, pinInput);
+              if (ok) {
+                setCounterLocked(false);
+                setPinInput('');
+                setPinError('');
+              } else {
+                setPinError('Incorrect PIN. Please try again.');
+              }
+            }}
+            className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white shadow-2xl"
+          >
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] border border-[var(--brand-blue-border)]">
+              <Lock size={22} />
+            </div>
+            <h2 className="text-center text-lg font-extrabold">Counter Terminal Locked</h2>
+            <p className="mt-1 text-center text-xs text-slate-400">
+              Enter your 4–6 digit PIN to unlock <strong>{shop.name}</strong>
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              maxLength={6}
+              value={pinInput}
+              onChange={e => { setPinInput(e.target.value.replace(/\D/g, '')); setPinError(''); }}
+              placeholder="••••"
+              className="mt-5 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-2xl font-bold tracking-[0.5em] text-white focus:border-[var(--brand-blue)] focus:outline-none"
+            />
+            {pinError && <p className="mt-2 text-center text-xs font-semibold text-rose-400">{pinError}</p>}
+            <button
+              type="submit"
+              className="mt-4 w-full rounded-xl bg-[var(--brand-blue)] py-3 text-sm font-bold text-white hover:bg-[var(--brand-blue-hover)] transition"
+            >
+              Unlock Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => { signOutPosSession(); router.replace('/login'); }}
+              className="mt-3 w-full py-1.5 text-center text-xs text-slate-400 hover:text-white"
+            >
+              Sign out workspace
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 2.0 Post-Sale Modal: KOT & Machine Bill Generation */}
+      {completedSale && (
+        <div
+          className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={event => { if (event.target === event.currentTarget) setCompletedSale(null); }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pos-completed-sale-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in zoom-in-95"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                  <CheckCircle2 size={24} />
+                </div>
+                <div>
+                  <h2 id="pos-completed-sale-title" className="text-base font-extrabold text-slate-900">
+                    Bill Completed · {completedSale.number}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {customerLabel(completedSale.customer)} · {completedSale.method} · <strong className="text-slate-900">{money(completedSale.total)}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompletedSale(null)}
+                aria-label="Close completed bill modal"
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {((completedSale.deliveryDate || completedSale.advanceAmount !== undefined || completedSale.customisationCharge || completedSale.customisationDescription || completedSale.customisationImage || (completedSale.balanceDue ?? 0) > 0) && (
+              <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-blue-900">
+                  <span>{completedSale.orderType || 'Preorder sale'}</span>
+                  <span>
+                    Booked: {completedSale.orderDate || completedSale.date.slice(0, 10)}
+                    {completedSale.deliveryDate ? ` · Delivery: ${completedSale.deliveryDate}` : ''}
+                  </span>
+                </div>
+                {(completedSale.deliveryAddress || completedSale.customerAddress) && (
+                  <p className="text-slate-700"><b>Address:</b> {completedSale.deliveryAddress || completedSale.customerAddress}</p>
+                )}
+                {(completedSale.customisationCharge ?? 0) > 0 && (
+                  <p className="text-slate-700"><b>Customisation Charge:</b> {money(completedSale.customisationCharge || 0)}</p>
+                )}
+                {(completedSale.customisationDescription || completedSale.customisationImage) && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-white p-2">
+                    {completedSale.customisationImage && (
+                      <img src={completedSale.customisationImage} alt="Customisation design" className="h-14 w-14 rounded object-cover border border-slate-200 flex-shrink-0" />
+                    )}
+                    {completedSale.customisationDescription && (
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-bold uppercase text-slate-500">Customisation</span>
+                        <p className="text-slate-800 whitespace-pre-line">{completedSale.customisationDescription}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-white p-2 border border-slate-200">
+                    <span className="block text-[10px] font-semibold uppercase text-slate-500">Total</span>
+                    <b className="text-sm font-extrabold text-slate-900 tabular-nums">{money(completedSale.total)}</b>
+                  </div>
+                  <div className="rounded-lg bg-emerald-50 p-2 border border-emerald-200">
+                    <span className="block text-[10px] font-semibold uppercase text-emerald-700">Advance</span>
+                    <b className="text-sm font-extrabold text-emerald-700 tabular-nums">{money(completedSale.paid)}</b>
+                  </div>
+                  <div className={`rounded-lg p-2 border ${Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid) > 0.01 ? 'bg-amber-50 border-amber-200' : 'bg-slate-100 border-slate-200'}`}>
+                    <span className={`block text-[10px] font-semibold uppercase ${Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid) > 0.01 ? 'text-amber-700' : 'text-slate-500'}`}>Balance</span>
+                    <b className={`text-sm font-extrabold tabular-nums ${Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid) > 0.01 ? 'text-amber-700' : 'text-slate-700'}`}>
+                      {money(Math.max(0, completedSale.balanceDue ?? completedSale.total - completedSale.paid))}
+                    </b>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            <div className="mt-4 space-y-4">
+              {/* Machine Print Actions */}
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Print on POS Machine ({paperWidth})
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        printKitchenOrderTicket(completedSale, { paperWidth, shopName: shop.name });
+                      } catch (err) {
+                        setToast(err instanceof Error ? err.message : 'Allow pop-ups to print KOT.');
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 hover:bg-amber-100 transition"
+                  >
+                    <Printer size={16} /> Print KOT Ticket
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printReceipt(completedSale)}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--brand-blue)] px-4 py-3 text-xs font-bold text-white shadow-sm hover:bg-[var(--brand-blue-hover)] transition"
+                  >
+                    <Receipt size={16} /> Generate Bill ({invoiceTemplate === 'thermal' ? paperWidth : invoiceTemplate === 'classic-gst' ? 'Classic A4' : 'Modern A4'})
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      printKotAndBill(completedSale, shop, { paperWidth });
+                    } catch (err) {
+                      setToast(err instanceof Error ? err.message : 'Allow pop-ups to print KOT & Bill.');
+                    }
+                  }}
+                  className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-900 bg-slate-900 px-4 py-3 text-xs font-bold text-white hover:bg-slate-800 transition"
+                >
+                  <Printer size={16} /> Print KOT + Customer Bill Together (1-Click Machine Job)
+                </button>
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceViewer({ sale: completedSale, mode: invoiceTemplate, title: `Bill · ${completedSale.number}` })}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-3 py-2.5 text-xs font-bold text-[var(--brand-blue-hover)] hover:bg-blue-100 transition"
+                  >
+                    <Eye size={14} /> View Bill
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const html = buildInvoiceHtml(completedSale, shop, { template: invoiceTemplate, paperWidth, autoPrint: false });
+                      if (isAndroidApp()) {
+                        const res = await saveMobileDocumentFile({ business: shop.name, folder: 'Invoices', fileName: `${completedSale.number}.html`, data: html });
+                        if (res.ok) notify('success', 'Saved on phone', res.path);
+                        else download(`${completedSale.number}.html`, html, 'text/html;charset=utf-8');
+                      } else {
+                        download(`${completedSale.number}.html`, html, 'text/html;charset=utf-8');
+                        notify('success', 'Invoice downloaded', `${completedSale.number}.html`);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                  >
+                    <Download size={14} /> Save File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const text = buildInvoiceShareText(completedSale, shop);
+                      const html = buildInvoiceHtml(completedSale, shop, { template: invoiceTemplate, paperWidth, autoPrint: false });
+                      const shared = await shareMobileDocumentOrText({ title: `Invoice ${completedSale.number}`, text, fileName: `${completedSale.number}.html`, fileData: html, business: shop.name });
+                      if (!shared.ok) {
+                        const phoneClean = (completedSale.phone || '').replace(/\D/g, '');
+                        window.open(`https://wa.me/${phoneClean}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition"
+                  >
+                    <Share2 size={14} /> Share
+                  </button>
+                </div>
+              </div>
+
+              {/* Invoice Template Picker (includes Extra Template) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Choose Invoice Template
+                  </span>
+                  <span className="text-[11px] text-slate-500">Paper: {paperWidth}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  {([
+                    { id: 'thermal', label: 'Thermal POS', sub: `${paperWidth} Roll` },
+                    { id: 'classic-gst', label: 'Classic GST', sub: 'A4 Tax Sheet' },
+                    { id: 'modern-gst', label: 'Modern GST', sub: 'Extra Template' },
+                  ] as const).map(tpl => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setInvoiceTemplate(tpl.id)}
+                      className={`rounded-lg border p-2 text-left transition ${
+                        invoiceTemplate === tpl.id
+                          ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--ink)] ring-1 ring-[var(--brand-blue)]'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="font-bold">{tpl.label}</div>
+                      <div className="text-[10px] text-slate-500">{tpl.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setCompletedSale(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
+              >
+                <Plus size={15} /> Start Next Bill
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* In-App Responsive Invoice & KOT Viewer (Mobile & Desktop Friendly with All Action Buttons) */}
+      {invoiceViewer && (() => {
+        const viewerHtml = invoiceViewer.mode === 'kot'
+          ? buildKotHtml(invoiceViewer.sale, { paperWidth, shopName: shop.name, autoPrint: false })
+          : invoiceViewer.mode === 'kot-and-bill'
+            ? buildInvoiceHtml(invoiceViewer.sale, shop, { template: 'thermal', paperWidth, autoPrint: false })
+            : buildInvoiceHtml(invoiceViewer.sale, shop, { template: invoiceViewer.mode, paperWidth, autoPrint: false });
+        return (
+          <div
+            className="pos-modal-overlay fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/75 p-2 sm:p-4 backdrop-blur-sm"
+            role="presentation"
+            onMouseDown={e => { if (e.target === e.currentTarget) setInvoiceViewer(null); }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label={invoiceViewer.title}
+              className="flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-slate-900">{invoiceViewer.title}</h2>
+                  <p className="text-[11px] text-slate-500">{customerLabel(invoiceViewer.sale.customer)} · {money(invoiceViewer.sale.total)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceViewer(null)}
+                  aria-label="Close invoice viewer"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 border-b border-slate-200 bg-white px-4 py-2 text-xs">
+                {([
+                  { id: 'thermal', label: `Thermal (${paperWidth})` },
+                  { id: 'classic-gst', label: 'Classic GST' },
+                  { id: 'modern-gst', label: 'Modern GST' },
+                  { id: 'kot', label: 'KOT' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setInvoiceViewer(prev => prev ? { ...prev, mode: opt.id } : null)}
+                    className={`rounded-lg border px-3 py-1.5 font-bold transition ${invoiceViewer.mode === opt.id ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white' : 'border-slate-300 bg-slate-50 text-slate-700'}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 bg-slate-200/70 p-2 sm:p-4 overflow-hidden">
+                <iframe
+                  id="pos-invoice-viewer-frame"
+                  title={invoiceViewer.title}
+                  srcDoc={viewerHtml}
+                  className="h-full w-full rounded-xl border border-slate-300 bg-white shadow-inner"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-3">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const frame = document.getElementById('pos-invoice-viewer-frame') as HTMLIFrameElement | null;
+                      try {
+                        if (frame?.contentWindow && !isAndroidApp()) {
+                          frame.contentWindow.focus();
+                          frame.contentWindow.print();
+                          return;
+                        }
+                      } catch { /* fallback below */ }
+                      try {
+                        const w = window.open('', '_blank', 'width=800,height=900');
+                        if (w) {
+                          w.document.open();
+                          w.document.write(viewerHtml);
+                          w.document.close();
+                          w.focus();
+                          setTimeout(() => { try { w.print(); } catch { /* ignore */ } }, 200);
+                          return;
+                        }
+                      } catch { /* ignore */ }
+                      notify('info', 'Use Save or Share on mobile', 'Android/iOS apps do not use desktop printer popups directly — tap Save or Share to print/export.');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand-blue)] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[var(--brand-blue-hover)]"
+                  >
+                    <Printer size={14} /> Print / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const fileName = `${invoiceViewer.sale.number}-${invoiceViewer.mode}.html`;
+                      if (isAndroidApp()) {
+                        const res = await saveMobileDocumentFile({ business: shop.name, folder: 'Invoices', fileName, data: viewerHtml });
+                        if (res.ok) {
+                          void refreshMobileFiles();
+                          notify('success', 'Invoice saved on phone', res.path);
+                          return;
+                        }
+                      }
+                      download(fileName, viewerHtml, 'text/html;charset=utf-8');
+                      notify('success', 'Invoice downloaded', fileName);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    <Download size={14} /> Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const text = buildInvoiceShareText(invoiceViewer.sale, shop);
+                      const shared = await shareMobileDocumentOrText({
+                        title: invoiceViewer.title,
+                        text,
+                        fileName: `${invoiceViewer.sale.number}.html`,
+                        fileData: viewerHtml,
+                        business: shop.name,
+                      });
+                      if (!shared.ok) {
+                        const phoneClean = (invoiceViewer.sale.phone || '').replace(/\D/g, '');
+                        window.open(`https://wa.me/${phoneClean}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <Share2 size={14} /> Share / WhatsApp
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceViewer(null)}
+                  className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  Close
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
+
+      {calculatorOpen && (
+        <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCalculatorOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-calculator-title" className="w-full max-w-[340px] rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <div className="mb-3.5 flex items-center justify-between">
+              <h2 id="pos-calculator-title" className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]">
+                  <Calculator size={15} />
+                </span>
+                Quick Calculator
+              </h2>
+              <button type="button" onClick={() => setCalculatorOpen(false)} aria-label="Close calculator" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 transition"><X size={17} /></button>
+            </div>
+            <div className="mb-3.5 rounded-xl border border-slate-200 bg-[var(--silver-soft)] px-4 py-3">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => { void navigator.clipboard?.writeText(calculatorDisplay); notify('info', 'Copied', `${calculatorDisplay} copied to clipboard.`); }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-[var(--brand-blue-border)] hover:text-[var(--brand-blue-hover)] transition flex-none"
+                  title="Copy result"
+                >
+                  <Copy size={11} /> Copy
+                </button>
+                <span className="truncate text-right text-sm font-semibold text-slate-700 tabular-nums">
+                  {calculatorAccumulator !== null && calculatorOperator
+                    ? (calculatorReplaceDisplay ? `${calculatorAccumulator} ${calculatorOperator}` : `${calculatorAccumulator} ${calculatorOperator} ${calculatorDisplay}`)
+                    : calculatorHistory || 'Ready'}
+                </span>
+              </div>
+              <output aria-live="polite" className="block overflow-hidden text-ellipsis whitespace-nowrap text-right text-3xl font-bold tracking-tight text-slate-900 tabular-nums">{calculatorDisplay}</output>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '00', '0', '.', '='].map((key, index) => {
+                const operator = ['%', '÷', '×', '−', '+'].includes(key);
+                return (
+                  <button
+                    key={`${key}-${index}`}
+                    type="button"
+                    onClick={() => calculatorPress(key)}
+                    className={`min-h-11 rounded-xl border text-sm font-bold transition active:scale-95 ${
+                      key === '='
+                        ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-sm hover:bg-[var(--brand-blue-hover)]'
+                        : operator
+                          ? 'border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)] hover:bg-[var(--brand-blue-border)]'
+                          : key === 'C'
+                            ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    {key}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-center text-[11px] text-slate-500">Quick calculations stay separate from your bill totals.</p>
+          </section>
+        </div>
+      )}
+
+      {/* 2.5 In-App Modal: Convert & Install Native App */}
+      {nativeModalOpen && (
+        <div
+          className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={e => { if (e.target === e.currentTarget) setNativeModalOpen(false); }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pos-native-modal-title"
+            className="w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl animate-in zoom-in-95"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-slate-50/50">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--brand-blue)] text-white shadow-md shadow-slate-900/10">
+                  <Download size={20} />
+                </div>
+                <div>
+                  <h2 id="pos-native-modal-title" className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                    OllaiBooks App Downloads
+                    <span className="rounded-full bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)] text-[10px] font-bold px-2 py-0.5">OFFLINE POS</span>
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Download the installer for your device. Available files are linked directly from the latest release.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNativeModalOpen(false)}
+                aria-label="Close modal"
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Quick 1-Click Banner */}
+            <div className="px-6 pt-4">
+              {installEnvironment === 'installed' ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
+                  <p className="text-sm font-bold">OllaiBooks is installed</p>
+                  <p className="mt-1 text-xs">This app is running in its installed window.</p>
+                </div>
+              ) : installPrompt ? (
+                <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white shadow-md">
+                  <div>
+                    <p className="text-sm font-bold flex items-center gap-1.5"><Sparkles size={16} /> Install OllaiBooks</p>
+                    <p className="text-xs text-blue-100 mt-0.5">Your browser will ask you to confirm installation.</p>
+                  </div>
+                  <button
+                    onClick={triggerDirectInstall}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-bold text-[var(--brand-blue-hover)] shadow hover:bg-[var(--brand-blue-soft)] active:scale-95 transition-all whitespace-nowrap"
+                  >
+                    <Sparkles size={14} /> Install App Now
+                  </button>
+                </div>
+              ) : installEnvironment === 'ios-browser' ? (
+                <div className="rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] p-4 text-blue-950">
+                  <p className="text-sm font-bold">Add OllaiBooks to your Home Screen</p>
+                  <p className="mt-1 text-xs">In Safari, tap Share, choose Add to Home Screen, then tap Add. iOS does not provide a website-triggered install prompt.</p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] p-4 text-blue-950">
+                  <p className="text-sm font-bold">Install from your browser</p>
+                  <p className="mt-1 text-xs">Choose Install app from your browser menu or address bar. Installation options vary by browser and device.</p>
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 pt-3">
+              <div className={`flex items-center justify-between rounded-xl border p-3 text-xs ${storagePersistence === 'persistent' ? 'border-emerald-200 bg-emerald-50/80 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`} role="status" aria-live="polite">
+                <div>
+                  <p className="font-semibold">{storagePersistence === 'checking' ? 'Checking device storage…' : storagePersistence === 'persistent' ? 'Device storage is protected' : 'Device storage is not protected yet'}</p>
+                  <p className="mt-1">{storagePersistence === 'persistent' ? 'Your bills are kept safely on this device. Download a backup now and then.' : 'Install the app, or allow storage in Settings → Permissions. Until then, download a backup regularly.'}</p>
+                </div>
+                <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${storagePersistence === 'persistent' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{storagePersistence === 'persistent' ? 'Protected' : storagePersistence === 'checking' ? 'Checking' : 'Backup advised'}</span>
+              </div>
+            </div>
+
+            {/* Platform Selector Tabs */}
+            <div className="flex border-b border-slate-200 px-6 pt-3 gap-2 overflow-x-auto text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setActivePlatformTab('android')}
+                className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 whitespace-nowrap transition ${activePlatformTab === 'android' ? 'border-[var(--brand-blue)] text-[var(--brand-blue)]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+              >
+                <Smartphone size={15} /> Android (APK)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePlatformTab('windows')}
+                className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 whitespace-nowrap transition ${activePlatformTab === 'windows' ? 'border-[var(--brand-blue)] text-[var(--brand-blue)]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+              >
+                <Monitor size={15} /> Windows (.EXE)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePlatformTab('mac')}
+                className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 whitespace-nowrap transition ${activePlatformTab === 'mac' ? 'border-[var(--brand-blue)] text-[var(--brand-blue)]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+              >
+                <Laptop size={15} /> macOS (.DMG)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePlatformTab('ios')}
+                className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 whitespace-nowrap transition ${activePlatformTab === 'ios' ? 'border-[var(--brand-blue)] text-[var(--brand-blue)]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+              >
+                <Store size={15} /> iPad &amp; iPhone
+              </button>
+            </div>
+
+            {/* Modal Body / Tab Content */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+              <div className={`flex items-center justify-between rounded-xl border p-3 ${nativeDownloads?.release ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
+                <div>
+                  <p className="font-semibold text-slate-800">{nativeDownloads?.release ? `Latest release: ${nativeDownloads.release.name}` : nativeDownloads?.unavailable ? 'Download status is temporarily unavailable' : 'Checking published downloads…'}</p>
+                  <p className="mt-0.5 text-slate-600">Download buttons appear only for installers that have actually been published.</p>
+                </div>
+                {nativeDownloads?.release && <a href={nativeDownloads.release.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--brand-blue-hover)] hover:underline">Release notes</a>}
+              </div>
+
+              {activePlatformTab === 'android' && (
+                <div className="space-y-4">
+                  {nativeDownloads?.downloads.android ? (
+                    <a href={nativeDownloads.downloads.android.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
+                      <span><strong className="block text-sm text-slate-900">OllaiBooks for Android</strong><span className="mt-1 block text-slate-500">APK installer · {nativeDownloads.downloads.android.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download APK</span>
+                    </a>
+                  ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Android app installer</h3><p className="mt-2 text-slate-600">An APK download will show here after it is included in a published release. For now, open OllaiBooks in Chrome and choose <strong>Install app</strong> from the browser menu.</p></div>}
+                </div>
+              )}
+
+              {activePlatformTab === 'windows' && (
+                <div className="space-y-4">
+                  {nativeDownloads?.downloads.windows ? (
+                    <a href={nativeDownloads.downloads.windows.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
+                      <span><strong className="block text-sm text-slate-900">OllaiBooks for Windows</strong><span className="mt-1 block text-slate-500">Windows installer · {nativeDownloads.downloads.windows.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download EXE</span>
+                    </a>
+                  ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Windows installer</h3><p className="mt-2 text-slate-600">The Windows installer will be available here after the first native release is published.</p></div>}
+                </div>
+              )}
+
+              {activePlatformTab === 'mac' && (
+                <div className="space-y-4">
+                  {nativeDownloads?.downloads.mac ? (
+                    <a href={nativeDownloads.downloads.mac.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
+                      <span><strong className="block text-sm text-slate-900">OllaiBooks for macOS</strong><span className="mt-1 block text-slate-500">Disk image · {nativeDownloads.downloads.mac.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download DMG</span>
+                    </a>
+                  ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">macOS installer</h3><p className="mt-2 text-slate-600">The macOS disk image will be available after a release is built on macOS. Safari users can also add the web app to the Dock.</p></div>}
+                </div>
+              )}
+
+              {activePlatformTab === 'ios' && (
+                <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+                  <h3 className="text-sm font-bold text-slate-900">Install on iPhone or iPad</h3>
+                  {(process.env.NEXT_PUBLIC_IOS_APPSTORE_URL || process.env.NEXT_PUBLIC_IOS_TESTFLIGHT_URL) ? (
+                    <div className="space-y-2.5">
+                      {process.env.NEXT_PUBLIC_IOS_APPSTORE_URL && (
+                        <a
+                          href={process.env.NEXT_PUBLIC_IOS_APPSTORE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md transition"
+                        >
+                          <span>
+                            <strong className="block text-sm text-slate-900">OllaiBooks for iPhone &amp; iPad</strong>
+                            <span className="mt-0.5 block text-slate-500">Official Apple App Store release</span>
+                          </span>
+                          <span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white">App Store</span>
+                        </a>
+                      )}
+                      {process.env.NEXT_PUBLIC_IOS_TESTFLIGHT_URL && (
+                        <a
+                          href={process.env.NEXT_PUBLIC_IOS_TESTFLIGHT_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md transition"
+                        >
+                          <span>
+                            <strong className="block text-sm text-slate-900">TestFlight Beta (iOS / iPadOS)</strong>
+                            <span className="mt-0.5 block text-slate-500">Early-access native build via Apple TestFlight</span>
+                          </span>
+                          <span className="rounded-lg border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-4 py-2 font-bold text-[var(--brand-blue-hover)]">Join TestFlight</span>
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-slate-600">iOS does not allow a website to install a standalone app from a direct .ipa download. Install through the App Store or TestFlight when published, or add OllaiBooks to your Home Screen from Safari.</p>
+                      <ol className="list-decimal list-inside space-y-1 text-slate-600"><li>Open the OllaiBooks website in Safari.</li><li>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong> to launch OllaiBooks from your Home Screen.</li></ol>
+                      <p className="rounded-lg bg-[var(--brand-blue-soft)] p-3 text-[var(--brand-blue-hover)]">Set <code>NEXT_PUBLIC_IOS_APPSTORE_URL</code> or <code>NEXT_PUBLIC_IOS_TESTFLIGHT_URL</code> after your Xcode / Capacitor build is uploaded to App Store Connect.</p>
+                    </>
+                  )}
+                </div>
+              )}
+
+            </div>
+            {/* Modal Footer */}
+            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+              <span className="text-[11px] text-slate-500">
+                Guide: <span className="font-semibold text-[var(--brand-blue)]">docs/NATIVE_APP_CONVERSION_GUIDE.md</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setNativeModalOpen(false)}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
+              >
+                Close Hub
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 3. In-App Modal: Add or Edit Product (Offline) */}
+      {addProductModalOpen && (
+        <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="pos-modal-card w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]">
+                  <Plus size={18} />
+                </div>
+                <h3 className="text-base font-bold text-slate-900">{editingProductId ? 'Edit Product (Offline)' : 'Add Product (Offline)'}</h3>
+              </div>
+              <button
+                onClick={() => { setAddProductModalOpen(false); resetProductForm(); }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddProductSubmit} className="mt-4 space-y-3.5 text-xs">
+              <label className="block font-semibold text-slate-700">
+                {industry.key === 'salon' ? 'Service or product name *' : industry.key === 'restaurant' ? 'Menu item name *' : industry.key === 'bakery' ? 'Bakery item name *' : 'Product or service name *'}
+                <input
+                  required
+                  value={newProdName}
+                  onChange={e => setNewProdName(e.target.value)}
+                  placeholder={industry.key === 'salon' ? 'e.g. Haircut, facial, shampoo' : industry.key === 'restaurant' ? 'e.g. Masala dosa, filter coffee' : industry.key === 'bakery' ? 'e.g. Custom birthday cake, croissant' : 'Enter item name'}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                />
+              </label>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <label className="flex items-center gap-2 font-semibold text-slate-800">
+                  <input type="checkbox" checked={newProdTracksStock} onChange={e => setNewProdTracksStock(e.target.checked)} />
+                  Limit sales by stock count (optional)
+                </label>
+                <p className="ml-6 mt-1 text-[11px] text-slate-500">Off by default: products like cakes and brownies sell with no stock limit. Raw materials, parts and tools belong in Catalog &amp; Stock (Inventory).</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-semibold text-slate-700">
+                  Category *
+                  <input
+                    required
+                    value={newProdCategory}
+                    onChange={e => setNewProdCategory(e.target.value)}
+                    placeholder="e.g. Electronics, Retail, Grocery"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                  />
+                </label>
+
+                <label className="block font-semibold text-slate-700">
+                  {industry.key === 'salon' && !newProdTracksStock ? 'Service price (₹) *' : industry.key === 'restaurant' ? 'Menu price (₹) *' : 'Selling price (₹) *'}
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    required
+                    value={newProdPrice}
+                    onChange={e => setNewProdPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="250.00"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-semibold text-slate-700">
+                  Selling unit
+                  <select value={newProdUnit} onChange={e => setNewProdUnit(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none">
+                    <option value="pcs">Pieces / quantity</option>
+                    <option value="kg">Kilograms (kg)</option>
+                    <option value="g">Grams (g)</option>
+                    <option value="L">Litres (L)</option>
+                    <option value="box">Boxes</option>
+                    <option value="pack">Packs</option>
+                  </select>
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Purchase date
+                  <input type="date" value={newProdPurchaseDate} onChange={e => setNewProdPurchaseDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-semibold text-slate-700">
+                  Purchase cost (₹)
+                  <input type="number" min="0" step="0.01" value={newProdPurchasePrice} onChange={e => setNewProdPurchasePrice(e.target.value === '' ? '' : Number(e.target.value))} placeholder="Cost per selling unit" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Weight / pack size
+                  <input value={newProdWeight} onChange={e => setNewProdWeight(e.target.value)} placeholder="e.g. 500 g, 1 kg cake" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block font-semibold text-slate-700">
+                  Variants <span className="font-normal text-slate-400">(choose one · sets price)</span>
+                  <input value={newProdVariants} onChange={e => setNewProdVariants(e.target.value)} placeholder="Half:120, Full:200" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  Add-ons <span className="font-normal text-slate-400">(extra price)</span>
+                  <input value={newProdAddons} onChange={e => setNewProdAddons(e.target.value)} placeholder="Cheese:20, Extra sauce:10" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </label>
+              </div>
+
+              <label className="block font-semibold text-slate-700">
+                Extra details
+                <textarea rows={2} maxLength={1000} value={newProdExtra} onChange={e => setNewProdExtra(e.target.value)} placeholder="Supplier, batch, expiry, flavor, or other notes" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+              </label>
+
+              <label className="block font-semibold text-slate-700">
+                Upload purchase bill <span className="font-normal text-slate-400">(PDF, image; up to 8 MB; stored on this device)</span>
+                <input type="file" accept="application/pdf,image/*" onChange={e => { void handlePurchaseBillUpload(e.target.files?.[0]).catch(error => setToast(error.message || 'Could not read purchase bill.')); }} className="mt-1 block w-full text-xs text-slate-500 file:mr-3 file:rounded-md file:border-0 file:bg-[var(--brand-blue-soft)] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[var(--brand-blue-hover)] hover:file:bg-[var(--brand-blue-border)]" />
+                {newProdBill && <span className="mt-1 flex items-center gap-2 text-xs text-emerald-700">Attached: {newProdBill.name}<button type="button" onClick={() => setNewProdBill(undefined)} className="font-semibold text-rose-700 underline">Remove</button></span>}
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                {newProdTracksStock && <label className="block font-semibold text-slate-700">
+                  {editingProductId ? 'Stock quantity' : 'Opening stock quantity'}
+                  <input
+                    type="number"
+                    min="0"
+                    value={newProdStock}
+                    onChange={e => setNewProdStock(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="50"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                  />
+                </label>}
+
+                <label className="block font-semibold text-slate-700">
+                  HSN / Barcode <span className="font-normal text-slate-400">(Optional)</span>
+                  <input
+                    value={newProdHsn}
+                    onChange={e => setNewProdHsn(e.target.value)}
+                    placeholder="180690"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {/* Quick SVG Icon Selector */}
+              <div>
+                <span className="block font-semibold text-slate-700 mb-1.5">Item Icon</span>
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    { key: 'icon:package', label: 'Package', Icon: Package },
+                    { key: 'icon:tag', label: 'Tag', Icon: Tag },
+                    { key: 'icon:laptop', label: 'Electronics', Icon: Laptop },
+                    { key: 'icon:phone', label: 'Mobile', Icon: Smartphone },
+                    { key: 'icon:shirt', label: 'Apparel', Icon: Shirt },
+                    { key: 'icon:bag', label: 'Retail', Icon: ShoppingBag },
+                    { key: 'icon:coffee', label: 'Cafe', Icon: Coffee },
+                    { key: 'icon:layers', label: 'Services', Icon: Layers },
+                  ] as const).map(({ key, label, Icon }) => (
+                    <button
+                      type="button"
+                      key={key}
+                      title={label}
+                      aria-label={label}
+                      onClick={() => setNewProdEmoji(key)}
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+                        newProdEmoji === key
+                          ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon size={18} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => { setAddProductModalOpen(false); resetProductForm(); }}
+                  className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[var(--brand-blue)] px-5 py-2 font-bold text-white shadow-md shadow-slate-900/10 hover:bg-[var(--brand-blue-hover)]"
+                >
+                  {editingProductId ? 'Save Changes Offline' : 'Save Product Offline'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {stockModalProduct && (
+        <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="pos-modal-card w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Stock movement</h3>
+                <p className="mt-1 text-xs text-slate-500">{stockModalProduct.name} · Available: {stockModalProduct.stock} {stockModalProduct.stockUnit || 'pcs'}</p>
+              </div>
+              <button onClick={() => setStockModalProduct(null)} aria-label="Close stock movement" className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <form onSubmit={saveStockMovement} className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="font-semibold text-slate-700">Movement
+                  <select value={stockDirection} onChange={e => { const direction = e.target.value as 'IN' | 'OUT'; setStockDirection(direction); setStockReason(direction === 'IN' ? 'Purchase / restock' : 'Manual stock adjustment'); }} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal text-slate-900">
+                    <option value="IN">Stock in</option><option value="OUT">Stock out</option>
+                  </select>
+                </label>
+                <label className="font-semibold text-slate-700">Quantity ({stockModalProduct.stockUnit || 'pcs'})
+                  <input required type="number" min={stockModalProduct.stockUnit?.toLowerCase() === 'kg' ? '0.001' : '1'} step={stockModalProduct.stockUnit?.toLowerCase() === 'kg' ? '0.001' : '1'} max={stockDirection === 'OUT' ? stockModalProduct.stock : undefined} value={stockChange} onChange={e => setStockChange(e.target.value === '' ? '' : Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal text-slate-900" />
+                </label>
+              </div>
+              <label className="block font-semibold text-slate-700">Reason / reference
+                <input value={stockReason} onChange={e => setStockReason(e.target.value)} placeholder="Purchase, wastage, correction…" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal text-slate-900" />
+              </label>
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                <button type="button" onClick={() => setStockModalProduct(null)} className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
+                <button type="submit" className="rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white hover:bg-[var(--brand-blue-hover)]">Save movement offline</button>
+              </div>
+            </form>
+            <div className="mt-5">
+              <h4 className="mb-2 text-xs font-bold text-slate-800">Recent stock history</h4>
+              {stockModalProduct.stockMovements?.length ? (
+                <ul className="space-y-2">
+                  {[...stockModalProduct.stockMovements].reverse().slice(0, 8).map(movement => (
+                    <li key={movement.id} className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 p-2.5 text-xs">
+                      <span><b className={movement.direction === 'IN' ? 'text-emerald-700' : 'text-rose-700'}>{movement.direction === 'IN' ? 'IN' : 'OUT'} · {movement.quantity} {stockModalProduct.stockUnit || 'pcs'}</b><small className="mt-0.5 block text-slate-500">{movement.reason}</small></span>
+                      <time className="shrink-0 text-slate-500">{new Date(movement.date).toLocaleDateString('en-IN')}</time>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-xs text-slate-500">No stock movements recorded yet.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. In-App Modal: Import Excel / CSV / PDF */}
+      {importExcelModalOpen && (() => {
+        const existingKeys = new Set(products.map(p => productImportKey(p.name, p.category)));
+        const batchKeys = new Set<string>();
+        const duplicateIds = new Set<string>();
+        if (importPreview) {
+          for (const row of importPreview.rows) {
+            const key = productImportKey(row.name, row.category);
+            if (existingKeys.has(key) || batchKeys.has(key)) {
+              duplicateIds.add(row.tempId);
+            } else if (row.selected && row.name.trim()) {
+              batchKeys.add(key);
+            }
+          }
+        }
+        const newImportCount = importPreview
+          ? importPreview.rows.filter(r => r.selected && r.name.trim() && !duplicateIds.has(r.tempId)).length
+          : 0;
+        const allSelected = Boolean(importPreview && importPreview.rows.length > 0 && importPreview.rows.every(r => r.selected));
+
+        return (
+          <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className={`pos-modal-card w-full ${importPreview ? 'max-w-4xl' : 'max-w-lg'} rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in zoom-in-95 max-h-[90vh] flex flex-col`}>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-none">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                    {importPreview?.sourceType === 'pdf' ? <FileText size={18} /> : <FileSpreadsheet size={18} />}
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">Import Stock &amp; Catalog (Excel / CSV / PDF)</h3>
+                </div>
+                <button
+                  onClick={closeImportModal}
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-4 text-xs overflow-y-auto pr-1 flex-1 min-h-0">
+                {!importPreview ? (
+                  <>
+                    <p className="text-slate-600 leading-relaxed">
+                      Import your product catalog &amp; opening stock from Excel (<code>.xlsx</code>), CSV, or a text-based PDF stock sheet. Everything parses locally on your device and saves offline.
+                    </p>
+
+                    {/* Sample Template Download */}
+                    <div className="flex items-center justify-between rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] p-3.5 gap-3">
+                      <div>
+                        <b className="text-[var(--ink)] text-xs">Need a starting template?</b>
+                        <p className="text-[11px] text-[var(--brand-blue-hover)] mt-0.5">
+                          Columns: Name, Category, Price, Stock, Unit, Purchase Date, Purchase Price, Weight, Extra, HSN
+                        </p>
+                      </div>
+                      <button
+                        onClick={downloadSampleTemplate}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-1.5 font-bold text-white shadow-xs hover:bg-[var(--brand-blue-hover)] flex-none"
+                      >
+                        <Download size={13} />
+                        <span>Sample CSV</span>
+                      </button>
+                    </div>
+
+                    {/* File Upload Box */}
+                    <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 p-8 text-center cursor-pointer hover:border-[var(--brand-blue)] hover:bg-[var(--brand-blue-soft)] transition">
+                      {importParsing ? (
+                        <>
+                          <RefreshCw size={30} className="text-[var(--brand-blue)] mb-2 animate-spin" />
+                          <span className="font-bold text-sm text-slate-800">Reading stock items…</span>
+                          <span className="text-[11px] text-slate-500 mt-1">Extracting product rows locally on your device</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={32} className="text-slate-400 mb-2" />
+                          <span className="font-bold text-sm text-slate-800">
+                            Select Excel, CSV, or PDF file
+                          </span>
+                          <span className="text-[11px] text-slate-500 mt-1">
+                            Supports .xlsx, .csv, .txt, and text-based .pdf
+                          </span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        disabled={importParsing}
+                        accept=".csv,.txt,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        className="hidden"
+                        onChange={e => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          handleImportExcel(f);
+                        }}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="rounded-md bg-[var(--brand-blue)] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                          {importPreview.sourceType}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate">{importPreview.fileName}</span>
+                        {importPreview.pageCount ? (
+                          <span className="text-slate-500">· {importPreview.pageCount} page{importPreview.pageCount === 1 ? '' : 's'}</span>
+                        ) : null}
+                        <span className="text-slate-500">· {importPreview.rows.length} row{importPreview.rows.length === 1 ? '' : 's'} found</span>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        <Upload size={12} />
+                        <span>Choose another file</span>
+                        <input
+                          type="file"
+                          disabled={importParsing}
+                          accept=".csv,.txt,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                          className="hidden"
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            handleImportExcel(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {importPreview.warnings.map((w, idx) => (
+                      <div key={idx} className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
+                        <AlertCircle size={15} className="flex-none mt-0.5" />
+                        <span>{w}</span>
+                      </div>
+                    ))}
+
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
+                          <tr>
+                            <th className="p-2.5 w-8">
+                              <input
+                                type="checkbox"
+                                checked={allSelected}
+                                onChange={e => toggleAllPreviewRows(e.target.checked)}
+                                aria-label="Select all rows"
+                              />
+                            </th>
+                            <th className="p-2.5">Product Name</th>
+                            <th className="p-2.5">Category</th>
+                            <th className="p-2.5 w-24">Price</th>
+                            <th className="p-2.5 w-20">Stock</th>
+                            <th className="p-2.5 w-20">Unit</th>
+                            <th className="p-2.5 w-24">HSN</th>
+                            <th className="p-2.5 w-24">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {importPreview.rows.map(row => {
+                            const isDup = duplicateIds.has(row.tempId);
+                            return (
+                              <tr key={row.tempId} className={!row.selected ? 'opacity-50 bg-slate-50/60' : 'hover:bg-slate-50/70'}>
+                                <td className="p-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={row.selected}
+                                    onChange={e => updatePreviewRow(row.tempId, { selected: e.target.checked })}
+                                    aria-label={`Include ${row.name}`}
+                                  />
+                                </td>
+                                <td className="p-2 min-w-[170px]">
+                                  <input
+                                    type="text"
+                                    value={row.name}
+                                    onChange={e => updatePreviewRow(row.tempId, { name: e.target.value })}
+                                    className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2 min-w-[110px]">
+                                  <input
+                                    type="text"
+                                    value={row.category}
+                                    onChange={e => updatePreviewRow(row.tempId, { category: e.target.value })}
+                                    className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={row.price}
+                                    onChange={e => updatePreviewRow(row.tempId, { price: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={row.stock}
+                                    onChange={e => updatePreviewRow(row.tempId, { stock: Math.max(0, Number(e.target.value) || 0) })}
+                                    className="w-16 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="text"
+                                    value={row.unit}
+                                    onChange={e => updatePreviewRow(row.tempId, { unit: e.target.value })}
+                                    className="w-16 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <input
+                                    type="text"
+                                    value={row.hsn || ''}
+                                    onChange={e => updatePreviewRow(row.tempId, { hsn: e.target.value || undefined })}
+                                    placeholder="—"
+                                    className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  {isDup ? (
+                                    <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Duplicate</span>
+                                  ) : (
+                                    <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">New</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+
+                {importError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+                    <AlertCircle size={15} className="flex-none mt-0.5" />
+                    <span>{importError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-[11px] text-slate-500">
+                    {importPreview ? `${newImportCount} new product${newImportCount === 1 ? '' : 's'} ready to import` : ''}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={closeImportModal}
+                      className="rounded-lg px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      Close
+                    </button>
+                    {importPreview && (
+                      <button
+                        type="button"
+                        disabled={newImportCount === 0}
+                        onClick={confirmImportProducts}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white shadow-xs hover:bg-[var(--brand-blue-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Check size={14} />
+                        <span>Import {newImportCount} Product{newImportCount === 1 ? '' : 's'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenu && (
+        <button
+          className="pos-mobile-scrim"
+          onClick={() => setMobileMenu(false)}
+          aria-label="Close menu"
+        />
+      )}
+
+      {/* Toast Notification */}
+      {/* Order details (owner view) */}
+      {orderDetails && (() => {
+        const o = orderDetails;
+        const balance = Math.max(0, o.balanceDue ?? (o.total - o.paid));
+        const isCustomOnly = o.items.length === 0 && Boolean(o.customisationDescription || o.customisationImage || o.customisationCharge);
+        const itemCount = o.items.length + (isCustomOnly ? 1 : 0);
+        const tabs = [
+          { id: 'items', label: `Items (${itemCount})` },
+          { id: 'custom', label: 'Customisation' },
+          { id: 'payment', label: 'Payment' },
+        ] as const;
+        return (
+          <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`Order ${o.number}`} onClick={() => setOrderDetails(null)}>
+            <div className="pos-modal-card w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div>
+                  <b className="block text-base text-slate-900">{o.number}</b>
+                  <small className="text-xs text-slate-500">
+                    {o.customer || 'Walk-in'}{o.phone ? ` · ${o.phone}` : ''} · {new Date(o.date).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </small>
+                  {o.deliveryDate && <small className="block text-xs font-bold text-blue-700">Delivery: {new Date(o.deliveryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</small>}
+                </div>
+                <button type="button" onClick={() => setOrderDetails(null)} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+              </div>
+
+              <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist">
+                {tabs.map(t => (
+                  <button key={t.id} type="button" role="tab" aria-selected={orderDetailsTab === t.id} onClick={() => setOrderDetailsTab(t.id)}
+                    className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${orderDetailsTab === t.id ? 'bg-[var(--brand-blue)] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {orderDetailsTab === 'items' && (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {o.items.map((item, idx) => (
+                    <div key={`${item.productId}:${idx}`} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
+                      <span className="min-w-0"><b className="block truncate text-slate-900">{item.name}</b><small className="text-xs text-slate-500">{item.quantity} × {money(item.price)}</small></span>
+                      <b className="tabular-nums text-slate-900">{money(item.quantity * item.price)}</b>
+                    </div>
+                  ))}
+                  {isCustomOnly && (
+                    <button type="button" onClick={() => setOrderDetailsTab('custom')} className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm hover:bg-slate-50">
+                      <span className="flex min-w-0 items-center gap-3">
+                        {o.customisationImage && <img src={o.customisationImage} alt="" className="h-10 w-10 flex-shrink-0 rounded-md border border-slate-200 object-cover" />}
+                        <span className="min-w-0">
+                          <b className="block truncate text-slate-900">Custom order{o.customisationDescription ? ` – ${o.customisationDescription}` : ''}</b>
+                          <small className="text-xs text-slate-500">1 × {money(o.customisationCharge || o.total)} · tap to see the design</small>
+                        </span>
+                      </span>
+                      <b className="tabular-nums text-slate-900">{money(o.customisationCharge || o.total)}</b>
+                    </button>
+                  )}
+                  {o.items.length === 0 && !isCustomOnly && <p className="px-3.5 py-6 text-center text-sm text-slate-500">No items on this order.</p>}
+                  {o.note && <p className="px-3.5 py-2.5 text-xs text-slate-600"><b>Note:</b> {o.note}</p>}
+                </div>
+              )}
+
+              {orderDetailsTab === 'custom' && (
+                !o.customisationImage && !o.customisationDescription ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">No customisation on this order.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {o.customisationDescription && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Customer request</span>
+                        <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">{o.customisationDescription}</p>
+                      </div>
+                    )}
+                    {o.customisationImage && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-2">
+                        <img src={o.customisationImage} alt="Customer reference design" className="mx-auto max-h-[55vh] w-auto rounded-lg object-contain" />
+                        <div className="mt-2 flex justify-end">
+                          <a href={o.customisationImage} download={`${o.number}-design.jpg`} className="pos-secondary-action"><Download size={14} /> Save image</a>
+                        </div>
+                      </div>
+                    )}
+                    {o.deliveryAddress && <p className="text-xs text-slate-600"><b>Deliver to:</b> {o.deliveryAddress}</p>}
+                    {o.customisationCharge ? <p className="text-xs text-slate-600"><b>Customisation charge:</b> {money(o.customisationCharge)}</p> : null}
+                  </div>
+                )
+              )}
+
+              {orderDetailsTab === 'payment' && (
+                <div className="space-y-2 rounded-xl border border-slate-200 px-4 py-3 text-sm">
+                  <div className="flex justify-between"><span className="text-slate-500">Bill total</span><b className="tabular-nums">{money(o.total)}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Paid ({o.method})</span><b className="tabular-nums text-emerald-700">{money(o.paid)}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Balance due</span><b className={`tabular-nums ${balance > 0.01 ? 'text-amber-700' : 'text-emerald-700'}`}>{money(balance)}</b></div>
+                  {o.status === 'void' && <p className="text-xs font-bold text-rose-700">Cancelled{o.voidReason ? ` · ${o.voidReason}` : ''}</p>}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button type="button" className="pos-secondary-action" onClick={() => { try { printKitchenOrderTicket(o, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }}>
+                  <Printer size={14} /> Print KOT
+                </button>
+                <button type="button" className="pos-primary-action" onClick={() => { setInvoiceViewer({ sale: o, mode: invoiceTemplate, title: `Bill · ${o.number}` }); setOrderDetails(null); }}>
+                  <Eye size={14} /> View bill
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {collectBalanceSale && (
+        <div
+          className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={event => { if (event.target === event.currentTarget) setCollectBalanceSale(null); }}
+        >
+          <form
+            onSubmit={settlePreorderBalance}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Collect preorder balance"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Collect Preorder Balance</h3>
+                <p className="text-slate-500">{collectBalanceSale.number} · {customerLabel(collectBalanceSale.customer)}</p>
+              </div>
+              <button type="button" onClick={() => setCollectBalanceSale(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <span className="block text-[10px] text-slate-500">Total</span>
+                <b className="text-slate-900">{money(collectBalanceSale.total)}</b>
+              </div>
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                <span className="block text-[10px] text-emerald-700">Paid</span>
+                <b className="text-emerald-700">{money(collectBalanceSale.paid)}</b>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                <span className="block text-[10px] text-amber-700">Balance</span>
+                <b className="text-amber-700">{money(collectBalanceSale.balanceDue ?? Math.max(0, collectBalanceSale.total - collectBalanceSale.paid))}</b>
+              </div>
+            </div>
+            <label className="block space-y-1">
+              <span className="font-bold text-slate-700">Amount to collect now (₹)</span>
+              <input
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                max={collectBalanceSale.balanceDue ?? Math.max(0, collectBalanceSale.total - collectBalanceSale.paid)}
+                value={collectBalanceAmount}
+                onChange={e => setCollectBalanceAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                className="h-9 w-full rounded-lg border border-slate-300 px-3 font-bold text-slate-900"
+              />
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {['UPI', 'Cash', 'Card'].map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setCollectBalanceMethod(m)}
+                  className={`rounded-lg border py-2 font-bold ${collectBalanceMethod === m ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-300 bg-white text-slate-700'}`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setCollectBalanceSale(null)} className="rounded-lg border border-slate-300 px-3 py-2 font-bold text-slate-700">Cancel</button>
+              <button type="submit" className="rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white hover:bg-[var(--brand-blue-hover)]">Collect & Update Bill</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {optionsProduct && (
+        <ItemOptionsModal product={optionsProduct} money={money} onAdd={chosen => addConfiguredLine(optionsProduct, chosen)} onClose={() => setOptionsProduct(null)} />
+      )}
+      {dayEndOpen && (
+        <DayEndReportModal
+          sales={sales}
+          shopName={shop.name}
+          money={money}
+          onClose={() => setDayEndOpen(false)}
+          onPrint={(body, day) => {
+            try {
+              printReportDocument(`Day-end ${day}`, body, { paperWidth });
+              recordAudit('report.dayend', `Day-end report printed for ${day}`);
+            } catch (error) {
+              setToast(error instanceof Error ? error.message : 'Allow pop-ups to print the report.');
+            }
+          }}
+        />
+      )}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </main>
+  );
+}

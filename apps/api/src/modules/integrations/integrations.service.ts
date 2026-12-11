@@ -20,7 +20,8 @@ export class IntegrationsService {
   ) {}
 
   async listWebsites(tenantId: string) {
-    return this.prisma.connectedWebsite.findMany({
+    const baseUrl = this.config.get<string>('APP_BASE_URL', 'http://localhost:4000');
+    const websites = await this.prisma.connectedWebsite.findMany({
       where: { tenantId },
       orderBy: { createdAt: 'desc' },
       select: {
@@ -29,6 +30,8 @@ export class IntegrationsService {
         createdAt: true, _count: { select: { orders: true, webhookEvents: true } },
       },
     });
+    // The webhook URL is not secret (requests must be HMAC-signed), so it can be shown again.
+    return websites.map((website) => ({ ...website, webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}` }));
   }
 
   async connectWebsite(tenantId: string, userId: string, dto: { name: string; domain: string; platform: any }) {

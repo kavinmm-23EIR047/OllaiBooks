@@ -8,6 +8,28 @@ type OfflineSale = {
   updatedAt?: string;
 };
 
+function mergeSnapshotRecords(previous: unknown, incoming: unknown): unknown {
+  if (!Array.isArray(incoming) || !Array.isArray(previous)) return incoming ?? previous;
+  const merged = [...previous];
+  const indexes = new Map<string, number>();
+  merged.forEach((item, index) => {
+    if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+      indexes.set((item as { id: string }).id, index);
+    }
+  });
+  for (const item of incoming) {
+    const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    const index = typeof id === 'string' ? indexes.get(id) : undefined;
+    if (index === undefined) {
+      if (typeof id === 'string') indexes.set(id, merged.length);
+      merged.push(item);
+    } else {
+      merged[index] = item;
+    }
+  }
+  return merged;
+}
+
 @Injectable()
 export class OfflinePosService {
   constructor(private readonly prisma: PrismaService) {}
@@ -37,8 +59,16 @@ export class OfflinePosService {
 
   /** Saves the counter's full workspace copy (everything except bills). */
   async saveSnapshot(tenantId: string, data: Record<string, unknown>, clientUpdatedAt?: string) {
-    const json = data as Prisma.InputJsonValue;
-    const sizeBytes = Buffer.byteLength(JSON.stringify(data));
+    const current = await this.prisma.offlinePosSnapshot.findUnique({ where: { tenantId }, select: { data: true } });
+    const previous = current?.data && typeof current.data === 'object' && !Array.isArray(current.data)
+      ? current.data as Record<string, unknown>
+      : {};
+    const mergedData = { ...previous, ...data };
+    for (const field of ['products', 'purchases', 'inventory', 'reminders'] as const) {
+      mergedData[field] = mergeSnapshotRecords(previous[field], data[field]);
+    }
+    const json = mergedData as Prisma.InputJsonValue;
+    const sizeBytes = Buffer.byteLength(JSON.stringify(mergedData));
     const saved = await this.prisma.offlinePosSnapshot.upsert({
       where: { tenantId },
       create: { tenantId, data: json, sizeBytes, clientUpdatedAt: clientUpdatedAt ? new Date(clientUpdatedAt) : undefined },

@@ -342,7 +342,7 @@ export function parseVoiceActionCommand(rawCommand: string): ParsedVoiceCommand 
       baseAmount: amount,
       paymentMethod,
       customerName: cust,
-      notes: 'Recorded via ollaiBooks AI Voice Agent',
+      notes: 'Recorded via OllaiBooks AI Voice Agent',
       missingFields: parsedAmt ? [] : ['Payment Amount (₹25,000)'],
     };
 

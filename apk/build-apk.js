@@ -27,24 +27,9 @@ if (!fs.existsSync(androidDir)) {
   run('npx cap add android');
 }
 run('npx cap sync android');
+run('node configure-android-project.js');
 
-const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
-if (fs.existsSync(manifestPath)) {
-  let manifest = fs.readFileSync(manifestPath, 'utf8');
-  if (!manifest.includes('WRITE_EXTERNAL_STORAGE')) {
-    manifest = manifest.replace(
-      '</manifest>',
-      '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n' +
-        '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n</manifest>',
-    );
-  }
-  if (!manifest.includes('requestLegacyExternalStorage')) {
-    manifest = manifest.replace('<application', '<application android:requestLegacyExternalStorage="true"');
-  }
-  fs.writeFileSync(manifestPath, manifest, 'utf8');
-}
-
-run("npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0169fe' --splashBackgroundColor '#0169fe' --assetPath assets");
+run("npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0066ff' --splashBackgroundColor '#0066ff' --assetPath assets");
 
 const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
 if (process.platform !== 'win32') {

@@ -1,5 +1,5 @@
 /**
- * ollaiBooks offline audit trail.
+ * OllaiBooks offline audit trail.
  *
  * Every important action on the counter (bill saved, synced, stock moved,
  * settings changed, backup restored…) is appended to a hash-chained log that
@@ -23,6 +23,8 @@ export type AuditAction =
   | 'product.archived'
   | 'product.imported'
   | 'stock.moved'
+  | 'purchase.recorded'
+  | 'purchase.deleted'
   | 'settings.updated'
   | 'logo.updated'
   | 'backup.exported'
@@ -101,9 +103,9 @@ export function verifyAuditChain(log: AuditEntry[] | undefined): { ok: boolean; 
 }
 
 export function auditSeverity(action: AuditAction): AuditSeverity {
-  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided') return 'danger';
+  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'purchase.deleted') return 'danger';
   if (action === 'sync.blocked_offline' || action === 'network.offline' || action === 'product.archived') return 'warning';
-  if (action === 'sync.success' || action === 'sale.created' || action === 'network.online') return 'success';
+  if (action === 'sync.success' || action === 'sale.created' || action === 'purchase.recorded' || action === 'network.online') return 'success';
   return 'info';
 }
 
@@ -122,6 +124,8 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'product.archived': 'Product archived',
   'product.imported': 'Catalogue import',
   'stock.moved': 'Stock movement',
+  'purchase.recorded': 'Purchase recorded',
+  'purchase.deleted': 'Purchase deleted',
   'settings.updated': 'Settings changed',
   'logo.updated': 'Logo updated',
   'backup.exported': 'Backup exported',

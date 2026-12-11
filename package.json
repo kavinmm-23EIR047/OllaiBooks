@@ -2,7 +2,7 @@
   "name": "billpilot-ai",
   "version": "1.0.0",
   "private": true,
-  "description": "ollaiBooks AI - Production-Ready Multi-Tenant SaaS Billing, Order Management & AI Automation Platform",
+  "description": "OllaiBooks AI - Production-Ready Multi-Tenant SaaS Billing, Order Management & AI Automation Platform",
   "workspaces": [
     "apps/*",
     "packages/*"

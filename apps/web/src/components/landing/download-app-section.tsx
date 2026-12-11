@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Apple, MonitorDown, Smartphone, Laptop, ArrowRight, ShieldCheck, Download, CheckCircle2, WifiOff, Sparkles } from 'lucide-react';
 import { OfflinePosAppAnimatedShowcase } from '@/components/illustrations/landing-illustrations';
+import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -12,7 +13,7 @@ type InstallPromptEvent = Event & {
 
 type NativeReleaseAsset = { name: string; url: string };
 type NativeDownloadsResponse = {
-  release: { name: string; url: string } | null;
+  release: { name: string; version?: string | null; androidVersionCode?: number | null; url: string } | null;
   downloads: Partial<Record<'windows' | 'mac' | 'android' | 'ios', NativeReleaseAsset>>;
   unavailable?: boolean;
 };
@@ -38,7 +39,7 @@ export function DownloadAppSection() {
     };
     const handleInstalled = () => {
       setInstallPrompt(null);
-      setInstallStatus('ollaiBooks Offline POS is installed on this device.');
+      setInstallStatus('OllaiBooks Offline POS is installed on this device.');
     };
     window.addEventListener('beforeinstallprompt', handleInstallAvailable);
     window.addEventListener('appinstalled', handleInstalled);
@@ -52,12 +53,15 @@ export function DownloadAppSection() {
     if (!installPrompt) return;
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
-    setInstallStatus(choice.outcome === 'accepted' ? 'ollaiBooks Offline POS is installing.' : 'You can install ollaiBooks later from your browser menu.');
+    setInstallStatus(choice.outcome === 'accepted' ? 'OllaiBooks Offline POS is installing.' : 'You can install OllaiBooks later from your browser menu.');
     setInstallPrompt(null);
   };
 
   const downloads = nativeData?.downloads || {};
   const releaseUrl = nativeData?.release?.url || FALLBACK_RELEASE_URL;
+  const liveVersionLabel = nativeData?.release?.version
+    ? formatAppVersionLabel(nativeData.release.version)
+    : formatAppVersionLabel(APP_VERSION);
 
   const platforms = [
     {
@@ -112,20 +116,18 @@ export function DownloadAppSection() {
               <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
                 <WifiOff className="h-3.5 w-3.5" /> Offline-First POS App
               </span>
-              {nativeData?.release?.name && (
-                <a
-                  href={releaseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-                >
-                  <Sparkles className="h-3 w-3" /> {nativeData.release.name} Live
-                </a>
-              )}
+              <a
+                href={releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <Sparkles className="h-3 w-3" /> {liveVersionLabel} Live · Auto-Updates
+              </a>
             </div>
 
             <h2 className="mt-4 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-[40px] lg:leading-[1.12]">
-              Download the <span className="text-blue-600 dark:text-blue-400">ollaiBooks Offline POS</span> App
+              Download the <span className="text-blue-600 dark:text-blue-400">OllaiBooks Offline POS</span> App
             </h2>
 
             <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
@@ -198,9 +200,14 @@ export function DownloadAppSection() {
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700 group-hover:bg-blue-600 group-hover:text-white transition-colors dark:bg-blue-950 dark:text-blue-300">
                     <Icon className="h-5 w-5" />
                   </span>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    {badge}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {badge}
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                      {liveVersionLabel}
+                    </span>
+                  </div>
                 </div>
                 <h3 className="mt-4 text-base font-extrabold text-slate-900 dark:text-white">{name}</h3>
                 <p className="mt-1.5 flex-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{detail}</p>
@@ -236,8 +243,8 @@ export function DownloadAppSection() {
             >
               All GitHub Releases <ArrowRight className="h-3.5 w-3.5" />
             </a>
-            <Link href="/offline-pos" className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400">
-              Open Offline POS <ArrowRight className="h-3.5 w-3.5" />
+            <Link href="/web-offline" className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400">
+              Preview Web Offline POS <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>

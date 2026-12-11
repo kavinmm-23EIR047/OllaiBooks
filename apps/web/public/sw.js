@@ -1,8 +1,8 @@
-const CACHE_NAME = 'billpilot-app-v10';
+const CACHE_NAME = 'billpilot-app-v13';
 const CACHE_PREFIX = 'billpilot-app-';
 const OFFLINE_URL = '/offline.html';
 // Pages the installed app must open without internet (login + billing counter).
-const OFFLINE_PAGES = ['/login', '/offline-pos'];
+const OFFLINE_PAGES = ['/login', '/offline-pos', '/web-offline'];
 const APP_ASSETS = [
   OFFLINE_URL,
   '/manifest.webmanifest',
@@ -16,10 +16,14 @@ const APP_ASSETS = [
   '/splash/wordmark.png',
   '/ollaibooks-icon-192.png',
   '/ollaibooks-icon-512.png',
+  '/ollaibooks-maskable-512.png',
   '/apple-touch-icon.png',
 ];
 
-// Keep device storage small: only the files the app's offline pages need.
+const OCR_WARM_ASSETS = [
+  '/tesseract/worker.min.js',
+  '/tesseract/lang/eng.traineddata.gz',
+];
 const MAX_STATIC_FILES = 200;
 
 /** True when a request comes from one of the app's offline pages (login / billing). */
@@ -89,6 +93,7 @@ self.addEventListener('install', (event) => {
       .then(async (cache) => {
         await cache.addAll(APP_ASSETS);
         await precacheOfflinePages(cache);
+        await Promise.all(OCR_WARM_ASSETS.map((asset) => cache.add(asset).catch(() => undefined)));
       })
       .then(() => self.skipWaiting())
   );
@@ -106,6 +111,14 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'REFRESH_OFFLINE_PAGES') {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        await precacheOfflinePages(cache);
+      }),
+    );
+    return;
+  }
   if (event.data?.type !== 'CACHE_NEXT_STATIC' || !Array.isArray(event.data.urls)) return;
   // Only the app's offline pages need their files saved on the device.
   try {
@@ -157,6 +170,19 @@ self.addEventListener('fetch', (event) => {
         await caches.match('/login') ||
         await caches.match(OFFLINE_URL)
       ))
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/tesseract/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached || fetch(request).then(async (response) => {
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      }))
     );
     return;
   }

@@ -85,7 +85,7 @@ const TEMPLATES: InvoiceTemplateConfig[] = [
     date: '22 Nov 2026',
     dueDate: '25 Nov 2026',
     seller: {
-      name: 'ollaiBooks Technologies Pvt Ltd',
+      name: 'OllaiBooks Technologies Pvt Ltd',
       gstin: '33AAAAA0000A1Z5',
       pan: 'AAAAA0000A',
       address: '104 Tech Hub, Anna Salai, Chennai, Tamil Nadu 600002',
@@ -100,7 +100,7 @@ const TEMPLATES: InvoiceTemplateConfig[] = [
       address: 'Tower B, Cyber Park, Coimbatore, Tamil Nadu 641014',
     },
     items: [
-      { name: 'ollaiBooks Pro Workspace (5 Seats / 1 Year)', hsn: '998315', qty: 1, rate: 24000, amount: 24000 },
+      { name: 'OllaiBooks Pro Workspace (5 Seats / 1 Year)', hsn: '998315', qty: 1, rate: 24000, amount: 24000 },
       { name: 'High-Speed Multi-Store Sync Gateway', hsn: '998316', qty: 1, rate: 6000, amount: 6000 },
       { name: 'Automated GST Rule 46 E-Invoicing Bridge', hsn: '998314', qty: 1, rate: 5000, amount: 5000 },
     ],

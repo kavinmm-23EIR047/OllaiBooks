@@ -93,7 +93,7 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       onLogin(session);
     } catch (err) {
-      setError(err instanceof TypeError ? 'Can’t reach the ollaiBooks API. Check that the server is running.' : (err as Error).message);
+      setError(err instanceof TypeError ? 'Can’t reach the OllaiBooks API. Check that the server is running.' : (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -105,7 +105,7 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
         <div className="mb-6 flex items-center gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-navy-800 text-white shadow-lg"><ShieldCheck className="h-5 w-5" /></span>
           <div>
-            <h1 className="text-[19px] font-extrabold text-slate-900">ollaiBooks Admin</h1>
+            <h1 className="text-[19px] font-extrabold text-slate-900">OllaiBooks Admin</h1>
             <p className="text-[12px] text-silver-600">Platform control — authorised staff only</p>
           </div>
         </div>
@@ -527,10 +527,10 @@ function VersionsSection({ releases, call, reload }: { releases: any[]; call: Ca
       <SidePanel open={open} onClose={() => setOpen(false)} title="Add app version" subtitle={f.platform} footer={<><Btn onClick={() => setOpen(false)}>Cancel</Btn><Btn variant="primary" onClick={() => void create()} disabled={!/^\d+\.\d+\.\d+$/.test(f.version)}>Save version</Btn></>}>
         <div className="grid gap-3 rounded-xl border border-silver-200 bg-white p-4 shadow-sm sm:grid-cols-2">
           <Field label="Platform"><select className={inputCls} value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })}>{platforms.map((p) => <option key={p}>{p}</option>)}</select></Field>
-          <Field label="Version" hint="Like 1.2.0"><input className={inputCls} value={f.version} onChange={(e) => setF({ ...f, version: e.target.value })} placeholder="1.1.0" /></Field>
+          <Field label="Version" hint="Like 1.0.0"><input className={inputCls} value={f.version} onChange={(e) => setF({ ...f, version: e.target.value })} placeholder="1.0.0" /></Field>
           <Field label="Minimum supported" hint="Older apps must update"><input className={inputCls} value={f.minSupported} onChange={(e) => setF({ ...f, minSupported: e.target.value })} placeholder="1.0.0" /></Field>
           <Field label="Installer size (MB)"><input className={inputCls} type="number" min={0} value={f.sizeMb} onChange={(e) => setF({ ...f, sizeMb: e.target.value })} /></Field>
-          <Field label="Download URL" className="sm:col-span-2"><input className={inputCls} value={f.downloadUrl} onChange={(e) => setF({ ...f, downloadUrl: e.target.value })} placeholder="https://…/ollaiBooks-Setup-1.1.0.exe" /></Field>
+          <Field label="Download URL" className="sm:col-span-2"><input className={inputCls} value={f.downloadUrl} onChange={(e) => setF({ ...f, downloadUrl: e.target.value })} placeholder="https://…/OllaiBooks-Setup-1.0.0.exe" /></Field>
           <Field label="What’s new" className="sm:col-span-2"><textarea className={`${inputCls} h-24 py-2`} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.mandatory} onChange={(e) => setF({ ...f, mandatory: e.target.checked })} className="accent-blue-600" /> Mandatory update</label>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.isPublished} onChange={(e) => setF({ ...f, isPublished: e.target.checked })} className="accent-blue-600" /> Publish now</label>
@@ -559,7 +559,7 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
         {[
           { icon: Database, t: 'Server database', d: 'PostgreSQL holds every synced bill, invoice and CRM record. Schedule a nightly pg_dump on your server and keep 14 days.' },
           { icon: ArrowDownToLine, t: 'Per-business export', d: 'Download one JSON file per business below — useful before plan changes, deletions or migrations.' },
-          { icon: CloudOff, t: 'Offline app copies', d: 'Each desktop app saves invoice PDFs and a daily backup in Documents › ollaiBooks on that laptop.' },
+          { icon: CloudOff, t: 'Offline app copies', d: 'Each desktop app saves invoice PDFs and a daily backup in Documents › OllaiBooks on that laptop.' },
         ].map((c) => (
           <div key={c.t} className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm">
             <c.icon className="h-5 w-5 text-blue-600" />
@@ -593,7 +593,7 @@ function SecuritySection({ session }: { session: AdminSession }) {
     { ok: false, t: 'Your checklist', d: 'Use a long unique ADMIN_PASSWORD, serve the API over HTTPS, back up PostgreSQL nightly, and never share admin credentials over chat.' },
   ];
   return (
-    <SectionCard title="Security & authentication" subtitle="How access to ollaiBooks is protected">
+    <SectionCard title="Security & authentication" subtitle="How access to OllaiBooks is protected">
       <ul className="divide-y divide-silver-100">
         {items.map((i) => (
           <li key={i.t} className="flex gap-3 px-4 py-3">

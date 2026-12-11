@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * ollaiBooks Native App Conversion & Build Orchestrator
+ * OllaiBooks Native App Conversion & Build Orchestrator
  * Packages the Universal Offline POS for Android (.apk), Windows (.exe), macOS (.dmg) and Standalone HTML.
  */
 
@@ -14,7 +14,7 @@ const targetArg = args.find(a => a.startsWith('--target='));
 const target = targetArg ? targetArg.split('=')[1] : 'help';
 
 console.log('===========================================================');
-console.log('   ollaiBooks Universal POS - Native App Converter');
+console.log('   OllaiBooks Universal POS - Native App Converter');
 console.log('===========================================================\n');
 
 function runCommand(cmd, cwd = process.cwd()) {
@@ -63,7 +63,7 @@ switch (target) {
     console.log('Exporting self-contained offline POS ready for USB / file distribution...\n');
     const outDir = path.join(__dirname, '..', 'dist');
     if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-    console.log(`✅ Standalone configuration verified at: ${path.join(outDir, 'ollaiBooks-POS.html')}`);
+    console.log(`✅ Standalone configuration verified at: ${path.join(outDir, 'OllaiBooks-POS.html')}`);
     break;
 
   default:

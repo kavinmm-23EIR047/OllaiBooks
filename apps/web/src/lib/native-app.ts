@@ -1,5 +1,5 @@
 /**
- * Detects whether ollaiBooks is running inside the installed app
+ * Detects whether OllaiBooks is running inside the installed app
  * (Windows/macOS desktop via Electron, or Android via Capacitor).
  *
  * Product rule: the browser is ONLINE-only (after login). Offline billing is
@@ -15,14 +15,27 @@ export interface DesktopPaths {
   appVersion: string;
 }
 
+export interface DesktopUpdateState {
+  status: 'idle' | 'checking' | 'downloading' | 'downloaded' | 'up-to-date' | 'manual-download' | 'error';
+  currentVersion: string;
+  nextVersion?: string;
+  percent?: number;
+  downloadUrl?: string;
+  message?: string;
+}
+
 export interface DesktopBridge {
   isElectron: true;
   platform: string;
   getPaths: (business?: string) => Promise<DesktopPaths>;
   saveInvoiceFile: (input: { html: string; fileName: string; business?: string; date?: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
-  saveBackupFile: (input: { json: string; fileName: string; business?: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  saveBackupFile: (input: { archiveBase64: string; fileName: string; business?: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
   openFolder: (target: 'invoices' | 'backups' | 'root', business?: string) => Promise<{ ok: boolean }>;
   listBackups?: (business?: string) => Promise<Array<{ name: string; size: number; modifiedAt: string }>>;
+  getUpdateStatus?: () => Promise<DesktopUpdateState>;
+  checkForUpdates?: () => Promise<DesktopUpdateState>;
+  installUpdate?: () => Promise<{ ok: boolean }>;
+  onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => () => void;
 }
 
 declare global {
@@ -32,6 +45,9 @@ declare global {
       isNativePlatform?: () => boolean;
       getPlatform?: () => string;
       Plugins?: {
+        App?: {
+          getInfo?: () => Promise<{ name?: string; id?: string; version?: string; build?: string }>;
+        };
         Filesystem?: {
           writeFile: (opts: { path: string; data: string; directory: string; encoding?: string; recursive?: boolean }) => Promise<{ uri?: string }>;
           readFile?: (opts: { path: string; directory: string; encoding?: string }) => Promise<{ data?: string }>;
@@ -43,12 +59,23 @@ declare global {
         Share?: {
           share: (opts: { title?: string; text?: string; url?: string; files?: string[]; dialogTitle?: string }) => Promise<unknown>;
         };
+        ApkUpdater?: {
+          canRequestPackageInstalls?: () => Promise<{ allowed: boolean }>;
+          hasDownloadedUpdate?: (opts: { version: string }) => Promise<{ downloaded: boolean; version: string }>;
+          downloadAndInstall?: (opts: { url: string; version: string; autoLaunch?: boolean }) => Promise<{ status: string; version?: string }>;
+          installCachedUpdate?: (opts: { version: string }) => Promise<{ status: string; version?: string }>;
+          addListener?: (
+            eventName: 'apkDownloadProgress',
+            callback: (data: { status: string; version: string; percent: number; downloadedBytes?: number; totalBytes?: number }) => void,
+          ) => Promise<{ remove: () => Promise<void> }>;
+        };
       };
     };
   }
 }
 
-function safeSegment(value: string | undefined, fallback: string) {
+/** Same folder-name cleaning the desktop and Android apps use on disk. */
+export function safeSegment(value: string | undefined, fallback: string) {
   const cleaned = String(value || '').replace(/[^a-zA-Z0-9 _.()-]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 60);
   return cleaned || fallback;
 }

@@ -9,6 +9,7 @@
 **/dist/
 apps/desktop/dist/
 apps/desktop/pos-server/
+apps/web/public/tesseract/
 android/
 ios/
 apk/android/

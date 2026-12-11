@@ -52,13 +52,13 @@ function isVoidEntry(entry: OrderBookEntry): boolean {
 }
 
 function formatItemsBreakdown(entry: OrderBookEntry, currencyPrefix: string): string {
-  if (!entry.items?.length) return '-';
-  return entry.items
-    .map(item => {
-      const unitPrice = Number((item as any).price ?? (item as any).unitPrice ?? 0);
-      return `${item.name} (Qty ${item.quantity}${unitPrice > 0 ? ` @ ${currencyPrefix}${unitPrice}` : ''})`;
-    })
-    .join('; ');
+  const parts = (entry.items || []).map(item => {
+    const unitPrice = Number((item as any).price ?? (item as any).unitPrice ?? 0);
+    return `${item.name} (Qty ${item.quantity}${unitPrice > 0 ? ` @ ${currencyPrefix}${unitPrice}` : ''})`;
+  });
+  const customCharge = Math.max(0, Math.round(Number(entry.raw?.customisationCharge || 0)));
+  if (customCharge > 0) parts.push(`Customisation Charge (${currencyPrefix}${customCharge})`);
+  return parts.length ? parts.join('; ') : '-';
 }
 
 export function scopeReportTitle(scope: OrderBookTab): string {
@@ -87,7 +87,8 @@ export function buildOrdersCsv(entries: OrderBookEntry[]): string {
 
   const rows = entries.map(entry => {
     const raw = entry.raw || {};
-    const subtotal = Number(raw.subtotal ?? entry.total ?? 0);
+    const customCharge = Math.max(0, Math.round(Number(raw.customisationCharge || 0)));
+    const subtotal = Number(raw.subtotal ?? entry.total ?? 0) + customCharge;
     const discount = Number(raw.discount ?? raw.discountTotal ?? 0);
     const gst = Number(raw.gst ?? raw.taxTotal ?? 0);
     const status = isVoidEntry(entry)

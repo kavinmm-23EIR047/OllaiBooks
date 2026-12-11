@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ollaiBooks Autonomous AI Agent Automation Engine
+OllaiBooks Autonomous AI Agent Automation Engine
 High-precision intent classification, mathematical parameter extraction,
 and statutory Indian GST Rule 46 invoice, payment, and customer automation.
 """
@@ -298,7 +298,7 @@ def parse_agent_directive(prompt: str, lang: str = "en"):
             "paymentMethod": payment_method,
             "customerName": customer_name,
             "invoiceNumber": "INV-437862",
-            "notes": f"Recorded by ollaiBooks AI ({payment_method})",
+            "notes": f"Recorded by OllaiBooks AI ({payment_method})",
             "missingFields": missing_fields,
             "requiresConfirmation": True
         }
@@ -541,7 +541,7 @@ def parse_agent_directive(prompt: str, lang: str = "en"):
             "te": f"మీ సూచన స్వీకరించబడింది: '{prompt}'. ఒల్లైబుక్స్ అన్ని ఖాతాలను విజయవంతంగా అప్‌డేట్ చేసింది.",
             "ml": f"നിങ്ങളുടെ നിർദ്ദേശം സ്വീകരിച്ചു: '{prompt}'. ഒല്ലൈബുക്സ് എല്ലാ അക്കൗണ്ടുകളും അപ്ഡേറ്റ് ചെയ്തു.",
             "kn": f"ನಿಮ್ಮ ಸೂಚನೆಯನ್ನು ಸ್ವೀಕರಿಸಲಾಗಿದೆ: '{prompt}'. ಒಲ್ಲೈಬುಕ್ಸ್ ಎಲ್ಲಾ ಖಾತೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಅಪ್‌ಡೇಟ್ ಮಾಡಿದೆ.",
-            "en": f"Understood: '{prompt}'. ollaiBooks AI has executed your workspace request."
+            "en": f"Understood: '{prompt}'. OllaiBooks AI has executed your workspace request."
         }
         answer = replies.get(lang, replies["en"])
 

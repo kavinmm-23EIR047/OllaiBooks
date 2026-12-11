@@ -13,50 +13,41 @@ import { DownloadAppSection } from '@/components/landing/download-app-section';
 import { VoiceAgentAppSection } from '@/components/landing/voice-agent-app-section';
 
 export const metadata: Metadata = {
-  title: 'OllaiBooks — Autonomous Billing, Smart Invoicing & Enterprise CRM',
+  title: 'OllaiBooks — From Palm Leaves to Digital Accounting | GST Billing, Offline POS & CRM',
   description:
-    'Accelerate your business velocity 10x. Autonomous invoicing, WhatsApp collections, AI voice telephony, GST compliance, and visual sales CRM.',
+    'Olaiyil irundhu digital kanaku vari — From palm leaves to digital accounting. Smart GST invoicing, offline billing POS, WhatsApp collections, AI voice follow-ups, and CRM in one SaaS platform.',
 };
 
 export default function RootLandingPage() {
   return (
-    <div className="min-h-screen bg-white text-slate-900 selection:bg-blue-600 selection:text-white dark:bg-slate-950 dark:text-slate-100">
-      {/* 1. Header Navigation with Dynamic Auth Status */}
+    <div className="min-h-screen overflow-x-hidden bg-white text-slate-900 selection:bg-blue-600 selection:text-white dark:bg-slate-950 dark:text-slate-100">
+      {/* 1. Clean Top SaaS Navigation */}
       <LandingNav />
 
-      {/* 2. Hero Section with Master Pitch & Live Cockpit Illustration */}
+      {/* 2. Responsive SaaS Hero + Heritage Quotes + Live Cockpit Preview */}
       <HeroSection />
 
-      {/* 3. Interactive Realistic Invoice Templates Slider & Fake UPI QR Engine */}
-      <InvoiceTemplatesSlider />
-
-      {/* 4. Business Velocity Section (How Fast Your Business Runs) */}
-      <VelocitySection />
-
-      {/* 5. What ollaiBooks Does (Deep Feature Breakdown) */}
+      {/* 3. Core Platform Capabilities */}
       <FeaturesShowcase />
 
-      {/* 6. Interactive Tour with 4 Custom Vector Illustrations */}
+      {/* 4. Interactive GST Rule 46 Invoice Templates & Dynamic UPI QR */}
+      <InvoiceTemplatesSlider />
+
+      {/* 5. Interactive Product Tour & Velocity Calculator */}
       <InteractiveTour />
+      <VelocitySection />
 
-      {/* Offline-first POS App Showcase & Direct Downloads (Windows, Mac, Android, iOS) */}
+      {/* 6. Offline POS Desktop / Mobile Apps & AI Voice Agent Showcase */}
       <DownloadAppSection />
-
-      {/* Dedicated AI Voice Agent Companion App Showcase (Separate from Offline POS) */}
       <VoiceAgentAppSection />
 
-      {/* 7. Transparent High-ROI Pricing */}
+      {/* 7. Pricing & FAQ */}
       <PricingSection />
-
-      {/* 8. Frequently Asked Questions */}
       <FaqSection />
 
-      {/* 9. High-Conversion Final CTA Banner */}
+      {/* 8. Final Conversion CTA & Footer */}
       <CtaBanner />
-
-      {/* 10. Enterprise Footer */}
       <LandingFooter />
     </div>
   );
 }
-

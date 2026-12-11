@@ -19,7 +19,10 @@ const SnapshotSchema = z.object({
   data: z.object({
     shop: z.record(z.unknown()).optional(),
     products: z.array(z.unknown()).max(20000).optional(),
+    purchases: z.array(z.unknown()).max(20000).optional(),
+    inventory: z.array(z.unknown()).max(20000).optional(),
     reminders: z.array(z.unknown()).max(5000).optional(),
+    pendingWebsiteUpdates: z.array(z.unknown()).max(5000).optional(),
     taxEnabled: z.boolean().optional(),
     taxRate: z.number().min(0).max(100).optional(),
     auditLog: z.array(z.unknown()).max(20000).optional(),

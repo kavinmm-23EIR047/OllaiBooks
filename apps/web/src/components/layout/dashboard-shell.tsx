@@ -10,7 +10,7 @@ interface DashboardShellProps {
   children: React.ReactNode;
 }
 
-/** ollaiBooks CRM workspace: navy top bar + silver module tabs (Zoho-style layout, ollaiBooks design). */
+/** OllaiBooks CRM workspace: navy top bar + silver module tabs (Zoho-style layout, OllaiBooks design). */
 export function DashboardShell({ children }: DashboardShellProps) {
   useCrmBackgroundSync();
   return (

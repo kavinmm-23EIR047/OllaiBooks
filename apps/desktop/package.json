@@ -1,13 +1,16 @@
 {
   "name": "ollaibooks-desktop",
-  "version": "1.1.9",
+  "version": "1.0.0",
   "description": "OllaiBooks desktop app for Windows, macOS & Linux",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:win": "node ../../scripts/prepare-desktop-app.js && electron-builder --win --x64",
-    "build:mac": "node ../../scripts/prepare-desktop-app.js && electron-builder --mac",
-    "build:linux": "node ../../scripts/prepare-desktop-app.js && electron-builder --linux"
+    "build:win": "node ../../scripts/prepare-desktop-app.js && electron-builder --win --x64 --publish never",
+    "build:mac": "node ../../scripts/prepare-desktop-app.js && electron-builder --mac --publish never",
+    "build:linux": "node ../../scripts/prepare-desktop-app.js && electron-builder --linux --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "30.5.1",
@@ -23,8 +26,14 @@
     "files": [
       "main.js",
       "preload.js",
-      "package.json",
-      "!node_modules/**"
+      "package.json"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "kavinmm-23EIR047",
+        "repo": "OllaiBooks"
+      }
     ],
     "extraResources": [
       {
@@ -43,16 +52,26 @@
       "target": [
         "nsis"
       ],
+      "artifactName": "OllaiBooks-Setup-${version}.${ext}",
       "icon": "icon.png",
       "signAndEditExecutable": true,
+      "verifyUpdateCodeSignature": false,
       "requestedExecutionLevel": "asInvoker"
     },
     "mac": {
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
+      "artifactName": "OllaiBooks-${version}-${arch}.${ext}",
       "category": "public.app-category.business",
-      "icon": "icon.png"
+      "icon": "icon.png",
+      "extendInfo": {
+        "NSCameraUsageDescription": "OllaiBooks uses the camera only when you photograph a supplier bill in Purchases."
+      },
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist"
     },
     "linux": {
       "target": [

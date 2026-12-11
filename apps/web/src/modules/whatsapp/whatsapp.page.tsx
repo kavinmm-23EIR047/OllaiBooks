@@ -351,7 +351,7 @@ export function WhatsAppPage() {
                 {status?.invoiceTemplateName || form.invoiceTemplateName || 'hello_world'} ({status?.templateLanguage || form.templateLanguage || 'en_US'})
               </span>
             </div>
-            <p className="text-[#64748B]">Includes cryptographic ollaiBooks verification link and one-tap UPI intent link.</p>
+            <p className="text-[#64748B]">Includes cryptographic OllaiBooks verification link and one-tap UPI intent link.</p>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E8F0]">

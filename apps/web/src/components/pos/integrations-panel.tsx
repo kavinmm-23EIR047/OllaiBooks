@@ -1,0 +1,327 @@
+'use client';
+
+import * as React from 'react';
+import {
+  AlertCircle, CheckCircle2, Copy, Globe, KeyRound, Plug, Plus, RefreshCw, WifiOff,
+} from 'lucide-react';
+import { ApiClient } from '@/lib/api-client';
+import { PageTabs } from './page-tabs';
+
+type Website = {
+  id: string;
+  name: string;
+  domain: string;
+  platform: string;
+  status: string;
+  webhookUrl?: string;
+  lastWebhookAt?: string | null;
+  failedEventsCount?: number;
+  totalOrdersSynced?: number;
+  createdAt: string;
+  _count?: { orders?: number; webhookEvents?: number };
+};
+
+type Credentials = { apiKey?: string; apiSecret?: string; webhookSecret?: string; webhookUrl?: string };
+
+const PLATFORMS = [
+  { id: 'CUSTOM', label: 'Custom website (own code)' },
+  { id: 'SHOPIFY', label: 'Shopify' },
+  { id: 'WOOCOMMERCE', label: 'WooCommerce' },
+  { id: 'WORDPRESS', label: 'WordPress' },
+  { id: 'MAGENTO', label: 'Magento' },
+  { id: 'API', label: 'Other (API)' },
+];
+
+const SAMPLE_PAYLOAD = `{
+  "eventId": "order-1042-paid",
+  "externalOrderId": "1042",
+  "currency": "INR",
+  "customer": {
+    "name": "Priya",
+    "phone": "9876543210",
+    "address": "12, Anna Nagar",
+    "city": "Coimbatore",
+    "state": "Tamil Nadu"
+  },
+  "items": [ { "sku": "CAKE-TRUFFLE-1KG", "quantity": 1 } ],
+  "shipping": 50
+}`;
+
+const NODE_SNIPPET = `// Website backend (Node.js) — call after Razorpay confirms payment
+const crypto = require('crypto');
+
+async function sendOrderToBillDesk(order) {
+  const body = JSON.stringify({
+    eventId: \`order-\${order.id}-paid\`,
+    externalOrderId: String(order.id),
+    currency: 'INR',
+    customer: { name: order.name, phone: order.phone, address: order.address, city: order.city, state: order.state },
+    items: order.items.map(i => ({ sku: i.sku, quantity: i.qty })),
+    shipping: order.deliveryCharge || 0,
+  });
+  const signature = crypto.createHmac('sha256', process.env.BILLDESK_WEBHOOK_SECRET).update(body).digest('hex');
+  await fetch(process.env.BILLDESK_WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-billpilot-signature': \`sha256=\${signature}\` },
+    body,
+  });
+}`;
+
+function CopyField({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
+  const [copied, setCopied] = React.useState(false);
+  return (
+    <div className="pos-int-field">
+      <span>{label}</span>
+      <div>
+        <code className={secret ? 'secret' : ''}>{value}</code>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(value).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function IntegrationsPanel({
+  online,
+  shopName,
+  websiteOrderCount,
+  websiteOrdersSavedAt,
+  onRefreshOrders,
+  onNotify,
+}: {
+  online: boolean;
+  shopName: string;
+  websiteOrderCount: number;
+  websiteOrdersSavedAt: string | null;
+  onRefreshOrders: () => Promise<void> | void;
+  onNotify: (kind: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
+}) {
+  const [view, setView] = React.useState<'websites' | 'guide'>('websites');
+  const [websites, setWebsites] = React.useState<Website[]>([]);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [form, setForm] = React.useState({ name: shopName, domain: '', platform: 'CUSTOM' });
+  const [saving, setSaving] = React.useState(false);
+  const [credentials, setCredentials] = React.useState<Credentials | null>(null);
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const load = React.useCallback(async () => {
+    if (!online) return;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await ApiClient.get<any>('/integrations/websites');
+      setWebsites(Array.isArray(data) ? data : data?.items || []);
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not load connected websites.');
+    } finally {
+      setLoading(false);
+    }
+  }, [online]);
+
+  React.useEffect(() => { void load(); }, [load]);
+
+  const connect = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const domain = form.domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+      setError('Enter the website address like thechocolatemine.in (without https://).');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const result = await ApiClient.post<any>('/integrations/websites', { ...form, name: form.name.trim() || shopName, domain });
+      setCredentials(result?.credentials || null);
+      setFormOpen(false);
+      setForm({ name: shopName, domain: '', platform: 'CUSTOM' });
+      onNotify('success', 'Website connected', 'Copy the webhook URL and secret now — the secret is shown only once.');
+      await load();
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not connect the website.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rotate = async (website: Website) => {
+    if (!window.confirm(`Create a new secret for ${website.domain}? The old secret stops working immediately, so update your website right after.`)) return;
+    setError('');
+    try {
+      const result = await ApiClient.post<any>(`/integrations/websites/${website.id}/rotate-secret`);
+      setCredentials({ webhookSecret: result?.webhookSecret, webhookUrl: website.webhookUrl });
+      onNotify('info', 'New secret created', 'Update it in your website settings now.');
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not create a new secret.');
+    }
+  };
+
+  const refreshOrders = async () => {
+    setRefreshing(true);
+    try {
+      await onRefreshOrders();
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <section className="pos-section">
+      <div className="pos-page-heading">
+        <div>
+          <div className="pos-eyebrow"><Plug size={14} /> WEBSITE ORDERS</div>
+          <h1>Integrations<span>.</span></h1>
+          <p>Connect your online store so its orders arrive in Orders → Website automatically, with KOT and invoices.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="pos-secondary-action" disabled={!online || refreshing} onClick={() => void refreshOrders()}>
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> Fetch website orders
+          </button>
+          <button type="button" className="pos-primary-action" disabled={!online} onClick={() => { setFormOpen(true); setView('websites'); }}>
+            <Plus size={15} /> Connect website
+          </button>
+        </div>
+      </div>
+
+      <PageTabs
+        ariaLabel="Integrations sections"
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: 'websites', label: 'Connected websites', icon: Globe, badge: websites.length },
+          { id: 'guide', label: 'Setup guide', icon: KeyRound },
+        ]}
+      />
+
+      {!online && (
+        <div className="pos-int-alert warn"><WifiOff size={16} /> You’re offline. Connecting a website needs internet. Website orders already downloaded ({websiteOrderCount}) still work offline.</div>
+      )}
+      {error && <div className="pos-int-alert error"><AlertCircle size={16} /> {error}</div>}
+
+      {credentials && (
+        <div className="pos-data-card pos-int-secret">
+          <div className="pos-data-heading">
+            <div><h2>Save these details now</h2><span>The secret is encrypted on our server and will not be shown again.</span></div>
+            <KeyRound size={20} />
+          </div>
+          <div className="space-y-2.5 p-4 pt-0">
+            {credentials.webhookUrl && <CopyField label="Webhook URL (paste in your website)" value={credentials.webhookUrl} />}
+            {credentials.webhookSecret && <CopyField label="Webhook secret" value={credentials.webhookSecret} secret />}
+            {credentials.apiKey && <CopyField label="API key" value={credentials.apiKey} secret />}
+            {credentials.apiSecret && <CopyField label="API secret" value={credentials.apiSecret} secret />}
+            <button type="button" className="pos-secondary-action" onClick={() => setCredentials(null)}>I’ve saved them</button>
+          </div>
+        </div>
+      )}
+
+      {view === 'websites' && (
+        <div className="pos-int-grid">
+          {formOpen && (
+            <form className="pos-data-card pos-int-form" onSubmit={connect}>
+              <div className="pos-data-heading"><div><h2>Connect a website</h2><span>Creates a private webhook URL and secret for this store</span></div><Globe size={20} /></div>
+              <div className="space-y-3 p-4 pt-0">
+                <label className="pos-field-label"><span>Store name</span>
+                  <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="The Chocolate Mine" />
+                </label>
+                <label className="pos-field-label"><span>Website address</span>
+                  <input required value={form.domain} onChange={e => setForm({ ...form, domain: e.target.value })} placeholder="thechocolatemine.in" />
+                </label>
+                <label className="pos-field-label"><span>Website platform</span>
+                  <select value={form.platform} onChange={e => setForm({ ...form, platform: e.target.value })}>
+                    {PLATFORMS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                </label>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" className="pos-secondary-action" onClick={() => setFormOpen(false)}>Cancel</button>
+                  <button type="submit" className="pos-primary-action" disabled={saving || !online}>{saving ? 'Connecting…' : 'Create webhook'}</button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {websites.map(site => (
+            <div key={site.id} className="pos-data-card pos-int-site">
+              <div className="pos-data-heading">
+                <div>
+                  <h2>{site.name}</h2>
+                  <span>{site.domain} · {PLATFORMS.find(p => p.id === site.platform)?.label || site.platform}</span>
+                </div>
+                <span className={`pos-int-status ${site.status === 'ACTIVE' ? 'ok' : ''}`}>{site.status === 'ACTIVE' ? 'Active' : site.status}</span>
+              </div>
+              <div className="space-y-3 p-4 pt-0">
+                <div className="pos-int-stats">
+                  <div><span>Orders received</span><b>{site.totalOrdersSynced ?? site._count?.orders ?? 0}</b></div>
+                  <div><span>Last order</span><b>{site.lastWebhookAt ? new Date(site.lastWebhookAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not yet'}</b></div>
+                  <div><span>Failed</span><b className={site.failedEventsCount ? 'text-rose-600' : ''}>{site.failedEventsCount ?? 0}</b></div>
+                </div>
+                {site.webhookUrl && <CopyField label="Webhook URL" value={site.webhookUrl} />}
+                {site.webhookUrl && /localhost|127\.0\.0\.1/.test(site.webhookUrl) && (
+                  <p className="pos-int-alert warn"><AlertCircle size={14} /> This URL points to localhost, so your website can’t reach it. Set APP_BASE_URL on the server to the public API address.</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="pos-secondary-action" onClick={() => void rotate(site)} disabled={!online}><KeyRound size={14} /> New secret</button>
+                  <button type="button" className="pos-secondary-action" onClick={() => setView('guide')}>How to connect</button>
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {!formOpen && !websites.length && (
+            <div className="pos-data-card pos-int-empty">
+              <Globe size={28} />
+              <b>{loading ? 'Loading…' : 'No website connected yet'}</b>
+              <span>Connect your online store to receive its orders here, with KOT and GST invoices.</span>
+              <button type="button" className="pos-primary-action" disabled={!online} onClick={() => setFormOpen(true)}><Plus size={15} /> Connect website</button>
+            </div>
+          )}
+
+          <div className="pos-data-card pos-int-site">
+            <div className="pos-data-heading"><div><h2>Orders on this device</h2><span>Downloaded copy, works offline</span></div><RefreshCw size={20} /></div>
+            <div className="space-y-2 p-4 pt-0 text-xs text-slate-600">
+              <div className="pos-int-stats">
+                <div><span>Website orders</span><b>{websiteOrderCount}</b></div>
+                <div><span>Last fetched</span><b>{websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</b></div>
+              </div>
+              <p>Orders are fetched automatically when online. Use “Fetch website orders” to check right now.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {view === 'guide' && (
+        <div className="pos-int-grid">
+          <div className="pos-data-card pos-int-site">
+            <div className="pos-data-heading"><div><h2>3 steps to connect</h2><span>Takes about 10 minutes for your web developer</span></div><Plug size={20} /></div>
+            <ol className="pos-int-steps">
+              <li><b>Connect website here</b><span>Click “Connect website”, enter your website address and platform. Copy the Webhook URL and secret.</span></li>
+              <li><b>Match product codes</b><span>Each website product must use the same SKU as the product in BillDesk Products. Orders with unknown SKUs are rejected.</span></li>
+              <li><b>Send each paid order</b><span>In the website backend, after payment succeeds, POST the order JSON to the Webhook URL with header <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256 of body using the secret&gt;</code>.</span></li>
+            </ol>
+            <p className="px-4 pb-4 text-xs text-slate-500">Keep the secret only on the website server (environment variable), never in the website’s browser code.</p>
+          </div>
+          <div className="pos-data-card pos-int-site">
+            <div className="pos-data-heading"><div><h2>Order format</h2><span>JSON body the website sends</span></div></div>
+            <div className="p-4 pt-0"><pre className="pos-int-code">{SAMPLE_PAYLOAD}</pre></div>
+          </div>
+          <div className="pos-data-card pos-int-site pos-int-wide">
+            <div className="pos-data-heading"><div><h2>Example code (Node.js backend)</h2><span>For custom websites like a React + Node site</span></div>
+              <button type="button" className="pos-secondary-action" onClick={() => { void navigator.clipboard?.writeText(NODE_SNIPPET); onNotify('success', 'Code copied'); }}><Copy size={14} /> Copy</button>
+            </div>
+            <div className="p-4 pt-0"><pre className="pos-int-code">{NODE_SNIPPET}</pre></div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

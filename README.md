@@ -1,4 +1,4 @@
-# ollaiBooks AI - Folder Architecture & Implementation Guide
+# OllaiBooks AI - Folder Architecture & Implementation Guide
 
 ## Local authentication bootstrap
 
@@ -14,7 +14,7 @@ npm --prefix apps/api run auth:provision
 
 Do not commit `.env` files. Give the customer the login values from `apps/api/.env` through a private channel.
 
-ollaiBooks AI is an AI-powered multi-tenant billing, order management, customer communication, and voice automation platform built with **Next.js (App Router)**, **NestJS / Node.js**, **Prisma ORM**, and **PostgreSQL**.
+OllaiBooks AI is an AI-powered multi-tenant billing, order management, customer communication, and voice automation platform built with **Next.js (App Router)**, **NestJS / Node.js**, **Prisma ORM**, and **PostgreSQL**.
 
 ---
 
@@ -179,7 +179,7 @@ To support **1,000,000+ customers, orders, and invoices** without website lag or
 
 ## 🤖 NVIDIA NIM AI Integration (Llama 3.3 70B)
 
-ollaiBooks AI features deep integration with **NVIDIA NIM (Inference Microservices)**:
+OllaiBooks AI features deep integration with **NVIDIA NIM (Inference Microservices)**:
 
 - **Environment Variables**:
   - `NVIDIA_NIM_API_KEY`: Your NVIDIA API key (from [build.nvidia.com](https://build.nvidia.com/))

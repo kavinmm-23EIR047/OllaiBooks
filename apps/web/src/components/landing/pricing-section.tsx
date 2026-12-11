@@ -82,7 +82,7 @@ export function PricingSection() {
             Simple Plans That Pay For Themselves in 48 Hours
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
-            Recover just 1 overdue invoice and ollaiBooks has already paid for itself for the entire year.
+            Recover just 1 overdue invoice and OllaiBooks has already paid for itself for the entire year.
           </p>
 
           {/* Monthly / Annual Toggle */}

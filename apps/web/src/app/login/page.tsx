@@ -95,7 +95,7 @@ function LoginFormContent() {
         });
       } catch {
         if (mode !== 'login') throw new Error('Could not reach the billing API. Connect to the internet and try again.');
-        if (!nativeApp) throw new Error('Can’t reach ollaiBooks right now. Check your internet connection and try again.');
+        if (!nativeApp) throw new Error('Can’t reach OllaiBooks right now. Check your internet connection and try again.');
         await loginOffline(emailInput, passwordInput);
         router.replace('/offline-pos');
         return;
@@ -145,8 +145,10 @@ function LoginFormContent() {
         });
       }
       
-      // Installed app opens the billing counter; the browser opens the online CRM.
-      router.replace(nativeApp ? '/offline-pos' : '/dashboard');
+      // Respect safe internal ?next= route (e.g. /web-offline), otherwise open counter in native app or CRM in browser.
+      const nextParam = searchParams.get('next');
+      const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
+      router.replace(safeNext || (nativeApp ? '/offline-pos' : '/dashboard'));
     } catch (reason: any) {
       setError(reason.message || 'Could not reach the billing API.');
     } finally {
@@ -333,7 +335,7 @@ const LOCK_MESSAGES: Record<string, string> = {
 export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
-      <React.Suspense fallback={<div className="text-sm text-slate-500">Loading ollaiBooks Portal…</div>}>
+      <React.Suspense fallback={<div className="text-sm text-slate-500">Loading OllaiBooks Portal…</div>}>
         <LoginFormContent />
       </React.Suspense>
     </main>

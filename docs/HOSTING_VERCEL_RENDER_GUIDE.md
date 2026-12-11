@@ -1,6 +1,6 @@
 # Hosting Guide: Free PostgreSQL + Render (Backend) + Vercel (Frontend)
 
-Follow these 4 steps to host **ollaiBooks** live on HTTPS with **zero `localhost`** so you can share the web app, Windows `.exe`, macOS `.dmg`, and Android `.apk` with anyone.
+Follow these 4 steps to host **OllaiBooks** live on HTTPS with **zero `localhost`** so you can share the web app, Windows `.exe`, macOS `.dmg`, and Android `.apk` with anyone.
 
 ---
 

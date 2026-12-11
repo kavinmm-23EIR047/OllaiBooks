@@ -23,11 +23,11 @@ export interface CatalogImportParseResult {
   warnings: string[];
 }
 
-function normalizeHeader(value: string): string {
+export function normalizeHeader(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function parseNumberValue(raw: string | undefined, fallback: number): number {
+export function parseNumberValue(raw: string | undefined, fallback: number): number {
   if (!raw || !raw.trim()) return fallback;
   const cleaned = raw
     .replace(/(?:inr|rs\.?|₹)/gi, '')
@@ -175,7 +175,7 @@ export function parseCsvRecords(text: string): Record<string, string>[] {
   return results;
 }
 
-function formatCellValue(cell: unknown): string {
+export function formatCellValue(cell: unknown): string {
   if (cell === null || cell === undefined) return '';
   if (cell instanceof Date) {
     return Number.isNaN(cell.getTime()) ? '' : cell.toISOString().slice(0, 10);

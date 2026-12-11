@@ -3,6 +3,8 @@ import { loadMobileVaultSnapshot, saveMobileVaultSnapshot } from './native-app';
 export type OfflinePosData = {
   products?: unknown[];
   sales?: unknown[];
+  purchases?: unknown[];
+  inventory?: unknown[];
   shop?: Record<string, unknown>;
   taxEnabled?: boolean;
   taxRate?: number;
@@ -126,13 +128,25 @@ async function getOrCreateVaultKey(workspaceId: string): Promise<CryptoKey | nul
       false,
       ['encrypt', 'decrypt'],
     );
-    await new Promise<void>((resolve, reject) => {
+    // add() (not put()) so a second, concurrent creator can never replace a key
+    // that already encrypted data; the loser re-reads the winner's key.
+    const stored = await new Promise<boolean>((resolve, reject) => {
       const tx = database.transaction(VAULT_KEY_STORE, 'readwrite');
-      tx.objectStore(VAULT_KEY_STORE).put({ key: keyId, cryptoKey: generated, createdAt: new Date().toISOString() });
-      tx.oncomplete = () => resolve();
+      const req = tx.objectStore(VAULT_KEY_STORE).add({ key: keyId, cryptoKey: generated, createdAt: new Date().toISOString() });
+      req.onerror = (event) => {
+        if (req.error?.name === 'ConstraintError') { event.preventDefault(); resolve(false); }
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = () => resolve(false);
       tx.onerror = () => reject(tx.error || new Error('Could not store vault key'));
     });
-    return generated;
+    if (stored) return generated;
+    return await new Promise<CryptoKey | null>((resolve, reject) => {
+      const tx = database.transaction(VAULT_KEY_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_KEY_STORE).get(keyId);
+      req.onsuccess = () => resolve((req.result?.cryptoKey as CryptoKey) || null);
+      req.onerror = () => reject(req.error || new Error('Could not read vault key'));
+    });
   } catch {
     return null;
   } finally {
@@ -177,7 +191,7 @@ async function decryptPayload(keyId: string, stored: unknown): Promise<OfflinePo
     return stored as OfflinePosData;
   }
   const cryptoKey = await getOrCreateVaultKey(keyId);
-  if (!cryptoKey) return null;
+  if (!cryptoKey) throw new Error('The device key for this saved data could not be opened.');
   const ivBytes = base64ToBytes(stored.iv);
   const cipherBytes = base64ToBytes(stored.ciphertext);
   const plainBuffer = await window.crypto.subtle.decrypt(
@@ -240,11 +254,30 @@ async function writeIndexedData(key: string, data: OfflinePosData) {
 
 let writeQueue = Promise.resolve();
 
-export async function loadOfflinePosData(explicitTenantId?: string): Promise<{ data: OfflinePosData | null; mode: OfflineStorageMode }> {
+/**
+ * Workspaces whose saved record exists but could not be opened this session.
+ * Saving to them is refused, so an empty screen can never overwrite real data.
+ */
+const blockedWorkspaceKeys = new Set<string>();
+
+export class OfflineDataLockedError extends Error {
+  constructor() {
+    super('Saved data on this device could not be opened, so nothing was saved to protect it. Close other OllaiBooks windows and reopen the app, or restore a backup.');
+    this.name = 'OfflineDataLockedError';
+  }
+}
+
+/** Call only after the user restored a backup or explicitly chose to start fresh. */
+export function unblockOfflinePosData(explicitTenantId?: string) {
+  blockedWorkspaceKeys.delete(workspaceKey(explicitTenantId));
+}
+
+export async function loadOfflinePosData(explicitTenantId?: string): Promise<{ data: OfflinePosData | null; mode: OfflineStorageMode; unreadable?: boolean }> {
   const key = workspaceKey(explicitTenantId);
   const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
   try {
     const saved = await readIndexedData(key);
+    blockedWorkspaceKeys.delete(key);
     if (saved) return { data: saved, mode: 'indexeddb' };
     const legacy = readLegacyData(explicitTenantId);
     if (legacy) {
@@ -257,17 +290,26 @@ export async function loadOfflinePosData(explicitTenantId?: string): Promise<{ d
       await writeIndexedData(key, nativeParsed).catch(() => undefined);
       return { data: nativeParsed, mode: 'indexeddb' };
     }
+    blockedWorkspaceKeys.delete(key);
     return { data: null, mode: 'indexeddb' };
-  } catch {
+  } catch (error) {
+    // IndexedDB exists but the record could not be read (blocked by another
+    // window, missing key, failed integrity check). Never report this as
+    // "no data": block saving so the real record is not overwritten.
+    const unreadable = typeof indexedDB !== 'undefined';
+    if (unreadable) {
+      blockedWorkspaceKeys.add(key);
+      console.error('Offline POS data could not be opened', error);
+    }
     const legacy = readLegacyData(explicitTenantId);
-    if (legacy) return { data: legacy, mode: 'localStorage' };
+    if (legacy) return { data: legacy, mode: 'localStorage', unreadable };
     try {
       const nativeRaw = await loadMobileVaultSnapshot(tenantId);
-      if (nativeRaw) return { data: JSON.parse(nativeRaw) as OfflinePosData, mode: 'localStorage' };
+      if (nativeRaw) return { data: JSON.parse(nativeRaw) as OfflinePosData, mode: 'localStorage', unreadable };
     } catch {
       /* ignore */
     }
-    return { data: null, mode: 'localStorage' };
+    return { data: null, mode: 'localStorage', unreadable };
   }
 }
 
@@ -275,6 +317,7 @@ export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: stri
   const key = workspaceKey(explicitTenantId);
   const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
   const save = async (): Promise<OfflineStorageMode> => {
+    if (blockedWorkspaceKeys.has(key)) throw new OfflineDataLockedError();
     void saveMobileVaultSnapshot(tenantId, JSON.stringify(data));
     try {
       await writeIndexedData(key, data);

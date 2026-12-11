@@ -32,19 +32,23 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
     const paid = Number(order.paid ?? total) || 0;
     const balance = Math.max(0, Number(order.balanceDue ?? total - paid));
     const paymentStatus = balance > 0.01 ? 'ADVANCE / BAL DUE' : order.sync === 'synced' ? 'SYNCED' : 'SAVED ON DEVICE';
+    const customerName = typeof order.customer === 'string'
+      ? (order.customer || 'Walk-in customer')
+      : String(order.customer?.name || 'Walk-in customer');
+    const customerPhone = String(order.phone || (typeof order.customer === 'object' ? order.customer?.phone : '') || '');
     entries.set(`shop:${id}`, {
       id,
       source: 'shop',
       sourceLabel: 'Shop / POS',
       orderNumber: String(order.number || id),
       date: String(order.date || ''),
-      customerName: String(order.customer || 'Walk-in customer'),
-      customerPhone: String(order.phone || ''),
+      customerName,
+      customerPhone,
       total,
       paymentStatus,
       paymentMethod: String(order.method || '—'),
       items: Array.isArray(order.items) ? order.items : [],
-      raw: { ...order, orderNumber: order.number, orderDate: order.date, customer: { name: order.customer, phone: order.phone }, source: 'Shop / POS' },
+      raw: { ...order, customer: customerName, phone: customerPhone, orderNumber: order.number, orderDate: order.date, source: 'Shop / POS' },
     });
   }
 

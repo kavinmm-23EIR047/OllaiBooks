@@ -1,16 +1,30 @@
-const { app, BrowserWindow, Menu, shell, utilityProcess, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, utilityProcess, ipcMain, dialog, session, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const http = require('http');
+const https = require('https');
+
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch {
+  autoUpdater = null;
+}
+
+const RELEASE_OWNER = 'kavinmm-23EIR047';
+const RELEASE_REPO = 'OllaiBooks';
+const RELEASE_API_URL = `https://api.github.com/repos/${RELEASE_OWNER}/${RELEASE_REPO}/releases/latest`;
+const RELEASE_DOWNLOAD_PREFIX = `https://github.com/${RELEASE_OWNER}/${RELEASE_REPO}/`;
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const UPDATE_FOCUS_THROTTLE_MS = 15 * 60 * 1000;
 
 /* ------------------------------------------------------------------ */
 /* Local files: every invoice + backup is saved in a clear, visible     */
 /* folder on the laptop:  Documents/ollaiBooks/<Business>/...          */
 /* ------------------------------------------------------------------ */
 
-// The app was renamed to "OllaiBooks". If an older install already has a data
-// folder under a previous name, keep using it so saved bills are not lost.
+// Keep reading older OllaiBooks userData folders if present so saved bills are never lost.
 {
   const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop']
     .map((name) => path.join(app.getPath('appData'), name))
@@ -41,7 +55,7 @@ function dataPaths(business) {
 
 function ensureInside(base, target) {
   const rel = path.relative(base, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Refusing to write outside the ollaiBooks folder');
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Refusing to write outside the OllaiBooks folder');
 }
 
 async function htmlToPdf(html, outFile) {
@@ -79,15 +93,17 @@ function registerFileHandlers() {
 
   ipcMain.handle('ob:save-backup', async (_e, input) => {
     try {
-      if (!input || typeof input.json !== 'string' || Buffer.byteLength(input.json) > MAX_BACKUP_BYTES) throw new Error('Invalid backup');
+      if (!input || typeof input.archiveBase64 !== 'string' || !input.archiveBase64) throw new Error('Invalid backup archive');
+      const archive = Buffer.from(input.archiveBase64, 'base64');
+      if (!archive.length || archive.length > MAX_BACKUP_BYTES) throw new Error('Backup archive is empty or exceeds the 200 MB limit');
       const paths = dataPaths(input.business);
       fs.mkdirSync(paths.backups, { recursive: true });
-      const file = path.join(paths.backups, `${safeSegment(String(input.fileName || 'backup').replace(/\.json$/i, ''), 'backup')}.json`);
+      const file = path.join(paths.backups, `${safeSegment(String(input.fileName || 'backup').replace(/\.(json|zip)$/i, ''), 'backup')}.zip`);
       ensureInside(paths.root, file);
-      fs.writeFileSync(file, input.json, 'utf8');
+      fs.writeFileSync(file, archive);
       // Keep the newest backups only, so the laptop never fills up
       const old = fs.readdirSync(paths.backups)
-        .filter((n) => n.endsWith('.json'))
+        .filter((n) => n.endsWith('.zip'))
         .map((n) => ({ n, t: fs.statSync(path.join(paths.backups, n)).mtimeMs }))
         .sort((a, b) => b.t - a.t)
         .slice(KEEP_BACKUPS);
@@ -102,7 +118,7 @@ function registerFileHandlers() {
     const { backups } = dataPaths(business);
     if (!fs.existsSync(backups)) return [];
     return fs.readdirSync(backups)
-      .filter((n) => n.endsWith('.json'))
+      .filter((n) => n.endsWith('.zip') || n.endsWith('.json'))
       .map((n) => { const s = fs.statSync(path.join(backups, n)); return { name: n, size: s.size, modifiedAt: s.mtime.toISOString() }; })
       .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
   });
@@ -120,6 +136,268 @@ let mainWindow;
 let posServer;
 let posUrlPromise;
 const POS_PORT = 32147;
+let updateState = { status: 'idle', currentVersion: app.getVersion() };
+let manualUpdateCheckPending = false;
+let autoUpdaterConfigured = false;
+let updateCheckTimer = null;
+let lastUpdateCheckAt = 0;
+
+function setUpdateState(next) {
+  updateState = { currentVersion: app.getVersion(), ...next };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ob:update-status', updateState);
+  }
+  return updateState;
+}
+
+function compareSemver(left, right) {
+  const toParts = (v) => String(v || '').replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const a = toParts(left);
+  const b = toParts(right);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function fetchHttpsText(url, redirectsLeft = 3) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      headers: {
+        'User-Agent': `OllaiBooks-Desktop/${app.getVersion()}`,
+        Accept: 'application/vnd.github+json, text/plain, */*',
+      },
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+        res.resume();
+        const nextUrl = res.headers.location;
+        if (!nextUrl.startsWith('https://')) return reject(new Error('Unsafe redirect URL'));
+        return fetchHttpsText(nextUrl, redirectsLeft - 1).then(resolve, reject);
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        return reject(new Error(`HTTP ${res.statusCode}`));
+      }
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+    req.setTimeout(10000, () => req.destroy(new Error('Update check timed out')));
+    req.on('error', reject);
+  });
+}
+
+async function checkGithubReleaseFallback() {
+  const raw = await fetchHttpsText(RELEASE_API_URL);
+  const release = JSON.parse(raw);
+  const assets = Array.isArray(release?.assets) ? release.assets : [];
+
+  let remoteVersion = '';
+  const versionJsonAsset = assets.find((a) => a.name === 'release-version.json');
+  if (versionJsonAsset?.browser_download_url) {
+    try {
+      const parsed = JSON.parse(await fetchHttpsText(versionJsonAsset.browser_download_url));
+      if (parsed?.version) remoteVersion = String(parsed.version);
+    } catch {
+      /* fall back to yml/tag parsing below */
+    }
+  }
+  if (!remoteVersion) {
+    const ymlName = process.platform === 'darwin' ? 'latest-mac.yml' : 'latest.yml';
+    const ymlAsset = assets.find((a) => a.name === ymlName) || assets.find((a) => a.name === 'latest.yml');
+    if (ymlAsset?.browser_download_url) {
+      try {
+        const ymlText = await fetchHttpsText(ymlAsset.browser_download_url);
+        const match = ymlText.match(/^version:\s*["']?([^\s"']+)["']?/m);
+        if (match?.[1]) remoteVersion = match[1];
+      } catch {
+        /* fall back to release metadata */
+      }
+    }
+  }
+  if (!remoteVersion) {
+    const fallbackMatch = String(release?.tag_name || release?.name || '').match(/(\d+\.\d+\.\d+)/);
+    if (fallbackMatch?.[1]) remoteVersion = fallbackMatch[1];
+  }
+
+  if (remoteVersion && compareSemver(remoteVersion, app.getVersion()) > 0) {
+    const ext = process.platform === 'darwin' ? /\.dmg$/i : /\.exe$/i;
+    const asset = assets.find((a) => ext.test(String(a.name || '')));
+    const downloadUrl = asset?.browser_download_url || release?.html_url || `${RELEASE_DOWNLOAD_PREFIX}releases/latest`;
+    return { status: 'manual-download', nextVersion: remoteVersion, downloadUrl };
+  }
+  return { status: 'up-to-date' };
+}
+
+function showUpdateReadyDialog(nextVersion, manualDownloadUrl) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const isManual = Boolean(manualDownloadUrl);
+  dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    title: 'OllaiBooks Update Available',
+    message: isManual
+      ? `OllaiBooks Desktop v${nextVersion} is ready to download.`
+      : `OllaiBooks Desktop v${nextVersion} has been downloaded.`,
+    detail: isManual
+      ? 'Click Download Update to get the latest installer. Your bills and backups remain untouched.'
+      : 'Restart OllaiBooks now to apply the update. Your bills and backups remain untouched.',
+    buttons: [isManual ? 'Download Update' : 'Restart Now', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  }).then(({ response }) => {
+    if (response !== 0) return;
+    if (isManual && manualDownloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
+      void shell.openExternal(manualDownloadUrl);
+    } else if (autoUpdater) {
+      setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    }
+  }).catch(() => {});
+}
+
+function configureAutoUpdater() {
+  if (autoUpdaterConfigured || !autoUpdater) return;
+  autoUpdaterConfigured = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => {
+    setUpdateState({ status: 'checking' });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    setUpdateState({
+      status: 'downloading',
+      nextVersion: String(info?.version || ''),
+      percent: 0,
+    });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    setUpdateState({
+      status: 'downloading',
+      nextVersion: updateState.nextVersion,
+      percent: Math.min(100, Math.max(0, Math.round(progress?.percent || 0))),
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    const nextVersion = String(info?.version || updateState.nextVersion || '');
+    setUpdateState({ status: 'downloaded', nextVersion, percent: 100 });
+    if (manualUpdateCheckPending) {
+      manualUpdateCheckPending = false;
+      showUpdateReadyDialog(nextVersion);
+    }
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    const wasManual = manualUpdateCheckPending;
+    manualUpdateCheckPending = false;
+    setUpdateState({ status: 'up-to-date' });
+    if (wasManual && mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Up to Date',
+        message: `You are running the latest OllaiBooks Desktop (v${app.getVersion()}).`,
+      }).catch(() => {});
+    }
+  });
+
+  autoUpdater.on('error', async (err) => {
+    const wasManual = manualUpdateCheckPending;
+    manualUpdateCheckPending = false;
+    try {
+      const fallback = await checkGithubReleaseFallback();
+      const next = setUpdateState(fallback);
+      if (wasManual && next.status === 'manual-download') {
+        showUpdateReadyDialog(next.nextVersion, next.downloadUrl);
+        return;
+      }
+      if (next.status !== 'error') return;
+    } catch {
+      /* report updater error below */
+    }
+    const message = err instanceof Error ? err.message : 'Could not check for updates.';
+    setUpdateState({ status: 'error', message });
+    if (wasManual && mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Update Check Failed',
+        message: 'Could not check for updates right now. Please ensure you have internet access.',
+        detail: message,
+      }).catch(() => {});
+    }
+  });
+}
+
+async function checkForDesktopUpdates({ manual = false } = {}) {
+  if (!app.isPackaged) {
+    const devState = setUpdateState({ status: 'up-to-date', message: 'Auto-update runs only in packaged builds.' });
+    if (manual && mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Development Build',
+        message: `OllaiBooks Desktop v${app.getVersion()} is running in development mode.`,
+      }).catch(() => {});
+    }
+    return devState;
+  }
+
+  if (updateState.status === 'checking' || updateState.status === 'downloading') {
+    return updateState;
+  }
+
+  lastUpdateCheckAt = Date.now();
+  manualUpdateCheckPending = manual;
+  // Unsigned macOS builds cannot apply Squirrel.Mac updates automatically, so check GitHub Releases directly.
+  if (process.platform === 'darwin' || !autoUpdater) {
+    setUpdateState({ status: 'checking' });
+    try {
+      const fallback = await checkGithubReleaseFallback();
+      const next = setUpdateState(fallback);
+      if (manual) {
+        if (next.status === 'manual-download') showUpdateReadyDialog(next.nextVersion, next.downloadUrl);
+        else if (mainWindow && !mainWindow.isDestroyed()) {
+          dialog.showMessageBox(mainWindow, {
+            type: 'info',
+            title: 'Up to Date',
+            message: `You are running the latest OllaiBooks Desktop (v${app.getVersion()}).`,
+          }).catch(() => {});
+        }
+      }
+      return next;
+    } catch (err) {
+      manualUpdateCheckPending = false;
+      return setUpdateState({ status: 'error', message: err instanceof Error ? err.message : 'Update check failed.' });
+    }
+  }
+
+  configureAutoUpdater();
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (err) {
+    manualUpdateCheckPending = false;
+    setUpdateState({ status: 'error', message: err instanceof Error ? err.message : 'Update check failed.' });
+  }
+  return updateState;
+}
+
+function registerUpdateHandlers() {
+  ipcMain.handle('ob:get-update-status', () => updateState);
+  ipcMain.handle('ob:check-for-updates', () => checkForDesktopUpdates({ manual: false }));
+  ipcMain.handle('ob:install-update', () => {
+    if (updateState.status === 'downloaded' && autoUpdater) {
+      setImmediate(() => autoUpdater.quitAndInstall(true, true));
+      return { ok: true };
+    }
+    if (updateState.status === 'manual-download' && updateState.downloadUrl && updateState.downloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
+      void shell.openExternal(updateState.downloadUrl);
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+}
 
 function verifyPortAvailable(port) {
   return new Promise((resolve, reject) => {
@@ -271,7 +549,12 @@ function createWindow() {
       label: 'Help',
       submenu: [
         {
-          label: 'ollaiBooks Support (WhatsApp)',
+          label: `Check for Updates (v${app.getVersion()})...`,
+          click: () => { void checkForDesktopUpdates({ manual: true }); },
+        },
+        { type: 'separator' },
+        {
+          label: 'OllaiBooks Support (WhatsApp)',
           click: async () => shell.openExternal('https://wa.me/919600732162'),
         },
       ],
@@ -280,6 +563,12 @@ function createWindow() {
 
   const menu = Menu.buildFromTemplate(menuTemplate);
   Menu.setApplicationMenu(menu);
+
+  mainWindow.on('focus', () => {
+    if (Date.now() - lastUpdateCheckAt >= UPDATE_FOCUS_THROTTLE_MS) {
+      void checkForDesktopUpdates({ manual: false });
+    }
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -295,10 +584,41 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 
+/**
+ * Device permissions for the POS page: only the camera (purchase-bill photos),
+ * clipboard and persistent storage are allowed. Everything else
+ * (microphone, location, notifications, MIDI, …) is refused.
+ */
+function registerPermissionHandlers() {
+  const ses = session.defaultSession;
+  const allowed = new Set(['media', 'clipboard-sanitized-write', 'clipboard-read', 'persistent-storage', 'fullscreen']);
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    if (permission === 'media') {
+      const types = (details && details.mediaTypes) || [];
+      if (types.includes('audio')) return callback(false);
+      if (process.platform === 'darwin' && systemPreferences.askForMediaAccess) {
+        systemPreferences.askForMediaAccess('camera').then((ok) => callback(Boolean(ok))).catch(() => callback(false));
+        return;
+      }
+      return callback(true);
+    }
+    callback(allowed.has(permission));
+  });
+  ses.setPermissionCheckHandler((_wc, permission, _origin, details) => {
+    if (permission === 'media') return !(details && details.mediaType === 'audio');
+    return allowed.has(permission);
+  });
+}
+
 app.whenReady().then(() => {
   if (!hasAppLock) return;
+  registerPermissionHandlers();
   registerFileHandlers();
+  registerUpdateHandlers();
   createWindow();
+
+  setTimeout(() => { void checkForDesktopUpdates({ manual: false }); }, 4000);
+  updateCheckTimer = setInterval(() => { void checkForDesktopUpdates({ manual: false }); }, UPDATE_CHECK_INTERVAL_MS);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -310,5 +630,6 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (posServer && !posServer.killed) posServer.kill();
 });

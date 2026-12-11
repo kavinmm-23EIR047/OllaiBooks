@@ -18,6 +18,7 @@ const POS_PUBLIC_FILES = [
   'ollaibooks-logo.png',
   'ollaibooks-icon-192.png',
   'ollaibooks-icon-512.png',
+  'ollaibooks-maskable-512.png',
   'apple-touch-icon.png',
   'sw.js',
 ];
