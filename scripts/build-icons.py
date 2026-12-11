@@ -5,14 +5,16 @@
 Source: assets/brand/ollaibooks-mark.png - the white artwork + "olaibooks"
 wordmark on a transparent background (1024x1024).
 
-Every icon is drawn on one flat brand blue (#0066FF), so web, Android, iOS,
-Windows and macOS look identical.
+Every icon is drawn with high-contrast #0066FF emblem artwork on clean #FFFFFF
+white backgrounds, so web, Android, iOS, Windows and macOS look identical.
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-BLUE = (0, 102, 255)  # #0066FF - same value as theme_color in the PWA manifest
+BLUE = (0, 102, 255)      # #0066FF - brand accent & artwork color
+WHITE = (255, 255, 255)   # #FFFFFF - clean high-contrast icon background
+TILE_BORDER = (203, 213, 225)  # subtle crisp border for rounded desktop icons
 MASTER = ROOT / 'assets' / 'brand' / 'ollaibooks-mark.png'
 
 
@@ -49,21 +51,25 @@ def place(canvas: Image.Image, art: Image.Image, fraction: float) -> Image.Image
     return canvas
 
 
-def square(size: int, art: Image.Image, fraction: float, bg=BLUE) -> Image.Image:
+def square(size: int, art: Image.Image, fraction: float, bg=WHITE) -> Image.Image:
     canvas = Image.new('RGBA', (size, size), bg + (255,) if bg else (0, 0, 0, 0))
     return place(canvas, art, fraction)
 
 
 def rounded_tile(size: int, art: Image.Image) -> Image.Image:
-    """macOS / Windows style: rounded square with transparent margin (824 of 1024)."""
+    """macOS / Windows style: clean white rounded square with subtle border & blue emblem."""
     canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     tile = int(size * 824 / 1024)
     off = (size - tile) // 2
+    radius = int(tile * 0.225)
     mask = Image.new('L', (size * 4, size * 4), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
-        (off * 4, off * 4, (off + tile) * 4, (off + tile) * 4), radius=int(tile * 0.225) * 4, fill=255)
+        (off * 4, off * 4, (off + tile) * 4, (off + tile) * 4), radius=radius * 4, fill=255)
     mask = mask.resize((size, size), Image.LANCZOS)
-    canvas.paste(Image.new('RGBA', (size, size), BLUE + (255,)), (0, 0), mask)
+    tile_surface = Image.new('RGBA', (size, size), WHITE + (255,))
+    draw = ImageDraw.Draw(tile_surface)
+    draw.rounded_rectangle((off, off, off + tile - 1, off + tile - 1), radius=radius, outline=TILE_BORDER + (255,), width=max(2, size // 180))
+    canvas.paste(tile_surface, (0, 0), mask)
     inner = Image.new('RGBA', (tile, tile), (0, 0, 0, 0))
     place(inner, art, 0.80)
     canvas.alpha_composite(inner, (off, off))
@@ -93,7 +99,7 @@ def main() -> None:
     # Android + iOS (@capacitor/assets input)
     save(square(1024, full, 0.80), 'apk/assets/icon-only.png')
     save(square(1024, full, 0.58, bg=None), 'apk/assets/icon-foreground.png', rgb=False)  # adaptive safe zone
-    save(Image.new('RGB', (1024, 1024), BLUE), 'apk/assets/icon-background.png')
+    save(Image.new('RGB', (1024, 1024), WHITE), 'apk/assets/icon-background.png')
     splash = square(2732, full, 0.30)
     save(splash, 'apk/assets/splash.png')
     save(splash, 'apk/assets/splash-dark.png')

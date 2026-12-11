@@ -29,7 +29,7 @@ if (!fs.existsSync(androidDir)) {
 run('npx cap sync android');
 run('node configure-android-project.js');
 
-run("npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0066ff' --splashBackgroundColor '#0066ff' --assetPath assets");
+run("npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff' --assetPath assets");
 
 const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
 if (process.platform !== 'win32') {

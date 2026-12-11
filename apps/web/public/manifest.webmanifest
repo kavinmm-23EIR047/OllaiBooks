@@ -6,7 +6,7 @@
   "scope": "/offline-pos",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0066ff",
+  "background_color": "#ffffff",
   "theme_color": "#0066ff",
   "categories": [
     "business",

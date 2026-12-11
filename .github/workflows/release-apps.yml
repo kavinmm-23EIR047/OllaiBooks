@@ -96,7 +96,7 @@ jobs:
           npx cap sync android
           node configure-android-project.js
       - name: Generate Android App Icons & Splash
-        run: npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#0066ff' --splashBackgroundColor '#0066ff' --assetPath assets
+        run: npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff' --assetPath assets
       - name: Build Android APK
         working-directory: apk/android
         env:
@@ -170,7 +170,7 @@ jobs:
           setstr NSPhotoLibraryUsageDescription "Choose a bill photo, logo or signature to add to OlaiBooks."
           setstr NSPhotoLibraryAddUsageDescription "Save invoices and bill images to your Photos."
       - name: Generate iOS App Icons & Splash
-        run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0066ff' --splashBackgroundColor '#0066ff' --assetPath assets
+        run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff' --assetPath assets
       - name: Build Unsigned iOS IPA
         run: |
           if [ -d "ios/App/App.xcworkspace" ]; then

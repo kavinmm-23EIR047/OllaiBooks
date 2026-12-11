@@ -13,8 +13,8 @@ const desktopPkgPath = path.join(rootDir, 'apps', 'desktop', 'package.json');
 const desktopPkg = JSON.parse(fs.readFileSync(desktopPkgPath, 'utf8'));
 
 function parseBaseVersion(raw) {
-  const match = String(raw || '1.0.0').match(/^(\d+)\.(\d+)\.(\d+)/);
-  if (!match) return { major: 1, minor: 0, patch: 0 };
+  const match = String(raw || '1.3.0').match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return { major: 1, minor: 3, patch: 0 };
   return {
     major: parseInt(match[1], 10) || 0,
     minor: parseInt(match[2], 10) || 0,
