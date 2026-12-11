@@ -17,7 +17,7 @@ var cap=!!(c&&c.isNativePlatform&&c.isNativePlatform());
 // Remember on this device that it is the mobile app, so pages served from the
 // offline cache (where Capacitor may not be injected) still behave as the app.
 if(cap){try{ls.setItem('ollaibooks:app-shell','1');}catch(e){}}
-var shell=cap||/OlaiBooksApp/.test(navigator.userAgent||'');
+var shell=cap||/Ollai?BooksApp/.test(navigator.userAgent||'');
 if(!shell){try{shell=ls.getItem('ollaibooks:app-shell')==='1';}catch(e){}}
 var app=shell||!!w.electronAPI||(w.matchMedia&&w.matchMedia('(display-mode: standalone)').matches);
 if(!app)return;

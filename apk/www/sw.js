@@ -1,4 +1,4 @@
-const CACHE_NAME = 'billpilot-app-v13';
+const CACHE_NAME = 'billpilot-app-v14';
 const CACHE_PREFIX = 'billpilot-app-';
 const OFFLINE_URL = '/offline.html';
 // Pages the installed app must open without internet (login + billing counter).

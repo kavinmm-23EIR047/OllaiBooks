@@ -79,8 +79,8 @@ def save(img: Image.Image, rel: str, rgb: bool = True) -> None:
 
 def main() -> None:
     mark = load_master()
-    emblem = trimmed(mark, bottom=786)  # figure + invoice, for crisp small favicons
-    full = trimmed(mark)                # emblem + "olaibooks" wordmark
+    emblem = trimmed(mark)  # clean text-free circular emblem
+    full = emblem
 
     # Web / PWA
     save(square(192, full, 0.86), 'apps/web/public/ollaibooks-icon-192.png')

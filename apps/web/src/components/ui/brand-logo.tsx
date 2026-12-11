@@ -8,7 +8,7 @@ export function BrandLogo({ className = 'h-8 w-8' }: { className?: string }) {
       alt="OlaiBooks"
       width={64}
       height={64}
-      className={`${className} flex-shrink-0 rounded-lg object-cover`}
+      className={`${className} flex-shrink-0 rounded-xl object-cover shadow-xs ring-1 ring-blue-700/15`}
     />
   );
 }
