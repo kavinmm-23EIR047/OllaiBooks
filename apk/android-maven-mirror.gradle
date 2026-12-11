@@ -1,0 +1,25 @@
+// CI runners share IPs, and Maven Central (repo.maven.apache.org) often answers
+// them with "429 Too Many Requests". Send every Maven Central request through
+// Google's official Maven Central mirror instead, for plugins, the buildscript
+// classpath and app dependencies alike.
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def centralHosts = ['repo.maven.apache.org', 'repo1.maven.org']
+
+def useMirror = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url != null && centralHosts.contains(repo.url.host)) {
+            repo.url = mirrorUrl
+        }
+    }
+}
+
+beforeSettings { settings ->
+    useMirror(settings.pluginManagement.repositories)
+    useMirror(settings.dependencyResolutionManagement.repositories)
+    useMirror(settings.buildscript.repositories)
+}
+
+beforeProject { project ->
+    useMirror(project.buildscript.repositories)
+    useMirror(project.repositories)
+}

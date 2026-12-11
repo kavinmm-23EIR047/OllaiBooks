@@ -79,6 +79,8 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Cache Gradle downloads
+        uses: gradle/actions/setup-gradle@v4
       - name: Resolve Release Version
         id: relver
         working-directory: .
@@ -106,9 +108,21 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
+          # Retry: Maven repositories occasionally rate-limit (HTTP 429) shared CI runners.
+          gradle_build() {
+            for attempt in 1 2 3; do
+              ./gradlew --init-script ../android-maven-mirror.gradle --init-script ../android-kotlin-dependencies.gradle \
+                -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000 \
+                -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=2000 \
+                "$@" && return 0
+              echo "Gradle attempt $attempt failed; retrying in $((attempt * 30))s..."
+              sleep $((attempt * 30))
+            done
+            return 1
+          }
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > /tmp/ollaibooks-release.keystore
-            ./gradlew --init-script ../android-kotlin-dependencies.gradle assembleRelease \
+            gradle_build assembleRelease \
               -Pandroid.injected.signing.store.file=/tmp/ollaibooks-release.keystore \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
               -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -116,7 +130,7 @@ jobs:
             cp app/build/outputs/apk/release/app-release.apk ../OlaiBooks.apk
             rm -f /tmp/ollaibooks-release.keystore
           else
-            ./gradlew --init-script ../android-kotlin-dependencies.gradle assembleDebug
+            gradle_build assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../OlaiBooks.apk
           fi
       - name: Upload Android APK
