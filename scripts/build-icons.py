@@ -1,8 +1,8 @@
-"""Regenerate every OllaiBooks icon from one clean master.
+"""Regenerate every OlaiBooks icon from one clean master.
 
     python scripts/build-icons.py
 
-Source: assets/brand/ollaibooks-mark.png - the white artwork + "ollaibooks"
+Source: assets/brand/ollaibooks-mark.png - the white artwork + "olaibooks"
 wordmark on a transparent background (1024x1024).
 
 Every icon is drawn on one flat brand blue (#0066FF), so web, Android, iOS,
@@ -80,7 +80,7 @@ def save(img: Image.Image, rel: str, rgb: bool = True) -> None:
 def main() -> None:
     mark = load_master()
     emblem = trimmed(mark, bottom=786)  # figure + invoice, for crisp small favicons
-    full = trimmed(mark)                # emblem + "ollaibooks" wordmark
+    full = trimmed(mark)                # emblem + "olaibooks" wordmark
 
     # Web / PWA
     save(square(192, full, 0.86), 'apps/web/public/ollaibooks-icon-192.png')

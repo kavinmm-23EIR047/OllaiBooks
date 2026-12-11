@@ -32,7 +32,7 @@ export interface AiCommandMatch {
 
 const NOISE_WORDS = new Set([
   'can', 'you', 'could', 'would', 'please', 'kindly', 'hey', 'hi', 'hello',
-  'ollaibooks', 'billpilot', 'make', 'create', 'generate', 'prepare', 'build',
+  'olaibooks', 'billpilot', 'make', 'create', 'generate', 'prepare', 'build',
   'draft', 'issue', 'new', 'add', 'raise', 'cut', 'write', 'do', 'give', 'me',
   'a', 'an', 'the', 'in', 'on', 'at', 'of', 'for', 'to', 'from', 'with', 'plus',
   'and', 'or', 'by', 'via', 'only', 'worth', 'amount', 'price', 'rate', 'cost',

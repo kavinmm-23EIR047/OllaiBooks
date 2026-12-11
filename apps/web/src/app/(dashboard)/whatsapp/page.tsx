@@ -2,7 +2,7 @@ import { WhatsAppPage } from '@/modules/whatsapp';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'WhatsApp AI - OllaiBooks',
+  title: 'WhatsApp AI - OlaiBooks',
 };
 
 export default function Page() {

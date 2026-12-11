@@ -126,7 +126,7 @@ export function PaymentsPage() {
       const amtStr = String(rawAmt);
       const method = (detail.paymentMethod || 'UPI').toUpperCase();
       const custName = detail.customerName || 'Acme Traders Ltd';
-      const notes = detail.notes || `Recorded via OllaiBooks AI Agent (${method})`;
+      const notes = detail.notes || `Recorded via OlaiBooks AI Agent (${method})`;
 
       const defaultInv = {
         id: 'inv-437862',
@@ -222,7 +222,7 @@ export function PaymentsPage() {
           amount: curForm.amount || '25000',
           paymentMethod: curForm.paymentMethod || 'UPI',
           gatewayTransactionId: curForm.gatewayTransactionId || `UPI-${Date.now().toString().slice(-6)}`,
-          notes: curForm.notes || 'Recorded via OllaiBooks AI',
+          notes: curForm.notes || 'Recorded via OlaiBooks AI',
         }),
       });
       await load();
@@ -342,7 +342,7 @@ export function PaymentsPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `ollaibooks-offline-payments-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `olaibooks-offline-payments-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
     setExcelNotice(`Exported ${rows.length} payment${rows.length === 1 ? '' : 's'} in an Excel-compatible CSV file.`);
@@ -353,7 +353,7 @@ export function PaymentsPage() {
     const url = URL.createObjectURL(new Blob([template], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'ollaibooks-offline-payment-template.csv';
+    anchor.download = 'olaibooks-offline-payment-template.csv';
     anchor.click();
     URL.revokeObjectURL(url);
     setExcelNotice('Downloaded the Excel-compatible import template. Fill it in, then choose Import Excel CSV.');

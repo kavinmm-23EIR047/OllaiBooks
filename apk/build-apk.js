@@ -2,7 +2,7 @@
 /**
  * Local Android APK builder inside apk/.
  * Prepares www/, syncs Capacitor Android, applies storage permissions & kotlin alignment,
- * generates branded app icons/splash, and outputs apk/OllaiBooks.apk.
+ * generates branded app icons/splash, and outputs apk/OlaiBooks.apk.
  */
 
 const fs = require('node:fs');
@@ -38,6 +38,6 @@ if (process.platform !== 'win32') {
 run(`${gradlew} --init-script ../android-kotlin-dependencies.gradle assembleDebug`, androidDir);
 
 const builtApk = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
-const outApk = path.join(apkDir, 'OllaiBooks.apk');
+const outApk = path.join(apkDir, 'OlaiBooks.apk');
 fs.copyFileSync(builtApk, outApk);
 console.log(`Built Android APK at: ${outApk}`);

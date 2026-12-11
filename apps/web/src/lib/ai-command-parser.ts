@@ -58,7 +58,7 @@ export interface ParsedVoiceCommand {
 
 const INVOICE_NOISE_WORDS = new Set([
   'can', 'you', 'could', 'would', 'please', 'kindly', 'hey', 'hi', 'hello',
-  'ollaibooks', 'billpilot', 'make', 'create', 'generate', 'prepare', 'build',
+  'olaibooks', 'billpilot', 'make', 'create', 'generate', 'prepare', 'build',
   'draft', 'issue', 'raise', 'cut', 'write', 'do', 'give', 'me', 'a', 'an', 'the',
   'in', 'on', 'at', 'of', 'for', 'to', 'from', 'with', 'plus', 'and', 'or', 'by',
   'via', 'only', 'worth', 'amount', 'price', 'rate', 'cost', 'rupees', 'rupee',
@@ -342,7 +342,7 @@ export function parseVoiceActionCommand(rawCommand: string): ParsedVoiceCommand 
       baseAmount: amount,
       paymentMethod,
       customerName: cust,
-      notes: 'Recorded via OllaiBooks AI Voice Agent',
+      notes: 'Recorded via OlaiBooks AI Voice Agent',
       missingFields: parsedAmt ? [] : ['Payment Amount (₹25,000)'],
     };
 

@@ -1,4 +1,4 @@
-/** OllaiBooks CRM illustrations — original inline SVGs in brand blue + silver gray (render offline). */
+/** OlaiBooks CRM illustrations — original inline SVGs in brand blue + silver gray (render offline). */
 
 type P = { className?: string };
 

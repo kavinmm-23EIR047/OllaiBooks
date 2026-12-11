@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * OllaiBooks Native App Conversion & Build Orchestrator
+ * OlaiBooks Native App Conversion & Build Orchestrator
  * Packages the Universal Offline POS for Android (.apk), Windows (.exe), macOS (.dmg) and Standalone HTML.
  */
 
@@ -14,7 +14,7 @@ const targetArg = args.find(a => a.startsWith('--target='));
 const target = targetArg ? targetArg.split('=')[1] : 'help';
 
 console.log('===========================================================');
-console.log('   OllaiBooks Universal POS - Native App Converter');
+console.log('   OlaiBooks Universal POS - Native App Converter');
 console.log('===========================================================\n');
 
 function runCommand(cmd, cwd = process.cwd()) {
@@ -36,7 +36,7 @@ switch (target) {
     console.log('Method 1: Build APK cleanly from ./apk/');
     console.log('1. Ensure Android Studio / Android SDK and JDK 17-21 are installed.');
     console.log('2. Run: cd apk && npm install && npm run build:apk');
-    console.log('   (Generates apk/OllaiBooks.apk via Capacitor + Gradle)\n');
+    console.log('   (Generates apk/OlaiBooks.apk via Capacitor + Gradle)\n');
     console.log('Method 2: 1-Minute Cloud APK via PWABuilder (No Android Studio required)');
     console.log('1. Open: https://www.pwabuilder.com');
     console.log('2. Enter your live app URL (https://ollai-books.vercel.app/offline-pos).');
@@ -63,7 +63,7 @@ switch (target) {
     console.log('Exporting self-contained offline POS ready for USB / file distribution...\n');
     const outDir = path.join(__dirname, '..', 'dist');
     if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-    console.log(`✅ Standalone configuration verified at: ${path.join(outDir, 'OllaiBooks-POS.html')}`);
+    console.log(`✅ Standalone configuration verified at: ${path.join(outDir, 'OlaiBooks-POS.html')}`);
     break;
 
   default:

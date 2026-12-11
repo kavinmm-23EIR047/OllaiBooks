@@ -10,30 +10,30 @@ export function FaqSection() {
     {
       question: 'How do I access the CRM after signing in?',
       answer:
-        'When you click "Sign In to CRM" or "Get Started Free", you enter your business credentials. Once authenticated, OllaiBooks immediately routes you straight into the full CRM workspace (/dashboard). There you can manage deals, dispatch invoices, monitor real-time cash flow, configure AI telephony bots, and track customer payments.',
+        'When you click "Sign In to CRM" or "Get Started Free", you enter your business credentials. Once authenticated, OlaiBooks immediately routes you straight into the full CRM workspace (/dashboard). There you can manage deals, dispatch invoices, monitor real-time cash flow, configure AI telephony bots, and track customer payments.',
     },
     {
-      question: 'How fast does OllaiBooks generate and send an invoice?',
+      question: 'How fast does OlaiBooks generate and send an invoice?',
       answer:
         'In real-world business use, creating and sending an invoice takes just 12 seconds. Simply select a customer, add line items with auto-suggested rates, and click "Dispatch". The platform instantly computes GST/VAT, attaches a dynamic UPI QR code, generates the signed PDF, and delivers it via WhatsApp and email.',
     },
     {
       question: 'How does the AI Voice Telephony bot handle payment follow-ups?',
       answer:
-        'OllaiBooks uses friendly, human-sounding courtesy calls that speak politely on behalf of your brand. When an invoice reaches Net terms or passes its due date, the system places a polite courtesy phone call. It confirms receipt of the bill, asks for an expected payment date, and offers to ping a direct UPI link to WhatsApp while on the phone.',
+        'OlaiBooks uses friendly, human-sounding courtesy calls that speak politely on behalf of your brand. When an invoice reaches Net terms or passes its due date, the system places a polite courtesy phone call. It confirms receipt of the bill, asks for an expected payment date, and offers to ping a direct UPI link to WhatsApp while on the phone.',
     },
     {
-      question: 'Is OllaiBooks fully compliant with GST and Indian tax regulations?',
+      question: 'Is OlaiBooks fully compliant with GST and Indian tax regulations?',
       answer:
-        'Yes, completely. OllaiBooks is built from the ground up for Indian GST as well as international VAT. It validates customer GSTINs, applies exact intra-state (CGST+SGST) or inter-state (IGST) rates, supports HSN/SAC item tags, and exports one-click audit reports formatted for GSTR-1 and GSTR-3B submissions.',
+        'Yes, completely. OlaiBooks is built from the ground up for Indian GST as well as international VAT. It validates customer GSTINs, applies exact intra-state (CGST+SGST) or inter-state (IGST) rates, supports HSN/SAC item tags, and exports one-click audit reports formatted for GSTR-1 and GSTR-3B submissions.',
     },
     {
       question: 'Can I connect Shopify, WooCommerce, or my custom payment gateways?',
       answer:
-        'Yes. OllaiBooks connects smoothly with your physical store POS and online website. When an order comes in, OllaiBooks immediately creates the GST invoice and updates your inventory automatically. We also integrate out of the box with Razorpay, BillDesk, Stripe, Cashfree, and UPI.',
+        'Yes. OlaiBooks connects smoothly with your physical store POS and online website. When an order comes in, OlaiBooks immediately creates the GST invoice and updates your inventory automatically. We also integrate out of the box with Razorpay, BillDesk, Stripe, Cashfree, and UPI.',
     },
     {
-      question: 'Can I test OllaiBooks before committing?',
+      question: 'Can I test OlaiBooks before committing?',
       answer:
         'Absolutely. You can sign up for a 14-day free trial with no credit card required. You get complete access to the CRM, smart invoicing engine, visual automations, and AI copilot right out of the box.',
     },
@@ -52,7 +52,7 @@ export function FaqSection() {
             Frequently Asked Questions
           </h2>
           <p className="mt-4 text-base text-slate-600 dark:text-slate-300">
-            Everything you need to know about OllaiBooks's speed, CRM workflow, and automated collections.
+            Everything you need to know about OlaiBooks's speed, CRM workflow, and automated collections.
           </p>
         </div>
 

@@ -378,7 +378,7 @@ export function buildDayEndBody(summary: DaySummary, shopName: string, money: (v
       <div class="totals">${summary.topItems.map(([name, v]) => row(`${name} × ${v.quantity}`, money(v.amount))).join('') || row('None', '')}</div>
       <div class="words"><b>Cancelled bills: ${summary.voided.length} (${esc(money(summary.voidedAmount))})</b></div>
       <div class="totals">${summary.voided.map((v) => row(`${v.number}${v.reason ? ` · ${v.reason}` : ''}`, money(v.total))).join('')}</div>
-      <footer><p class="tiny">Day-end report · OllaiBooks</p></footer>
+      <footer><p class="tiny">Day-end report · OlaiBooks</p></footer>
     </div>`;
 }
 

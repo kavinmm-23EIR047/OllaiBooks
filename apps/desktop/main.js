@@ -21,10 +21,10 @@ const UPDATE_FOCUS_THROTTLE_MS = 15 * 60 * 1000;
 
 /* ------------------------------------------------------------------ */
 /* Local files: every invoice + backup is saved in a clear, visible     */
-/* folder on the laptop:  Documents/ollaiBooks/<Business>/...          */
+/* folder on the laptop:  Documents/OlaiBooks/<Business>/...          */
 /* ------------------------------------------------------------------ */
 
-// Keep reading older OllaiBooks userData folders if present so saved bills are never lost.
+// Keep reading older OlaiBooks userData folders if present so saved bills are never lost.
 {
   const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop']
     .map((name) => path.join(app.getPath('appData'), name))
@@ -55,11 +55,11 @@ function dataPaths(business) {
 
 function ensureInside(base, target) {
   const rel = path.relative(base, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Refusing to write outside the OllaiBooks folder');
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Refusing to write outside the OlaiBooks folder');
 }
 
 async function htmlToPdf(html, outFile) {
-  const tmp = path.join(app.getPath('temp'), `ollaibooks-${process.pid}-${Date.now()}.html`);
+  const tmp = path.join(app.getPath('temp'), `olaibooks-${process.pid}-${Date.now()}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
   const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
   try {
@@ -166,7 +166,7 @@ function fetchHttpsText(url, redirectsLeft = 3) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
-        'User-Agent': `OllaiBooks-Desktop/${app.getVersion()}`,
+        'User-Agent': `OlaiBooks-Desktop/${app.getVersion()}`,
         Accept: 'application/vnd.github+json, text/plain, */*',
       },
     }, (res) => {
@@ -236,13 +236,13 @@ function showUpdateReadyDialog(nextVersion, manualDownloadUrl) {
   const isManual = Boolean(manualDownloadUrl);
   dialog.showMessageBox(mainWindow, {
     type: 'info',
-    title: 'OllaiBooks Update Available',
+    title: 'OlaiBooks Update Available',
     message: isManual
-      ? `OllaiBooks Desktop v${nextVersion} is ready to download.`
-      : `OllaiBooks Desktop v${nextVersion} has been downloaded.`,
+      ? `OlaiBooks Desktop v${nextVersion} is ready to download.`
+      : `OlaiBooks Desktop v${nextVersion} has been downloaded.`,
     detail: isManual
       ? 'Click Download Update to get the latest installer. Your bills and backups remain untouched.'
-      : 'Restart OllaiBooks now to apply the update. Your bills and backups remain untouched.',
+      : 'Restart OlaiBooks now to apply the update. Your bills and backups remain untouched.',
     buttons: [isManual ? 'Download Update' : 'Restart Now', 'Later'],
     defaultId: 0,
     cancelId: 1,
@@ -299,7 +299,7 @@ function configureAutoUpdater() {
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'Up to Date',
-        message: `You are running the latest OllaiBooks Desktop (v${app.getVersion()}).`,
+        message: `You are running the latest OlaiBooks Desktop (v${app.getVersion()}).`,
       }).catch(() => {});
     }
   });
@@ -338,7 +338,7 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'Development Build',
-        message: `OllaiBooks Desktop v${app.getVersion()} is running in development mode.`,
+        message: `OlaiBooks Desktop v${app.getVersion()} is running in development mode.`,
       }).catch(() => {});
     }
     return devState;
@@ -362,7 +362,7 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
           dialog.showMessageBox(mainWindow, {
             type: 'info',
             title: 'Up to Date',
-            message: `You are running the latest OllaiBooks Desktop (v${app.getVersion()}).`,
+            message: `You are running the latest OlaiBooks Desktop (v${app.getVersion()}).`,
           }).catch(() => {});
         }
       }
@@ -461,7 +461,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'OllaiBooks',
+    title: 'OlaiBooks',
     backgroundColor: '#0f172a',
     autoHideMenuBar: false,
     webPreferences: {
@@ -495,12 +495,12 @@ function createWindow() {
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
         <!DOCTYPE html>
         <html>
-        <head><title>OllaiBooks</title>
+        <head><title>OlaiBooks</title>
         <style>body{background:#0f172a;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}a{color:#38bdf8;text-decoration:none}</style>
         </head>
         <body>
           <div>
-            <h1>OllaiBooks</h1>
+            <h1>OlaiBooks</h1>
             <p>The app could not start. Please reinstall the desktop app.</p>
           </div>
         </body>
@@ -554,7 +554,7 @@ function createWindow() {
         },
         { type: 'separator' },
         {
-          label: 'OllaiBooks Support (WhatsApp)',
+          label: 'OlaiBooks Support (WhatsApp)',
           click: async () => shell.openExternal('https://wa.me/919600732162'),
         },
       ],

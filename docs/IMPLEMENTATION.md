@@ -1,4 +1,4 @@
-# OllaiBooks implementation and deployment notes
+# OlaiBooks implementation and deployment notes
 
 ## Security and tenant context
 
@@ -14,7 +14,7 @@ The API authenticates bearer JWTs, reloads active user memberships on each reque
 
 ## AK Webflair admin panel
 
-The AK Express backend proxies `/api/admin/billdesk/overview` after validating its existing admin bearer session. It sends `BILLDESK_AK_ADMIN_KEY` server-to-server to OllaiBooks `GET /api/v1/admin-bridge/overview`. Set `AK_ADMIN_SERVICE_KEY` to the same random value in the OllaiBooks API environment. The key must not be exposed to Vite/browser variables.
+The AK Express backend proxies `/api/admin/billdesk/overview` after validating its existing admin bearer session. It sends `BILLDESK_AK_ADMIN_KEY` server-to-server to OlaiBooks `GET /api/v1/admin-bridge/overview`. Set `AK_ADMIN_SERVICE_KEY` to the same random value in the OlaiBooks API environment. The key must not be exposed to Vite/browser variables.
 
 ## Environment and data setup
 

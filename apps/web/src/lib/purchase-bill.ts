@@ -811,7 +811,7 @@ async function requestAiPurchaseExtraction(payload: {
   const local = await postAiExtraction('/api/purchase-extract', payload);
   if (local.data) return local;
   // Desktop / phone apps run a local server without the AI key. If a hosted
-  // OllaiBooks address is configured, use its AI check instead.
+  // OlaiBooks address is configured, use its AI check instead.
   const remote = (process.env.NEXT_PUBLIC_PURCHASE_AI_URL || '').trim();
   if (remote && /not configured|reached|replied 404/i.test(local.reason || '')) {
     const hosted = await postAiExtraction(remote, payload);

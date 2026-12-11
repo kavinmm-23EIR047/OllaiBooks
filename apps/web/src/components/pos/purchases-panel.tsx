@@ -383,7 +383,7 @@ export function PurchasesPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ollaibooks-purchases-${todayIso()}.csv`;
+    a.download = `olaibooks-purchases-${todayIso()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     onNotify('success', 'Purchases exported', `${visiblePurchases.length} purchase record${visiblePurchases.length === 1 ? '' : 's'} downloaded.`);
@@ -566,14 +566,14 @@ export function PurchasesPanel({
                   Supplier / Shop Name <span className="text-rose-600">*</span>
                 </span>
                 <input
-                  list="ollaibooks-suppliers"
+                  list="olaibooks-suppliers"
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
                   placeholder="e.g. Sri Lakshmi Wholesale Traders"
                   required
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
                 />
-                <datalist id="ollaibooks-suppliers">
+                <datalist id="olaibooks-suppliers">
                   {knownSuppliers.map((sup) => <option key={sup} value={sup} />)}
                 </datalist>
               </label>
@@ -635,7 +635,7 @@ export function PurchasesPanel({
                 </button>
               </div>
 
-              <datalist id="ollaibooks-catalog-products">
+              <datalist id="olaibooks-catalog-products">
                 {products.map((p) => <option key={p.id} value={p.name} />)}
               </datalist>
 
@@ -662,7 +662,7 @@ export function PurchasesPanel({
                         </td>
                         <td className="px-2 py-1.5">
                           <input
-                            list="ollaibooks-catalog-products"
+                            list="olaibooks-catalog-products"
                             aria-label={`Product ${idx + 1} name`}
                             value={row.name}
                             onChange={(e) => updateItemRow(row.id, { name: e.target.value })}

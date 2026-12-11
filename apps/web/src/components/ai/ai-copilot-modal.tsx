@@ -17,7 +17,7 @@ export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
   const [chatHistory, setChatHistory] = React.useState<Array<{ role: 'user' | 'assistant'; text: string; facts?: any }>>([
     {
       role: 'assistant',
-      text: 'Hello! I am your OllaiBooks Smart Financial Assistant. How can I assist you with your business billing, receivables, or customers today?',
+      text: 'Hello! I am your OlaiBooks Smart Financial Assistant. How can I assist you with your business billing, receivables, or customers today?',
     },
   ]);
   const [ocrInput, setOcrInput] = React.useState('');
@@ -204,7 +204,7 @@ export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
                 {loading && (
                   <div className="flex items-center gap-2 text-xs text-gray-400">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    OllaiBooks AI is analyzing your records...
+                    OlaiBooks AI is analyzing your records...
                   </div>
                 )}
                 <div ref={messagesEndRef} />

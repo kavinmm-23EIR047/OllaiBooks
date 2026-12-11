@@ -1,5 +1,5 @@
 /**
- * OllaiBooks offline audit trail.
+ * OlaiBooks offline audit trail.
  *
  * Every important action on the counter (bill saved, synced, stock moved,
  * settings changed, backup restored…) is appended to a hash-chained log that

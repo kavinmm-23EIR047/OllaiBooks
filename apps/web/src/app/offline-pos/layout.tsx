@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import './offline-pos.css';
 
 export const metadata: Metadata = {
-  title: 'OllaiBooks',
+  title: 'OlaiBooks',
   description: 'Multi-tenant offline billing, stock tracking, Excel import/export, and instant receipts across Windows, Mac, Android, and iOS.',
 };
 

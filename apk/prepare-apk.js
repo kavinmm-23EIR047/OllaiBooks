@@ -56,7 +56,7 @@ const indexHtml = `<!doctype html>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0169fe" />
-    <title>OllaiBooks POS</title>
+    <title>OlaiBooks POS</title>
     <style>
       body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0169fe;color:#ffffff;font:16px system-ui,sans-serif}
       main{max-width:360px;padding:28px;text-align:center}
@@ -68,8 +68,8 @@ const indexHtml = `<!doctype html>
   </head>
   <body>
     <main>
-      <img src="./ollaibooks-logo.png" alt="OllaiBooks" />
-      <h1>OllaiBooks Offline POS</h1>
+      <img src="./ollaibooks-logo.png" alt="OlaiBooks" />
+      <h1>OlaiBooks Offline POS</h1>
       <p>Connecting to your billing counter workspace...</p>
       <a href="${serverUrl}">Open POS Counter</a>
     </main>

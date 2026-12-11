@@ -1,11 +1,11 @@
 import * as React from 'react';
 
 /**
- * Rich, Sharp Vector Illustrations & Infographics for OllaiBooks Homepage
+ * Rich, Sharp Vector Illustrations & Infographics for OlaiBooks Homepage
  * Crisp geometry, modern SVG visuals, vibrant #0066FF brand accents.
  */
 
-// 1. Hero Cockpit Graphic (Full visual overview of OllaiBooks in action)
+// 1. Hero Cockpit Graphic (Full visual overview of OlaiBooks in action)
 export function HeroCockpitGraphic({ className = 'w-full h-auto' }: { className?: string }) {
   return (
     <div className={`relative rounded-xl border border-slate-200 bg-white/95 p-4 sm:p-6 shadow-2xl backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 ${className}`}>
@@ -15,7 +15,7 @@ export function HeroCockpitGraphic({ className = 'w-full h-auto' }: { className?
           <div className="h-3 w-3 rounded-full bg-rose-400" />
           <div className="h-3 w-3 rounded-full bg-amber-400" />
           <div className="h-3 w-3 rounded-full bg-emerald-400" />
-          <span className="ml-2 text-xs font-semibold text-slate-500">OllaiBooks Cockpit · Real-Time Activity</span>
+          <span className="ml-2 text-xs font-semibold text-slate-500">OlaiBooks Cockpit · Real-Time Activity</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">
@@ -118,7 +118,7 @@ export function HeroCockpitGraphic({ className = 'w-full h-auto' }: { className?
             </div>
 
             <div className="mt-2 rounded bg-white p-2 text-[11px] text-slate-700 border border-blue-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-              <span className="font-semibold text-blue-600">AI:</span> "Hi Mr. Sharma, OllaiBooks detected your invoice #1042 was due today. Would you like me to send an instant UPI link to WhatsApp?"
+              <span className="font-semibold text-blue-600">AI:</span> "Hi Mr. Sharma, OlaiBooks detected your invoice #1042 was due today. Would you like me to send an instant UPI link to WhatsApp?"
             </div>
           </div>
 
@@ -151,7 +151,7 @@ export function HeroCockpitGraphic({ className = 'w-full h-auto' }: { className?
   );
 }
 
-// 2. Speed Comparison Graphic (Manual vs OllaiBooks)
+// 2. Speed Comparison Graphic (Manual vs OlaiBooks)
 export function SpeedComparisonGraphic({ className = 'w-full' }: { className?: string }) {
   return (
     <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 ${className}`}>
@@ -187,11 +187,11 @@ export function SpeedComparisonGraphic({ className = 'w-full' }: { className?: s
         </div>
       </div>
 
-      {/* OllaiBooks AI Velocity Way */}
+      {/* OlaiBooks AI Velocity Way */}
       <div className="rounded-xl border border-blue-300 bg-gradient-to-br from-blue-50/80 via-white to-emerald-50/40 p-6 shadow-md relative overflow-hidden">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
-            ⚡ OllaiBooks AI Velocity
+            ⚡ OlaiBooks AI Velocity
           </span>
           <span className="text-xs font-bold text-blue-700 font-mono">10x Acceleration</span>
         </div>
@@ -233,7 +233,7 @@ export function InvoiceIllustrationGraphic({ className = 'w-full h-auto' }: { cl
       <rect x="20" y="15" width="360" height="28" rx="8" fill="#0066FF" />
       <rect x="20" y="35" width="360" height="8" fill="#0066FF" />
       <circle cx="42" cy="29" r="4" fill="#FFFFFF" />
-      <text x="54" y="33" fill="#FFFFFF" fontSize="12" fontWeight="bold" fontFamily="sans-serif">OllaiBooks Smart Invoice</text>
+      <text x="54" y="33" fill="#FFFFFF" fontSize="12" fontWeight="bold" fontFamily="sans-serif">OlaiBooks Smart Invoice</text>
       <text x="310" y="32" fill="#BAE0FF" fontSize="9" fontWeight="600" fontFamily="sans-serif">GST COMPLIANT</text>
 
       {/* Invoice Meta */}
@@ -379,7 +379,7 @@ export function VoiceAndWhatsAppGraphic({ className = 'w-full h-auto' }: { class
       <rect x="210" y="30" width="160" height="28" rx="6" fill="#075E54" />
       <rect x="210" y="50" width="160" height="8" fill="#075E54" />
       <circle cx="226" cy="44" r="8" fill="#FFFFFF" />
-      <text x="240" y="47" fill="#FFFFFF" fontSize="9" fontWeight="bold" fontFamily="sans-serif">OllaiBooks WhatsApp Bot</text>
+      <text x="240" y="47" fill="#FFFFFF" fontSize="9" fontWeight="bold" fontFamily="sans-serif">OlaiBooks WhatsApp Bot</text>
 
       {/* Message Bubble 1 */}
       <rect x="220" y="68" width="140" height="50" rx="4" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1" />
@@ -492,7 +492,7 @@ export function OfflinePosAppAnimatedShowcase({ className = 'w-full h-auto' }: {
           <circle cx="52" cy="117" r="4" fill="#F87171" />
           <circle cx="65" cy="117" r="4" fill="#FBBF24" />
           <circle cx="78" cy="117" r="4" fill="#34D399" />
-          <text x="94" y="120" fill="#FFFFFF" fontSize="9.5" fontWeight="700" fontFamily="sans-serif">OllaiBooks Universal POS · Offline Counter</text>
+          <text x="94" y="120" fill="#FFFFFF" fontSize="9.5" fontWeight="700" fontFamily="sans-serif">OlaiBooks Universal POS · Offline Counter</text>
           <rect x="298" y="110" width="60" height="14" rx="7" fill="#059669" />
           <text x="307" y="120" fill="#FFFFFF" fontSize="7.5" fontWeight="800" fontFamily="sans-serif">● OFFLINE OK</text>
 
@@ -572,7 +572,7 @@ export function OfflinePosAppAnimatedShowcase({ className = 'w-full h-auto' }: {
           <rect x="451" y="110" width="40" height="5" rx="2.5" fill="#CBD5E1" />
           {/* Phone App Header */}
           <rect x="419" y="120" width="104" height="26" fill="#0066FF" />
-          <text x="427" y="136" fill="#FFFFFF" fontSize="8.5" fontWeight="800" fontFamily="sans-serif">OllaiBooks POS</text>
+          <text x="427" y="136" fill="#FFFFFF" fontSize="8.5" fontWeight="800" fontFamily="sans-serif">OlaiBooks POS</text>
 
           {/* 3 Order Tabs Mini Strip */}
           <rect x="425" y="152" width="30" height="14" rx="7" fill="#0066FF" />

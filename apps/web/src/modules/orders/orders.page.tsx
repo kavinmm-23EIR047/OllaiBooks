@@ -16,7 +16,7 @@ import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-
 export function OrdersPage() {
   const [orders, setOrders] = React.useState<any[]>([]);
   const [shopOrders, setShopOrders] = React.useState<any[]>([]);
-  const [shopMeta, setShopMeta] = React.useState<{ name: string; phone: string; address: string; gstin?: string }>({ name: 'OllaiBooks Store', phone: '', address: '' });
+  const [shopMeta, setShopMeta] = React.useState<{ name: string; phone: string; address: string; gstin?: string }>({ name: 'OlaiBooks Store', phone: '', address: '' });
   const [sourceTab, setSourceTab] = React.useState<OrderBookTab | 'all'>('all');
   const [error, setError] = React.useState('');
   const [simulating, setSimulating] = React.useState(false);
@@ -50,7 +50,7 @@ export function OrdersPage() {
           const localSales = Array.isArray(data?.sales) ? data.sales : getOfflineCache<any[]>('shop-orders', []);
           if (data?.shop && typeof data.shop.name === 'string') {
             setShopMeta({
-              name: String(data.shop.name || 'OllaiBooks Store'),
+              name: String(data.shop.name || 'OlaiBooks Store'),
               phone: String(data.shop.phone || ''),
               address: String(data.shop.address || ''),
               gstin: typeof data.shop.gstin === 'string' ? data.shop.gstin : undefined,

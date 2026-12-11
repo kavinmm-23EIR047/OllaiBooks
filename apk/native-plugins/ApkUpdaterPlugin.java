@@ -62,7 +62,7 @@ public class ApkUpdaterPlugin extends Plugin {
     }
 
     private File getApkFile(String version) {
-        return new File(getUpdatesDir(), "OllaiBooks-" + safeFileVersion(version) + ".apk");
+        return new File(getUpdatesDir(), "OlaiBooks-" + safeFileVersion(version) + ".apk");
     }
 
     private static boolean hasZipMagicHeader(File file) {
@@ -185,7 +185,7 @@ public class ApkUpdaterPlugin extends Plugin {
         EXECUTOR.submit(() -> {
             HttpURLConnection conn = null;
             File updatesDir = getUpdatesDir();
-            File partFile = new File(updatesDir, "OllaiBooks-" + version + ".apk.part");
+            File partFile = new File(updatesDir, "OlaiBooks-" + version + ".apk.part");
             try {
                 File[] existing = updatesDir.listFiles();
                 if (existing != null) {
@@ -207,7 +207,7 @@ public class ApkUpdaterPlugin extends Plugin {
                     conn.setInstanceFollowRedirects(false);
                     conn.setConnectTimeout(15_000);
                     conn.setReadTimeout(30_000);
-                    conn.setRequestProperty("User-Agent", "OllaiBooks-Android-Updater");
+                    conn.setRequestProperty("User-Agent", "OlaiBooks-Android-Updater");
                     statusCode = conn.getResponseCode();
                     if (statusCode == HttpURLConnection.HTTP_MOVED_TEMP
                         || statusCode == HttpURLConnection.HTTP_MOVED_PERM

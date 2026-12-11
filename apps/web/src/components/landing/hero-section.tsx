@@ -28,7 +28,7 @@ export function HeroSection() {
         <div className="flex justify-center">
           <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-blue-200 bg-white/90 px-4 py-1.5 text-xs font-semibold text-blue-700 shadow-xs backdrop-blur dark:border-blue-900/60 dark:bg-slate-900/80 dark:text-blue-300">
             <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse flex-shrink-0" />
-            <span className="font-bold">OllaiBooks {formatAppVersionLabel(APP_VERSION)}</span>
+            <span className="font-bold">OlaiBooks {formatAppVersionLabel(APP_VERSION)}</span>
             <span className="hidden sm:inline text-slate-300">|</span>
             <span className="hidden sm:inline text-slate-600 dark:text-slate-300">
               Smart GST Invoicing, Offline POS &amp; Automated CRM
@@ -140,7 +140,7 @@ export function HeroSection() {
               <div className="relative h-11 w-11 sm:h-12 sm:w-12 flex-shrink-0">
                 <img
                   src="/illustrations/hero-ai-robot-mascot.png"
-                  alt="OllaiBooks AI Assistant"
+                  alt="OlaiBooks AI Assistant"
                   className="h-full w-full object-contain"
                 />
                 <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3">
@@ -151,7 +151,7 @@ export function HeroSection() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                    OllaiBooks AI Co-Pilot
+                    OlaiBooks AI Co-Pilot
                   </span>
                   <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
                     ONLINE &amp; OFFLINE READY

@@ -60,7 +60,7 @@ function sqlTable(name: string, records: unknown[]): string {
 
 export function createLocalBackupArchive(data: Record<string, any>): Uint8Array {
   const exportedAt = new Date().toISOString();
-  const full = { version: 5, app: 'ollaiBooks', exportedAt, ...data };
+  const full = { version: 5, app: 'OlaiBooks', exportedAt, ...data };
   const entities: Record<string, unknown[]> = {
     sales: Array.isArray(data.sales) ? data.sales : [],
     purchases: Array.isArray(data.purchases) ? data.purchases : [],
@@ -73,7 +73,7 @@ export function createLocalBackupArchive(data: Record<string, any>): Uint8Array 
   const sheets: BackupSheet[] = Object.entries(entities).map(([key, records]) => rowsFor(key.slice(0, 31), records));
   sheets.unshift({ name: 'Workspace', rows: [['Field', 'Value'], ...Object.entries({ tenantId: data.tenantId, shop: data.shop, taxEnabled: data.taxEnabled, taxRate: data.taxRate, exportedAt })] });
   const dump = [
-    '-- OllaiBooks complete offline workspace backup (SQLite compatible)',
+    '-- OlaiBooks complete offline workspace backup (SQLite compatible)',
     'PRAGMA foreign_keys = OFF;',
     'BEGIN TRANSACTION;',
     sqlTable('sales', entities.sales),
@@ -88,16 +88,16 @@ export function createLocalBackupArchive(data: Record<string, any>): Uint8Array 
   ].join('\n\n');
   const xlsx = workbook(sheets);
   return zipSync({
-    'README.txt': strToU8('OllaiBooks local backup. Open OllaiBooks.xlsx in Excel and OllaiBooks.sql with SQLite. OllaiBooks-data.json is the complete app restore copy. Keep this ZIP on the computer and another device for disaster recovery.'),
-    'OllaiBooks-data.json': strToU8(JSON.stringify(full, null, 2)),
-    'OllaiBooks.xlsx': xlsx,
-    'OllaiBooks.sql': strToU8(dump),
+    'README.txt': strToU8('OlaiBooks local backup. Open OlaiBooks.xlsx in Excel and OlaiBooks.sql with SQLite. OlaiBooks-data.json is the complete app restore copy. Keep this ZIP on the computer and another device for disaster recovery.'),
+    'OlaiBooks-data.json': strToU8(JSON.stringify(full, null, 2)),
+    'OlaiBooks.xlsx': xlsx,
+    'OlaiBooks.sql': strToU8(dump),
   }, { level: 6 });
 }
 
 export function restoreJsonFromLocalArchive(bytes: Uint8Array): Record<string, any> {
   const files = unzipSync(bytes);
-  const json = files['OllaiBooks-data.json'];
-  if (!json) throw new Error('This ZIP does not contain an OllaiBooks data backup.');
+  const json = files['OlaiBooks-data.json'] || files['OllaiBooks-data.json'] || files['olaibooks-data.json'];
+  if (!json) throw new Error('This ZIP does not contain an OlaiBooks data backup.');
   return JSON.parse(strFromU8(json));
 }

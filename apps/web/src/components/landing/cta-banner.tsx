@@ -34,7 +34,7 @@ export function CtaBanner() {
             </h2>
 
             <p className="mt-4 text-base sm:text-lg text-blue-100 leading-relaxed max-w-2xl mx-auto">
-              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo; — From palm leaves to digital accounting. Generate instant GST invoices, run offline POS, and collect cash flow automatically with OllaiBooks.
+              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo; — From palm leaves to digital accounting. Generate instant GST invoices, run offline POS, and collect cash flow automatically with OlaiBooks.
             </p>
 
             {/* CTAs */}

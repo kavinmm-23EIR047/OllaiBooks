@@ -116,7 +116,7 @@ export function ServiceWorkerRegister() {
           });
         worker.postMessage({ type: 'CACHE_NEXT_STATIC', urls: staticUrls });
       });
-    }).catch((error) => console.warn('Could not register the OllaiBooks offline worker.', error));
+    }).catch((error) => console.warn('Could not register the OlaiBooks offline worker.', error));
 
     window.addEventListener('focus', checkForUpdate);
     window.addEventListener('online', checkForUpdate);

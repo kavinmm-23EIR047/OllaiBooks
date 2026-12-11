@@ -316,7 +316,7 @@ export class AutomationsService {
 
       case 'SEND_EMAIL': {
         const resendKey = this.config?.get<string>('RESEND_API_KEY') || '';
-        const emailFrom = this.config?.get<string>('EMAIL_FROM') || 'billing@ollaibooks.com';
+        const emailFrom = this.config?.get<string>('EMAIL_FROM') || 'billing@olaibooks.com';
         let recipientEmail = typeof context.customerEmail === 'string' ? context.customerEmail : '';
         if (!recipientEmail && typeof context.customerId === 'string') {
           const customer = await this.prisma.customer.findFirst({

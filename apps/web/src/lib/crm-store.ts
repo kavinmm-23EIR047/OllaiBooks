@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * OllaiBooks CRM store — offline-first.
+ * OlaiBooks CRM store — offline-first.
  *
  * - Every lead / deal / activity is written to the AES-GCM encrypted IndexedDB
  *   vault first (works with no internet).

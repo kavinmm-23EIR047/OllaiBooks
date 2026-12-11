@@ -199,7 +199,7 @@ export function buildAuditReportHtml(opts: AuditReportOptions) {
       <div class="modes"><div class="label">${opts.kind === 'sales' ? 'Received' : 'Paid'} by payment mode</div>${sum.byMethod.map(([m, v]) => `<div><span>${esc(m)}</span><b>₹${inr(v)}</b></div>`).join('') || '<div><span>—</span><b>₹0.00</b></div>'}</div>
     </div>
     <div class="signs"><div>Prepared by</div><div>Checked by</div><div>For ${esc(shop.name)}<br><span class="mut">Authorised Signatory</span></div></div>
-    <div class="foot"><span>Computer-generated report · cancelled bills are struck through and excluded from totals.</span><span>OllaiBooks</span></div>
+    <div class="foot"><span>Computer-generated report · cancelled bills are struck through and excluded from totals.</span><span>OlaiBooks</span></div>
   </div>`;
   return { css, html };
 }

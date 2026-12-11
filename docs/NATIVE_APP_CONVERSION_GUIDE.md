@@ -1,6 +1,6 @@
-     # OllaiBooks Native App Conversion & Deployment Guide
+     # OlaiBooks Native App Conversion & Deployment Guide
 
-This guide details how to package and convert the **OllaiBooks Universal Offline POS** into native applications for **Android (APK)**, **iOS/iPadOS**, **Windows Desktop (.exe/.msi)**, and **macOS (.dmg)** with 100% offline database support.
+This guide details how to package and convert the **OlaiBooks Universal Offline POS** into native applications for **Android (APK)**, **iOS/iPadOS**, **Windows Desktop (.exe/.msi)**, and **macOS (.dmg)** with 100% offline database support.
 
 ---
 
@@ -22,7 +22,7 @@ This guide details how to package and convert the **OllaiBooks Universal Offline
    cd android
    ./gradlew --init-script ../android-kotlin-dependencies.gradle assembleDebug
    ```
-   The generated APK will be at `apk/OllaiBooks.apk` (and `apk/android/app/build/outputs/apk/debug/app-debug.apk`).
+   The generated APK will be at `apk/OlaiBooks.apk` (and `apk/android/app/build/outputs/apk/debug/app-debug.apk`).
 3. Sideload this `.apk` directly onto any Android phone, tablet, Sunmi POS, or billing terminal.
 
 ### Option B: Cloud 1-Minute APK (No Android Studio Needed)
@@ -48,7 +48,7 @@ This guide details how to package and convert the **OllaiBooks Universal Offline
    ```bash
    npm run build:win
    ```
-   Outputs `OllaiBooks Universal POS-Setup.exe` in `apps/desktop/dist/`.
+   Outputs `OlaiBooks Universal POS-Setup.exe` in `apps/desktop/dist/`.
 
 The installer bundles the POS web app and starts its local server automatically, so opening the desktop app does not require internet access. Offline billing still requires a prior online sign-in on that desktop app; the app then uses its locally stored products and bills while offline.
 
@@ -56,7 +56,7 @@ To enable online sign-in and later sync in the desktop app, set `POS_API_URL` to
 
 ### Option B: 1-Click Edge / Chrome Desktop PWA
 1. Open `http://localhost:3000/offline-pos` in Microsoft Edge or Google Chrome.
-2. Click the **Install App** icon in the address bar (or Menu → Apps → Install OllaiBooks).
+2. Click the **Install App** icon in the address bar (or Menu → Apps → Install OlaiBooks).
 3. The app is added directly to your Windows Start Menu, Desktop, and Taskbar.
 
 ---
@@ -73,7 +73,7 @@ To enable online sign-in and later sync in the desktop app, set `POS_API_URL` to
    ```bash
    npm run build:mac
    ```
-2. Outputs `OllaiBooks Universal POS.dmg`.
+2. Outputs `OlaiBooks Universal POS.dmg`.
 
 ---
 
@@ -82,4 +82,4 @@ To enable online sign-in and later sync in the desktop app, set `POS_API_URL` to
 1. Open `http://localhost:3000/offline-pos` in Safari on iPad or iPhone.
 2. Tap the **Share** button (box with upward arrow).
 3. Tap **Add to Home Screen**.
-4. The OllaiBooks POS launches full-screen with native app icons, zero browser navigation bars, and permanent local IndexedDB storage.
+4. The OlaiBooks POS launches full-screen with native app icons, zero browser navigation bars, and permanent local IndexedDB storage.

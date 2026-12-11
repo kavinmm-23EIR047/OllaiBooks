@@ -93,7 +93,7 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       onLogin(session);
     } catch (err) {
-      setError(err instanceof TypeError ? 'Can’t reach the OllaiBooks API. Check that the server is running.' : (err as Error).message);
+      setError(err instanceof TypeError ? 'Can’t reach the OlaiBooks API. Check that the server is running.' : (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -105,7 +105,7 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
         <div className="mb-6 flex items-center gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-navy-800 text-white shadow-lg"><ShieldCheck className="h-5 w-5" /></span>
           <div>
-            <h1 className="text-[19px] font-extrabold text-slate-900">OllaiBooks Admin</h1>
+            <h1 className="text-[19px] font-extrabold text-slate-900">OlaiBooks Admin</h1>
             <p className="text-[12px] text-silver-600">Platform control — authorised staff only</p>
           </div>
         </div>
@@ -211,7 +211,7 @@ function AdminApp({ session, onLogout }: { session: AdminSession; onLogout: () =
       <aside className={cn('fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-gradient-to-b from-navy-900 to-navy-800 text-white transition-transform lg:static lg:translate-x-0', navOpen ? 'translate-x-0' : '-translate-x-full')}>
         <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-4">
           <BrandLogo className="h-8 w-8" />
-          <div className="leading-tight"><b className="block text-[14px]">OllaiBooks</b><span className="text-[10px] font-bold uppercase tracking-[0.14em] text-silver-300">Admin console</span></div>
+          <div className="leading-tight"><b className="block text-[14px]">OlaiBooks</b><span className="text-[10px] font-bold uppercase tracking-[0.14em] text-silver-300">Admin console</span></div>
           <button type="button" className="ml-auto grid h-8 w-8 place-items-center rounded hover:bg-white/10 lg:hidden" onClick={() => setNavOpen(false)} aria-label="Close menu"><X className="h-4 w-4" /></button>
         </div>
         <nav className="flex-1 space-y-0.5 p-2.5">
@@ -530,7 +530,7 @@ function VersionsSection({ releases, call, reload }: { releases: any[]; call: Ca
           <Field label="Version" hint="Like 1.0.0"><input className={inputCls} value={f.version} onChange={(e) => setF({ ...f, version: e.target.value })} placeholder="1.0.0" /></Field>
           <Field label="Minimum supported" hint="Older apps must update"><input className={inputCls} value={f.minSupported} onChange={(e) => setF({ ...f, minSupported: e.target.value })} placeholder="1.0.0" /></Field>
           <Field label="Installer size (MB)"><input className={inputCls} type="number" min={0} value={f.sizeMb} onChange={(e) => setF({ ...f, sizeMb: e.target.value })} /></Field>
-          <Field label="Download URL" className="sm:col-span-2"><input className={inputCls} value={f.downloadUrl} onChange={(e) => setF({ ...f, downloadUrl: e.target.value })} placeholder="https://…/OllaiBooks-Setup-1.0.0.exe" /></Field>
+          <Field label="Download URL" className="sm:col-span-2"><input className={inputCls} value={f.downloadUrl} onChange={(e) => setF({ ...f, downloadUrl: e.target.value })} placeholder="https://…/OlaiBooks-Setup-1.0.0.exe" /></Field>
           <Field label="What’s new" className="sm:col-span-2"><textarea className={`${inputCls} h-24 py-2`} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.mandatory} onChange={(e) => setF({ ...f, mandatory: e.target.checked })} className="accent-blue-600" /> Mandatory update</label>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.isPublished} onChange={(e) => setF({ ...f, isPublished: e.target.checked })} className="accent-blue-600" /> Publish now</label>
@@ -547,7 +547,7 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
     setBusy(tn.id);
     try {
       const data = await call<any>(`/tenants/${tn.id}/backup`);
-      downloadJson(`ollaibooks-${tn.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`, data);
+      downloadJson(`olaibooks-${tn.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`, data);
       notify('success', `Backup downloaded — ${tn.name}`, `${data.counts?.invoices ?? 0} invoices, ${data.counts?.customers ?? 0} customers, ${data.counts?.offlinePosSales ?? 0} offline bills.`);
     } catch (e) { notify('error', 'Backup failed', (e as Error).message); } finally { setBusy(null); }
   };
@@ -559,7 +559,7 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
         {[
           { icon: Database, t: 'Server database', d: 'PostgreSQL holds every synced bill, invoice and CRM record. Schedule a nightly pg_dump on your server and keep 14 days.' },
           { icon: ArrowDownToLine, t: 'Per-business export', d: 'Download one JSON file per business below — useful before plan changes, deletions or migrations.' },
-          { icon: CloudOff, t: 'Offline app copies', d: 'Each desktop app saves invoice PDFs and a daily backup in Documents › OllaiBooks on that laptop.' },
+          { icon: CloudOff, t: 'Offline app copies', d: 'Each desktop app saves invoice PDFs and a daily backup in Documents › OlaiBooks on that laptop.' },
         ].map((c) => (
           <div key={c.t} className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm">
             <c.icon className="h-5 w-5 text-blue-600" />
@@ -593,7 +593,7 @@ function SecuritySection({ session }: { session: AdminSession }) {
     { ok: false, t: 'Your checklist', d: 'Use a long unique ADMIN_PASSWORD, serve the API over HTTPS, back up PostgreSQL nightly, and never share admin credentials over chat.' },
   ];
   return (
-    <SectionCard title="Security & authentication" subtitle="How access to OllaiBooks is protected">
+    <SectionCard title="Security & authentication" subtitle="How access to OlaiBooks is protected">
       <ul className="divide-y divide-silver-100">
         {items.map((i) => (
           <li key={i.t} className="flex gap-3 px-4 py-3">

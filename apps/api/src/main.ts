@@ -7,7 +7,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 const compression = require('compression');
 
 async function bootstrap() {
-  const logger = new Logger('OllaiBooksAPI');
+  const logger = new Logger('OlaiBooksAPI');
   const app = await NestFactory.create(AppModule, { rawBody: true });
 
   // High-performance gzip/brotli compression to prevent network lag under 1M scale
@@ -43,7 +43,7 @@ async function bootstrap() {
 
   // OpenAPI Swagger Documentation
   const config = new DocumentBuilder()
-    .setTitle('OllaiBooks AI API')
+    .setTitle('OlaiBooks AI API')
     .setDescription('Enterprise Multi-Tenant SaaS Billing, Orders & AI Automation Backend API')
     .setVersion('1.0')
     .addBearerAuth()
@@ -55,7 +55,7 @@ async function bootstrap() {
 
   const port = process.env.PORT || 4000;
   await app.listen(port);
-  logger.log(`🚀 OllaiBooks AI API is running on: http://localhost:${port}/api/v1`);
+  logger.log(`🚀 OlaiBooks AI API is running on: http://localhost:${port}/api/v1`);
   logger.log(`📖 Swagger API Docs available at: http://localhost:${port}/api/docs`);
   logger.log(`🩺 Health check endpoint: http://localhost:${port}/api/v1/health`);
 }

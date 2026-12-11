@@ -1,8 +1,8 @@
 {
-  "name": "ollaibooks-pos-apk",
+  "name": "olaibooks-pos-apk",
   "version": "1.0.0",
   "private": true,
-  "description": "OllaiBooks Offline POS native Android APK and iOS Capacitor wrapper",
+  "description": "OlaiBooks Offline POS native Android APK and iOS Capacitor wrapper",
   "scripts": {
     "prepare:web": "node prepare-apk.js",
     "cap:add:android": "npx cap add android",

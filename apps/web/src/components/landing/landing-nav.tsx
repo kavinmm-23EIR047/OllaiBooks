@@ -7,7 +7,7 @@ import { Menu, X, ArrowRight, LogIn, LayoutDashboard, Download } from 'lucide-re
 import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
 
 const NAV_LINKS = [
-  { label: 'Features', href: '#what-ollaibooks-does' },
+  { label: 'Features', href: '#what-olaibooks-does' },
   { label: 'Templates & QR', href: '#invoice-templates' },
   { label: 'Speed & ROI', href: '#business-velocity' },
   { label: 'Download Apps', href: '#download-app' },
@@ -43,7 +43,7 @@ export function LandingNav() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-lg font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
-                OllaiBooks
+                OlaiBooks
               </span>
               <span className="hidden sm:inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
                 {formatAppVersionLabel(APP_VERSION)}

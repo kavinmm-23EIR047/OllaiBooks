@@ -65,7 +65,7 @@ function LoginFormContent() {
       return;
     }
     if (mode === 'register' && !canRegister) {
-      setError('Create your account on the OllaiBooks website while connected to the internet.');
+      setError('Create your account on the OlaiBooks website while connected to the internet.');
       return;
     }
     if (mode === 'register' && !passwordChecks.every((c) => c.ok)) {
@@ -95,7 +95,7 @@ function LoginFormContent() {
         });
       } catch {
         if (mode !== 'login') throw new Error('Could not reach the billing API. Connect to the internet and try again.');
-        if (!nativeApp) throw new Error('Can’t reach OllaiBooks right now. Check your internet connection and try again.');
+        if (!nativeApp) throw new Error('Can’t reach OlaiBooks right now. Check your internet connection and try again.');
         await loginOffline(emailInput, passwordInput);
         router.replace('/offline-pos');
         return;
@@ -195,11 +195,11 @@ function LoginFormContent() {
         <div className="flex items-center gap-2">
           <BrandLogo className="h-9 w-9" />
           <span className="text-lg font-extrabold tracking-tight text-blue-600">
-            OllaiBooks
+            OlaiBooks
           </span>
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'login' ? (nativeApp ? 'Sign in to OllaiBooks' : 'Sign in to your CRM') : 'Create a business workspace'}
+          {mode === 'login' ? (nativeApp ? 'Sign in to OlaiBooks' : 'Sign in to your CRM') : 'Create a business workspace'}
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {mode === 'login'
@@ -303,7 +303,7 @@ function LoginFormContent() {
       {/* Switch Mode Toggle (website + online only; the app signs in only) */}
       {!canRegister ? (
         <p className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500 dark:border-slate-800">
-          New to OllaiBooks? Create your account on the OllaiBooks website, then sign in here.
+          New to OlaiBooks? Create your account on the OlaiBooks website, then sign in here.
         </p>
       ) : (
       <div className="mt-6 pt-5 border-t border-slate-100 text-center dark:border-slate-800">
@@ -335,7 +335,7 @@ const LOCK_MESSAGES: Record<string, string> = {
 export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
-      <React.Suspense fallback={<div className="text-sm text-slate-500">Loading OllaiBooks Portal…</div>}>
+      <React.Suspense fallback={<div className="text-sm text-slate-500">Loading OlaiBooks Portal…</div>}>
         <LoginFormContent />
       </React.Suspense>
     </main>

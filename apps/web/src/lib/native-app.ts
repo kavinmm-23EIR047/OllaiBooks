@@ -1,5 +1,5 @@
 /**
- * Detects whether OllaiBooks is running inside the installed app
+ * Detects whether OlaiBooks is running inside the installed app
  * (Windows/macOS desktop via Electron, or Android via Capacitor).
  *
  * Product rule: the browser is ONLINE-only (after login). Offline billing is
@@ -92,7 +92,7 @@ export async function saveMobileDocumentFile(input: {
   if (!fs || typeof fs.writeFile !== 'function') {
     return { ok: false, error: 'Capacitor Filesystem plugin not available in this build.' };
   }
-  const relPath = ['ollaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
+  const relPath = ['OlaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
     .filter(Boolean)
     .join('/');
 
@@ -144,7 +144,7 @@ export async function listMobileDocumentFiles(
   if (typeof window === 'undefined' || !isAndroidApp()) return [];
   const fs = window.Capacitor?.Plugins?.Filesystem;
   if (!fs || typeof fs.readdir !== 'function') return [];
-  const basePath = `ollaiBooks/${safeSegment(business, 'My Business')}/${folder}`;
+  const basePath = `OlaiBooks/${safeSegment(business, 'My Business')}/${folder}`;
   const results: MobileSavedFile[] = [];
   for (const directory of ['DOCUMENTS', 'DATA'] as const) {
     try {
@@ -228,7 +228,7 @@ export async function saveMobileVaultSnapshot(tenantId: string, payloadJson: str
   if (!fs || typeof fs.writeFile !== 'function') return;
   try {
     await fs.writeFile({
-      path: `ollaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      path: `OlaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
       data: payloadJson,
       directory: 'DATA',
       encoding: 'utf8',
@@ -245,7 +245,7 @@ export async function loadMobileVaultSnapshot(tenantId: string): Promise<string 
   if (!fs || typeof fs.readFile !== 'function') return null;
   try {
     const res = await fs.readFile({
-      path: `ollaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      path: `OlaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
       directory: 'DATA',
       encoding: 'utf8',
     });
@@ -269,7 +269,7 @@ export function isAndroidApp() {
 /** Device marker left by the mobile app (see app-splash-boot.ts). */
 export const APP_SHELL_MARKER = 'ollaibooks:app-shell';
 /** Tag the mobile app adds to its user agent (capacitor.config.json → appendUserAgent). */
-export const APP_USER_AGENT_TAG = 'OllaiBooksApp';
+export const APP_USER_AGENT_TAG = 'OlaiBooksApp';
 
 /**
  * True inside the mobile app even when a page was served from the offline
@@ -278,7 +278,7 @@ export const APP_USER_AGENT_TAG = 'OllaiBooksApp';
 export function isMobileAppShell() {
   if (typeof window === 'undefined') return false;
   if (isAndroidApp()) return true;
-  if (navigator.userAgent.includes(APP_USER_AGENT_TAG)) return true;
+  if (navigator.userAgent.includes(APP_USER_AGENT_TAG) || navigator.userAgent.includes('OllaiBooksApp')) return true;
   try { return localStorage.getItem(APP_SHELL_MARKER) === '1'; } catch { return false; }
 }
 
@@ -305,7 +305,7 @@ export const SUPPORT = {
   phone: '+91 96007 32162',
   phoneHref: 'tel:+919600732162',
   whatsapp: 'https://wa.me/919600732162',
-  email: 'support@ollaibooks.in',
+  email: 'support@olaibooks.in',
   hours: 'Mon–Sat, 9:00 AM – 8:00 PM IST',
 };
 

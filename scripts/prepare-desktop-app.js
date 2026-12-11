@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds the OllaiBooks web app as a Next.js standalone server and copies it
+ * Builds the OlaiBooks web app as a Next.js standalone server and copies it
  * into apps/desktop/pos-server for the Electron installer.
  *
  * Keeps the installer small:

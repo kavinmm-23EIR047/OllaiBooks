@@ -33,7 +33,7 @@ async function main() {
       create: {
         email: adminEmail,
         passwordHash: adminPasswordHash,
-        firstName: 'OllaiBooks',
+        firstName: 'OlaiBooks',
         lastName: 'Admin',
         isPlatformAdmin: true,
         isActive: true,

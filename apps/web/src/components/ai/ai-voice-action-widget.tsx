@@ -64,9 +64,9 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
     name: 'English (India)',
     nativeName: 'English',
     flag: '🇮🇳',
-    wakeWords: ['hey OllaiBooks', 'OllaiBooks', 'hello OllaiBooks', 'hi OllaiBooks', 'hey'],
+    wakeWords: ['hey OlaiBooks', 'OlaiBooks', 'hello OlaiBooks', 'hi OlaiBooks', 'hey'],
     listeningNotice: 'ChatGPT Style: Listening to your voice... (Speak freely, click Stop to execute)',
-    speakingNotice: 'OllaiBooks AI is answering in HD voice...',
+    speakingNotice: 'OlaiBooks AI is answering in HD voice...',
     autoPauseNotice: 'Recording finished · Executing work',
     placeholder: 'Type command in English or regional language...',
     executeLabel: 'Execute',
@@ -90,7 +90,7 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
     name: 'Tamil',
     nativeName: 'தமிழ்',
     flag: '🇮🇳',
-    wakeWords: ['ஹே ஒல்லைபுக்ஸ்', 'ஒல்லைபுக்ஸ்', 'ஹே', 'வணக்கம் ஒல்லைபுக்ஸ்', 'hey OllaiBooks', 'OllaiBooks', 'hey'],
+    wakeWords: ['ஹே ஒல்லைபுக்ஸ்', 'ஒல்லைபுக்ஸ்', 'ஹே', 'வணக்கம் ஒல்லைபுக்ஸ்', 'hey OlaiBooks', 'OlaiBooks', 'hey'],
     listeningNotice: 'ChatGPT வடிவம்: உங்கள் குரலைக் கேட்கிறது... (பேசி முடித்து Stop அழுத்தவும்)',
     speakingNotice: 'ஒல்லைபுக்ஸ் AI தமிழில் தெளிவான HD குரலில் பதிலளிக்கிறது...',
     autoPauseNotice: 'அமைதி கண்டறியப்பட்டது · பணி நிறைவேற்றப்படுகிறது',
@@ -116,7 +116,7 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
     name: 'Hindi',
     nativeName: 'हिन्दी',
     flag: '🇮🇳',
-    wakeWords: ['हे ओल्लईबुक्स', 'ओल्लईबुक्स', 'हे', 'नमस्ते ओल्लईबुक्स', 'सुनो ओल्लईबुक्स', 'hey OllaiBooks', 'OllaiBooks', 'hey'],
+    wakeWords: ['हे ओल्लईबुक्स', 'ओल्लईबुक्स', 'हे', 'नमस्ते ओल्लईबुक्स', 'सुनो ओल्लईबुक्स', 'hey OlaiBooks', 'OlaiBooks', 'hey'],
     listeningNotice: 'ChatGPT स्टाइल: आपकी आवाज़ सुन रहे हैं... (आराम से बोलें, पूरा होने पर Stop दबाएं)',
     speakingNotice: 'ओल्लईबुक्स AI स्पष्ट HD आवाज़ में उत्तर दे रहा है...',
     autoPauseNotice: 'मौन पहचाना गया · कार्य निष्पादित हो रहा है',
@@ -142,7 +142,7 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
     name: 'Telugu',
     nativeName: 'తెలుగు',
     flag: '🇮🇳',
-    wakeWords: ['హే ఒల్లైబుక్స్', 'ఒల్లైబుక్స్', 'హే', 'hey OllaiBooks', 'OllaiBooks', 'hey'],
+    wakeWords: ['హే ఒల్లైబుక్స్', 'ఒల్లైబుక్స్', 'హే', 'hey OlaiBooks', 'OlaiBooks', 'hey'],
     listeningNotice: 'ChatGPT శైలి: మీ వాయిస్ వింటోంది... (స్వేచ్ఛగా మాట్లాడి Stop నొక్కండి)',
     speakingNotice: 'ఒల్లైబుక్స్ AI స్పష్టమైన HD వాయిస్‌తో సమాధానం చెబుతోంది...',
     autoPauseNotice: 'నిశ్శబ్దం గుర్తించబడింది · పని అమలు చేయబడుతోంది',
@@ -164,7 +164,7 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
     name: 'Malayalam',
     nativeName: 'മലയാളം',
     flag: '🇮🇳',
-    wakeWords: ['ഹേ ഒല്ലൈബുക്സ്', 'ഒല്ലൈബുക്സ്', 'ഹേ', 'hey OllaiBooks', 'OllaiBooks', 'hey'],
+    wakeWords: ['ഹേ ഒല്ലൈബുക്സ്', 'ഒല്ലൈബുക്സ്', 'ഹേ', 'hey OlaiBooks', 'OlaiBooks', 'hey'],
     listeningNotice: 'ChatGPT ശൈലി: ശബ്ദം ശ്രവിക്കുന്നു... (സംസാരിച്ചു കഴിഞ്ഞാൽ Stop അമർത്തുക)',
     speakingNotice: 'ഒല്ലൈബുക്സ് AI വ്യക്തമായ HD ശബ്ദത്തിൽ മറുപടി നൽകുന്നു...',
     autoPauseNotice: 'നിശബ്ദത തിരിച്ചറിഞ്ഞു · ജോലി നിർവഹിക്കുന്നു',
@@ -186,7 +186,7 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
     name: 'Kannada',
     nativeName: 'ಕನ್ನಡ',
     flag: '🇮🇳',
-    wakeWords: ['ಹೇ ಒಲ್ಲೈಬುಕ್ಸ್', 'ಒಲ್ಲೈಬುಕ್ಸ್', 'ಹೇ', 'hey OllaiBooks', 'OllaiBooks', 'hey'],
+    wakeWords: ['ಹೇ ಒಲ್ಲೈಬುಕ್ಸ್', 'ಒಲ್ಲೈಬುಕ್ಸ್', 'ಹೇ', 'hey OlaiBooks', 'OlaiBooks', 'hey'],
     listeningNotice: 'ChatGPT ಶೈಲಿ: ಧ್ವನಿಯನ್ನು ಆಲಿಸಲಾಗುತ್ತಿದೆ... (ಮಾತನಾಡಿದ ನಂತರ Stop ಒತ್ತಿ)',
     speakingNotice: 'ಒಲ್ಲೈಬುಕ್ಸ್ AI ಸ್ಪಷ್ಟ HD ಧ್ವನಿಯಲ್ಲಿ ಉತ್ತರಿಸುತ್ತಿದೆ...',
     autoPauseNotice: 'ಮೌನ ಪತ್ತೆಯಾಗಿದೆ · ಕೆಲಸ ಆರಂಭಿಸಲಾಗಿದೆ',
@@ -205,7 +205,7 @@ export const INDIAN_LANGUAGES: IndianLanguageConfig[] = [
 ];
 
 const ALL_WAKE_WORDS = [
-  'hey OllaiBooks', 'OllaiBooks', 'hello OllaiBooks', 'hi OllaiBooks', 'hey',
+  'hey OlaiBooks', 'OlaiBooks', 'hello OlaiBooks', 'hi OlaiBooks', 'hey',
   'ஹே ஒல்லைபுக்ஸ்', 'ஒல்லைபுக்ஸ்', 'ஒல்லைபுக்ஸ்', 'ஹே', 'வணக்கம் ஒல்லைபுக்ஸ்',
   'हे ओल्लईबुक्स', 'ओल्लईबुक्स', 'ओल्लईबुक्स', 'हे', 'नमस्ते ओल्लईबुक्स', 'सुनो ओल्लईबुक्स',
   'హే ఒల్లైబుక్స్', 'ఒల్లైబుక్స్', 'ఒల్లైబుక్స్', 'హే',
@@ -943,7 +943,7 @@ function resolveMultilingualResponse(
           toastText: '✓ ಸೂಚನೆ ಯಶಸ್ವಿಯಾಗಿ ಪೂರ್ಣಗೊಂಡಿದೆ',
         },
         en: {
-          speech: `Understood: "${commandText}". OllaiBooks AI has executed your workspace request.`,
+          speech: `Understood: "${commandText}". OlaiBooks AI has executed your workspace request.`,
           actionText: `Executed command: ${commandText}`,
           toastText: '✓ Action executed successfully',
         },
@@ -1417,7 +1417,7 @@ export function AiVoiceActionWidget() {
                 invoiceId: matched.id,
                 amount: String(amt),
                 paymentMethod: method,
-                notes: data.notes || 'Recorded via OllaiBooks AI Voice Agent',
+                notes: data.notes || 'Recorded via OlaiBooks AI Voice Agent',
               }),
             });
           }
@@ -1453,7 +1453,7 @@ export function AiVoiceActionWidget() {
       const payload = {
         name: prodName,
         sku: `SKU-${Date.now().toString().slice(-5)}`,
-        description: 'Catalog item created via OllaiBooks AI Voice Agent',
+        description: 'Catalog item created via OlaiBooks AI Voice Agent',
         unit: 'unit',
         unitPrice: Number(prodPrice),
         currency: 'INR',
@@ -1645,7 +1645,7 @@ export function AiVoiceActionWidget() {
 
       let cleanCmd = rawCommand.toLowerCase().trim();
 
-      // Strip "Hey OllaiBooks" / "OllaiBooks" wake-words
+      // Strip "Hey OlaiBooks" / "OlaiBooks" wake-words
       for (const w of langConfig.wakeWords) {
         if (cleanCmd.startsWith(w.toLowerCase())) {
           cleanCmd = cleanCmd.replace(w.toLowerCase(), '').trim();
@@ -1671,7 +1671,7 @@ export function AiVoiceActionWidget() {
         if (parsed.intent === 'CREATE_INVOICE_WITH_TAX' && parsed.confirmation) {
           setPendingConfirmation(parsed.confirmation);
           pendingConfirmationRef.current = parsed.confirmation;
-          setAgentProvider('OllaiBooks Autonomous Action Engine');
+          setAgentProvider('OlaiBooks Autonomous Action Engine');
           setAgentPipeline([
             {
               title: 'Parsed billing & GST entities',
@@ -1710,7 +1710,7 @@ export function AiVoiceActionWidget() {
         ) {
           setPendingConfirmation(parsed.confirmation);
           pendingConfirmationRef.current = parsed.confirmation;
-          setAgentProvider('OllaiBooks Autonomous Action Engine');
+          setAgentProvider('OlaiBooks Autonomous Action Engine');
           setAgentPipeline([
             { title: 'Parsed workspace action', detail: `Prepared ${parsed.confirmation.type} entry from command.`, status: 'DONE' },
             { title: 'Opening & auto-filling module', detail: `Navigating to ${parsed.route?.split('?')[0] || 'workspace'} and pre-populating fields.`, status: 'DONE' },
@@ -1744,7 +1744,7 @@ export function AiVoiceActionWidget() {
           } catch {
             // Still open /automations builder cleanly
           }
-          setAgentProvider(generated?.model || 'OllaiBooks Workflow Engine');
+          setAgentProvider(generated?.model || 'OlaiBooks Workflow Engine');
           setAgentPipeline([
             { title: 'Workflow rule synthesized', detail: `Trigger: ${generated?.triggerType || 'ORDER_CREATED'} · Actions: ${(generated?.actions || []).map((a: any) => a.type).join(', ') || 'GENERATE_INVOICE'}`, status: 'DONE' },
             { title: 'Opened Visual Automations builder', detail: 'Review and save/activate the rule on /automations.', status: 'DONE' },
@@ -1772,7 +1772,7 @@ export function AiVoiceActionWidget() {
           ]);
           const orderRes = await ApiClient.post<any>('/ai/simulate-order');
           const orderNum = orderRes?.order?.orderNumber || 'ORD-AI';
-          setAgentProvider('OllaiBooks Order & Automation Engine');
+          setAgentProvider('OlaiBooks Order & Automation Engine');
           setAgentPipeline([
             { title: 'Order created in PostgreSQL', detail: `Created ${orderNum} (₹${Number(orderRes?.order?.total || 19470).toLocaleString('en-IN')})`, status: 'DONE' },
             { title: 'Navigated to Orders workspace', detail: 'Order is synced in /orders and ready for billing.', status: 'DONE' },
@@ -1789,7 +1789,7 @@ export function AiVoiceActionWidget() {
         if (parsed.intent !== 'GENERAL') {
           setPendingConfirmation(null);
           pendingConfirmationRef.current = null;
-          setAgentProvider('OllaiBooks Autonomous Action Engine');
+          setAgentProvider('OlaiBooks Autonomous Action Engine');
           const routeBase = parsed.route?.split('?')[0] || '';
           if (routeBase && currentPath.includes(routeBase) && parsed.customEventName) {
             window.dispatchEvent(new CustomEvent(parsed.customEventName, { detail: parsed.customEventDetail || {} }));
@@ -1811,7 +1811,7 @@ export function AiVoiceActionWidget() {
 
         const data = await ApiClient.post<any>('/ai/assistant', { question: cleanCmd || rawCommand });
         const responseText = data.answer || 'I could not produce an answer for that request.';
-        setAgentProvider(data.provider || 'OllaiBooks Assistant');
+        setAgentProvider(data.provider || 'OlaiBooks Assistant');
         setAgentPipeline([
           { title: 'Tenant-authenticated request', detail: 'Request sent through the workspace API.', status: 'DONE' },
           { title: 'Workspace data and knowledge lookup', detail: 'The assistant returned live data from your workspace.', status: 'DONE' },
@@ -2151,7 +2151,7 @@ export function AiVoiceActionWidget() {
         <button
           onClick={handleOpenVoiceWidget}
           className="group flex items-center gap-2.5 rounded-full bg-[#0066FF] px-4 py-3 text-white shadow-xl shadow-blue-500/30 hover:bg-[#0052CC] active:scale-95 transition-all cursor-pointer border border-[#BAE0FF]/40"
-          title={`Open OllaiBooks AI Voice in ${currentLangConfig.nativeName} · Manual Control`}
+          title={`Open OlaiBooks AI Voice in ${currentLangConfig.nativeName} · Manual Control`}
         >
           <div className="relative flex h-5 w-5 items-center justify-center">
             {isListening ? (
@@ -2206,7 +2206,7 @@ export function AiVoiceActionWidget() {
                   </div>
                   <div className="flex items-center gap-1.5 min-w-0">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                      OllaiBooks AI Voice Agent
+                      OlaiBooks AI Voice Agent
                     </h3>
                     <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200 flex-shrink-0">
                       <Cpu className="h-2.5 w-2.5 text-blue-600" />
@@ -2225,7 +2225,7 @@ export function AiVoiceActionWidget() {
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
                         : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
                     }`}
-                    title="Toggle hands-free background wake-word detection (Say 'Hey OllaiBooks' anytime)"
+                    title="Toggle hands-free background wake-word detection (Say 'Hey OlaiBooks' anytime)"
                   >
                     <Radio className={`h-3 w-3 ${wakeRadarEnabled ? 'text-emerald-600 animate-pulse' : 'text-slate-400'}`} />
                     <span>Radar: {wakeRadarEnabled ? 'ON' : 'OFF'}</span>
@@ -2272,7 +2272,7 @@ export function AiVoiceActionWidget() {
               {/* Row 2: Subtitle & Language Selector */}
               <div className="flex items-center justify-between gap-2 pt-0.5">
                 <p className="text-[11px] text-slate-500 truncate">
-                  Wake word: <span className="font-semibold text-slate-700 dark:text-slate-300">"Hey OllaiBooks"</span> · Auto-pauses on silence
+                  Wake word: <span className="font-semibold text-slate-700 dark:text-slate-300">"Hey OlaiBooks"</span> · Auto-pauses on silence
                 </p>
                 <div className="relative flex-shrink-0">
                   <select

@@ -17,7 +17,7 @@ export function FakeUpiQr({
   amount = '28,450.00',
   invoiceNumber = 'INV-2026-0842',
   payeeName = 'Acme Corporation Pvt Ltd',
-  upiId = 'ollaibooks.acme@icici',
+  upiId = 'olaibooks.acme@icici',
   size = 'md',
   className = '',
   onPaymentSuccess,

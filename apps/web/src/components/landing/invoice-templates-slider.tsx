@@ -85,12 +85,12 @@ const TEMPLATES: InvoiceTemplateConfig[] = [
     date: '22 Nov 2026',
     dueDate: '25 Nov 2026',
     seller: {
-      name: 'OllaiBooks Technologies Pvt Ltd',
+      name: 'OlaiBooks Technologies Pvt Ltd',
       gstin: '33AAAAA0000A1Z5',
       pan: 'AAAAA0000A',
       address: '104 Tech Hub, Anna Salai, Chennai, Tamil Nadu 600002',
       phone: '+91 98765 43210',
-      email: 'finance@ollaibooks.in',
+      email: 'finance@olaibooks.in',
     },
     buyer: {
       name: 'TechNova Solutions Ltd',
@@ -100,7 +100,7 @@ const TEMPLATES: InvoiceTemplateConfig[] = [
       address: 'Tower B, Cyber Park, Coimbatore, Tamil Nadu 641014',
     },
     items: [
-      { name: 'OllaiBooks Pro Workspace (5 Seats / 1 Year)', hsn: '998315', qty: 1, rate: 24000, amount: 24000 },
+      { name: 'OlaiBooks Pro Workspace (5 Seats / 1 Year)', hsn: '998315', qty: 1, rate: 24000, amount: 24000 },
       { name: 'High-Speed Multi-Store Sync Gateway', hsn: '998316', qty: 1, rate: 6000, amount: 6000 },
       { name: 'Automated GST Rule 46 E-Invoicing Bridge', hsn: '998314', qty: 1, rate: 5000, amount: 5000 },
     ],
@@ -528,7 +528,7 @@ export function InvoiceTemplatesSlider() {
               amount={grandTotal.toLocaleString('en-IN')}
               invoiceNumber={current.invoiceNo}
               payeeName={current.seller.name}
-              upiId="ollaibooks.settle@icici"
+              upiId="olaibooks.settle@icici"
               size="lg"
             />
 

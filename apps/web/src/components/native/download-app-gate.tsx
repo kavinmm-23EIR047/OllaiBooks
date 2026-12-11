@@ -53,7 +53,7 @@ export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offl
           <span className="grid h-14 w-14 flex-shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600 ring-1 ring-amber-200"><WifiOff className="h-7 w-7" /></span>
           <div>
             <h1 className="text-[22px] font-extrabold leading-tight text-slate-900">
-              {reason === 'offline-login' ? 'You’re offline — use the OllaiBooks app' : 'Offline billing lives in the OllaiBooks app'}
+              {reason === 'offline-login' ? 'You’re offline — use the OlaiBooks app' : 'Offline billing lives in the OlaiBooks app'}
             </h1>
             <p className="mt-1 text-[14px] leading-relaxed text-silver-700">
               The website works <b>online only</b>, after you sign in. To bill without internet, install the app once.
@@ -72,7 +72,7 @@ export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offl
 
         <ul className="mt-6 grid gap-2 rounded-xl bg-silver-50 p-4 text-[13px] text-slate-700 sm:grid-cols-3">
           <li className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-600" /> Sign in online once, then bill offline for up to 7 days</li>
-          <li className="flex items-start gap-2"><HardDrive className="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-600" /> Invoices saved in Documents › OllaiBooks</li>
+          <li className="flex items-start gap-2"><HardDrive className="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-600" /> Invoices saved in Documents › OlaiBooks</li>
           <li className="flex items-start gap-2"><Download className="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-600" /> Small installer, automatic update alerts</li>
         </ul>
 

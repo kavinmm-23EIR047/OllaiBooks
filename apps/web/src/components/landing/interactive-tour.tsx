@@ -84,7 +84,7 @@ const FEATURE_CARDS: FeatureCardData[] = [
     humanStory:
       'Think of it as having your most organized assistant on duty 24 hours a day. It tracks customer orders, answers billing questions warmly, and sends polite courtesy reminders before dues so you never chase payments manually.',
     imageSrc: '/illustrations/hero-ai-robot-mascot.png',
-    imageAlt: 'OllaiBooks Autonomous AI Assistant Robot Mascot',
+    imageAlt: 'OlaiBooks Autonomous AI Assistant Robot Mascot',
     themeColor: {
       badgeBg: 'bg-emerald-100 dark:bg-emerald-950',
       badgeText: 'text-emerald-700 dark:text-emerald-300',
@@ -189,7 +189,7 @@ export function InteractiveTour() {
           </div>
 
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl dark:text-white">
-            Four Ways OllaiBooks Gives You{' '}
+            Four Ways OlaiBooks Gives You{' '}
             <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
               Speed &amp; Peace of Mind
             </span>

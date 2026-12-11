@@ -781,7 +781,7 @@ export function InvoicesPage() {
         <div className="flex items-center gap-2">
           <AiSymbol className="h-4 w-4 fill-blue-600" />
           <span className="text-xs font-bold text-slate-900">
-            Natural Language Invoice Drafting powered by OllaiBooks AI
+            Natural Language Invoice Drafting powered by OlaiBooks AI
           </span>
         </div>
         <button
@@ -1178,7 +1178,7 @@ export function InvoicesPage() {
         isOpen={showAiDraftModal}
         onClose={() => setShowAiDraftModal(false)}
         title="AI Natural Language Invoice Drafter"
-        subtitle="Type or paste purchase details. OllaiBooks AI will automatically parse line items, tax rates, and totals."
+        subtitle="Type or paste purchase details. OlaiBooks AI will automatically parse line items, tax rates, and totals."
         icon={<AiSymbol className="h-4 w-4 fill-[#0066FF]" />}
         maxWidth="md"
       >

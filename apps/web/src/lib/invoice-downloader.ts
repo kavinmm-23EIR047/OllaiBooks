@@ -1,5 +1,5 @@
 /**
- * OllaiBooks Client-Side Statutory GST Tax Invoice PDF Generator & Downloader
+ * OlaiBooks Client-Side Statutory GST Tax Invoice PDF Generator & Downloader
  * Generates genuine RFC-compliant %PDF-1.4 vector files under Indian Rule 46 GST Standards
  * Matching the exact official template with bordered tables, HSN analysis, UPI QR code, and digital seal.
  */

@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 // Narrow, typed bridge — the web page can only ask for these file actions,
-// and the main process decides the folder (Documents/ollaiBooks/<Business>).
+// and the main process decides the folder (Documents/OlaiBooks/<Business>).
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   isElectron: true,

@@ -23,14 +23,14 @@ export function VelocitySection() {
             <span>BUSINESS ACCELERATION METRICS</span>
           </div>
           <h2 className="mt-3 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-            How Fast Does OllaiBooks Accelerate Your Business?
+            How Fast Does OlaiBooks Accelerate Your Business?
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
-            In business, speed is oxygen. OllaiBooks eliminates every friction point between making a sale and having settled cash in your bank account.
+            In business, speed is oxygen. OlaiBooks eliminates every friction point between making a sale and having settled cash in your bank account.
           </p>
         </div>
 
-        {/* 1. Side-by-side Visual Comparison (Manual vs OllaiBooks) */}
+        {/* 1. Side-by-side Visual Comparison (Manual vs OlaiBooks) */}
         <div className="mt-12">
           <SpeedComparisonGraphic />
         </div>
@@ -150,7 +150,7 @@ export function VelocitySection() {
           </div>
         </div>
 
-        {/* 3. The 4 Speed Pillars of OllaiBooks */}
+        {/* 3. The 4 Speed Pillars of OlaiBooks */}
         <div className="mt-16 grid grid-cols-1 md:grid-cols-4 gap-6">
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm">

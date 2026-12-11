@@ -13,7 +13,7 @@ import { DownloadAppSection } from '@/components/landing/download-app-section';
 import { VoiceAgentAppSection } from '@/components/landing/voice-agent-app-section';
 
 export const metadata: Metadata = {
-  title: 'OllaiBooks — From Palm Leaves to Digital Accounting | GST Billing, Offline POS & CRM',
+  title: 'OlaiBooks — From Palm Leaves to Digital Accounting | GST Billing, Offline POS & CRM',
   description:
     'Olaiyil irundhu digital kanaku vari — From palm leaves to digital accounting. Smart GST invoicing, offline billing POS, WhatsApp collections, AI voice follow-ups, and CRM in one SaaS platform.',
 };

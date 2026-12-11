@@ -212,7 +212,7 @@ body {
 @media (prefers-reduced-motion: reduce) { [class*="animate-[obPanelIn"] { animation: none !important; } }
 
 /* ------------------------------------------------------------------ */
-/* App-open splash: the OllaiBooks logo assembles itself.              */
+/* App-open splash: the OlaiBooks logo assembles itself.              */
 /* Shown only when the <head> boot script adds .ob-splash to <html>.   */
 /* ------------------------------------------------------------------ */
 @property --ob-sweep {

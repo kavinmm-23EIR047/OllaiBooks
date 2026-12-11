@@ -335,7 +335,7 @@ export function AiPageAgentBanner({ module, onActionComplete, className = '' }: 
                     </div>
                     <div className="rounded-xl bg-slate-800/80 p-3 border border-slate-700/60">
                       <span className="text-slate-400 text-[11px]">Payment Status</span>
-                      <p className="font-semibold text-emerald-400 mt-0.5">PAID (OllaiBooks UPI)</p>
+                      <p className="font-semibold text-emerald-400 mt-0.5">PAID (OlaiBooks UPI)</p>
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-800/50 p-3.5 border border-slate-700/50">
@@ -434,7 +434,7 @@ export function AiPageAgentBanner({ module, onActionComplete, className = '' }: 
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-800/50 p-4 border border-slate-700/60">
-                    <p className="text-xs font-semibold text-slate-300 mb-1">OllaiBooks AI Evaluation:</p>
+                    <p className="text-xs font-semibold text-slate-300 mb-1">OlaiBooks AI Evaluation:</p>
                     <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">
                       {modalResult.data.aiEvaluation}
                     </p>

@@ -104,7 +104,7 @@ export function FeaturesShowcase() {
       badge: 'PAYMENT ORCHESTRATION',
       title: 'Multi-Gateway Payment Reconciliation',
       description:
-        'Accept payments seamlessly through Razorpay, BillDesk, Stripe, Cashfree, PayPal, and Direct UPI transfers. OllaiBooks automatically reconciles incoming payouts to matching invoices in real-time.',
+        'Accept payments seamlessly through Razorpay, BillDesk, Stripe, Cashfree, PayPal, and Direct UPI transfers. OlaiBooks automatically reconciles incoming payouts to matching invoices in real-time.',
       highlights: [
         'Multi-gateway smart routing for lowest processing fees',
         'Instant settlement verification with bank UTR matching',
@@ -119,7 +119,7 @@ export function FeaturesShowcase() {
       badge: 'TAX & AUDIT INTELLIGENCE',
       title: 'GST, E-Invoicing & Audit Compliance',
       description:
-        'Never worry about GST filings again. OllaiBooks calculates CGST, SGST, IGST, and cess automatically and generates audit-ready reports ready for 1-click GSTR-1 and GSTR-3B submission.',
+        'Never worry about GST filings again. OlaiBooks calculates CGST, SGST, IGST, and cess automatically and generates audit-ready reports ready for 1-click GSTR-1 and GSTR-3B submission.',
       highlights: [
         'GSTR-1, GSTR-3B, and GSTR-9 ready data exports',
         'E-Way bill generation and NIC e-invoicing compatible',
@@ -146,7 +146,7 @@ export function FeaturesShowcase() {
   ];
 
   return (
-    <section id="what-ollaibooks-does" className="py-14 sm:py-20 bg-slate-50 dark:bg-slate-950">
+    <section id="what-olaibooks-does" className="py-14 sm:py-20 bg-slate-50 dark:bg-slate-950">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="mx-auto max-w-3xl text-center">
@@ -155,7 +155,7 @@ export function FeaturesShowcase() {
             <span>ALL-IN-ONE BUSINESS OPERATING SYSTEM</span>
           </div>
           <h2 className="mt-3 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-            What Does OllaiBooks Do? Everything Your Business Needs.
+            What Does OlaiBooks Do? Everything Your Business Needs.
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
             Replaces 5 disconnected tools — invoicing software, CRM, payment collection apps, WhatsApp bots, and Zapier — with a single, high-speed unified AI platform.
@@ -214,7 +214,7 @@ export function FeaturesShowcase() {
                 Run Your Entire Business From A Single Cockpit
               </h3>
               <p className="mt-1 text-sm text-blue-100 max-w-xl">
-                Log into OllaiBooks and access invoicing, CRM pipelines, AI voice telephony, and multi-tenant management without tab-switching.
+                Log into OlaiBooks and access invoicing, CRM pipelines, AI voice telephony, and multi-tenant management without tab-switching.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 flex-shrink-0">

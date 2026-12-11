@@ -140,7 +140,7 @@ export function VoiceAgentAppSection() {
             <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                Separate app from <a href="#download-app" className="font-bold text-sky-300 hover:underline">OllaiBooks Offline POS</a>
+                Separate app from <a href="#download-app" className="font-bold text-sky-300 hover:underline">OlaiBooks Offline POS</a>
               </span>
               <Link href="/voice-agent" className="inline-flex items-center gap-1 font-bold text-white hover:text-sky-300">
                 <PhoneCall className="h-3.5 w-3.5" /> Test Internet Voice Call →

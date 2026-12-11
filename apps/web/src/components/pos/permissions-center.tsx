@@ -80,7 +80,7 @@ export function PermissionsCenter({ compact = false, onAllowed }: { compact?: bo
         {blocked.length ? <ShieldAlert size={18} /> : <ShieldCheck size={18} />}
         <div>
           <b>{blocked.length ? `${blocked.length} permission${blocked.length === 1 ? ' is' : 's are'} blocked` : pending.length ? `${pending.length} permission${pending.length === 1 ? '' : 's'} to allow` : allGood ? 'All set on this device' : 'Checking this device…'}</b>
-          <span>{blocked.length ? 'Follow the steps below to switch it back on.' : pending.length ? 'Allow once — OllaiBooks never asks for location, contacts or microphone.' : 'Bills, backups and bill photos will work without interruptions.'}</span>
+          <span>{blocked.length ? 'Follow the steps below to switch it back on.' : pending.length ? 'Allow once — OlaiBooks never asks for location, contacts or microphone.' : 'Bills, backups and bill photos will work without interruptions.'}</span>
         </div>
         {pending.length > 0 && (
           <button type="button" className="pos-primary-action" onClick={() => void allowAll()}>Allow {pending.length > 1 ? 'all' : ''}</button>

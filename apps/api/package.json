@@ -2,7 +2,7 @@
   "name": "@billpilot/api",
   "version": "1.0.0",
   "private": true,
-  "description": "OllaiBooks AI Backend API Service",
+  "description": "OlaiBooks AI Backend API Service",
   "scripts": {
     "build": "nest build",
     "start": "nest start",

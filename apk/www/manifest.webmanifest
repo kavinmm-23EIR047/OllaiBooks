@@ -1,6 +1,6 @@
 {
-  "name": "OllaiBooks",
-  "short_name": "OllaiBooks",
+  "name": "OlaiBooks",
+  "short_name": "OlaiBooks",
   "description": "Enterprise Offline POS Billing, Inventory & Sales Management for Retail, Electronics, Apparel, Marts & Services.",
   "start_url": "/offline-pos",
   "scope": "/offline-pos",

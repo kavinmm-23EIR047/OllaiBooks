@@ -1,7 +1,7 @@
 import { detectGstState, numberToIndianWords } from './gst-utils';
 
 /**
- * OllaiBooks print engine — Indian GST invoices (Rule 46, CGST Rules 2017),
+ * OlaiBooks print engine — Indian GST invoices (Rule 46, CGST Rules 2017),
  * thermal receipts and kitchen order tickets (KOT). Works fully offline:
  * every document is a self-contained HTML page with inline CSS.
  */
@@ -337,7 +337,7 @@ function openPrintPopup(html: string, width = 420, height = 720, meta?: { title:
       registeredViewerHandler({ html, title: meta.title, sale: meta.sale, kind: meta.kind });
       return;
     }
-    throw new Error('Your browser blocked the print window. Allow pop-ups for OllaiBooks and try again.');
+    throw new Error('Your browser blocked the print window. Allow pop-ups for OlaiBooks and try again.');
   }
   printWindow.document.open();
   printWindow.document.write(html);
@@ -511,7 +511,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
       ${shop.upiId ? `<p class="small center">UPI: <b>${escapeHtml(shop.upiId)}</b></p>` : ''}
       <footer>
         <p class="thanks">${escapeHtml(shop.footerNote || 'Thank you! Please visit again.')}</p>
-        <p class="small">E. &amp; O.E. · Billed with OllaiBooks</p>
+        <p class="small">E. &amp; O.E. · Billed with OlaiBooks</p>
       </footer>
     </div>
   `;

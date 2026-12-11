@@ -67,7 +67,7 @@ const config: Config = {
           border: '#91CAFF',
           accent: '#0284C7',
         },
-        // OllaiBooks CRM — Silver Gray neutrals (paired with brand blue)
+        // OlaiBooks CRM — Silver Gray neutrals (paired with brand blue)
         silver: {
           50: "#F7F8FA",
           100: "#EEF0F4",
@@ -80,7 +80,7 @@ const config: Config = {
           800: "#323842",
           900: "#1D2129",
         },
-        // OllaiBooks CRM — deep navy for chrome / headers
+        // OlaiBooks CRM — deep navy for chrome / headers
         navy: {
           700: "#163A78",
           800: "#0F2D63",

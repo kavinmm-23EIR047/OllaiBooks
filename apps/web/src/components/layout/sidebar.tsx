@@ -84,7 +84,7 @@ export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="overflow-hidden">
             <div className="flex items-center gap-1.5">
               <span className="font-bold text-[#0F172A] text-[16px] tracking-tight block leading-none">
-                OllaiBooks
+                OlaiBooks
               </span>
             </div>
             <span className="block text-[11px] text-[#475569] font-medium mt-0.5">

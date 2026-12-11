@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { LeadsPage } from '@/modules/crm';
 
-export const metadata: Metadata = { title: 'Leads - OllaiBooks' };
+export const metadata: Metadata = { title: 'Leads - OlaiBooks' };
 
 export default function Page() {
   return (

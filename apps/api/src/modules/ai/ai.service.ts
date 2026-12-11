@@ -389,7 +389,7 @@ export class AiService {
       const messages = [
         {
           role: 'system',
-          content: `You are OllaiBooks AI, an enterprise financial & operations copilot for ${tenant.name}.
+          content: `You are OlaiBooks AI, an enterprise financial & operations copilot for ${tenant.name}.
 You have direct real-time access to the tenant's database telemetry.
 Today's Date: ${formattedDate}.
 Currency: ${tenant.currency}.
@@ -412,7 +412,7 @@ CRITICAL INSTRUCTIONS:
       const detectedAction = detectAiActionIntent(question);
       if (detectedAction) {
         answer = `${detectedAction.summaryText} Open ${detectedAction.route} or confirm in the AI Voice Agent to execute.`;
-        providerUsed = 'OllaiBooks Action Engine';
+        providerUsed = 'OlaiBooks Action Engine';
       } else {
         try {
           answer = await this.callNvidiaNim(messages, 800, 0.2);
@@ -426,7 +426,7 @@ CRITICAL INSTRUCTIONS:
       const detectedAction = detectAiActionIntent(question);
       if (detectedAction) {
         answer = `${detectedAction.summaryText} Open ${detectedAction.route} or confirm in the AI Voice Agent to execute.`;
-        providerUsed = 'OllaiBooks Action Engine';
+        providerUsed = 'OlaiBooks Action Engine';
       } else {
         answer = this.generateDynamicAnswer(question, facts, recentOrdersTotal);
         providerUsed = 'Dynamic Database Engine (Set NVIDIA_NIM_API_KEY in .env to activate Llama 3.3 70B)';
@@ -472,7 +472,7 @@ CRITICAL INSTRUCTIONS:
       !/(revenue|today|purchase|order|invoice|customer|sale|bill|gst|buy|bought|item|how much|what|amount)/i.test(q);
 
     if (isGreetingOnly) {
-      return `Hello! I am your OllaiBooks AI Copilot for ${facts.workspace}.\n\n📅 **Live Status (${facts.currentDate}):**\n• Today's Orders: ${facts.today.ordersCount} (${currency} ${Number(facts.today.revenue).toLocaleString()})\n• Total Invoiced: ${currency} ${Number(facts.metrics.totalBilled).toLocaleString()}\n• Outstanding Receivables: ${currency} ${Number(facts.metrics.totalOutstanding).toLocaleString()}\n• Active Customers: ${facts.activeCustomers}\n\nYou can ask me: "What is my today revenue?", "What products were purchased?", or "Show overdue invoices".`;
+      return `Hello! I am your OlaiBooks AI Copilot for ${facts.workspace}.\n\n📅 **Live Status (${facts.currentDate}):**\n• Today's Orders: ${facts.today.ordersCount} (${currency} ${Number(facts.today.revenue).toLocaleString()})\n• Total Invoiced: ${currency} ${Number(facts.metrics.totalBilled).toLocaleString()}\n• Outstanding Receivables: ${currency} ${Number(facts.metrics.totalOutstanding).toLocaleString()}\n• Active Customers: ${facts.activeCustomers}\n\nYou can ask me: "What is my today revenue?", "What products were purchased?", or "Show overdue invoices".`;
     }
 
     // 1. Today's Revenue & Purchases inquiry
@@ -1013,7 +1013,7 @@ Keep it concise, friendly, and structured into:
       }
 
       default: {
-        headline = `OllaiBooks Workspace Assistant`;
+        headline = `OlaiBooks Workspace Assistant`;
         summary = `Insights are based on records stored in the active workspace.`;
         metrics = [
           { label: 'Workspace', value: 'Connected', status: 'healthy' },
@@ -1031,7 +1031,7 @@ Keep it concise, friendly, and structured into:
       summary,
       metrics,
       suggestedActions,
-      aiProvider: this.getNvidiaConfig().isConfigured ? 'NVIDIA NIM (Llama 3.3 70B)' : 'OllaiBooks Intelligent Rule Engine',
+      aiProvider: this.getNvidiaConfig().isConfigured ? 'NVIDIA NIM (Llama 3.3 70B)' : 'OlaiBooks Intelligent Rule Engine',
       updatedAt: new Date().toISOString(),
     };
 
@@ -1151,7 +1151,7 @@ Keep it concise, friendly, and structured into:
       where: { id: tenantId },
       select: { name: true, currency: true },
     });
-    const workspaceName = tenant?.name || 'OllaiBooks Enterprise';
+    const workspaceName = tenant?.name || 'OlaiBooks Enterprise';
     const currency = tenant?.currency || 'INR';
 
     const transcript = [

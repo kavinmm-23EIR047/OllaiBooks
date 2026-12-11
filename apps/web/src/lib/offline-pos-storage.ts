@@ -262,7 +262,7 @@ const blockedWorkspaceKeys = new Set<string>();
 
 export class OfflineDataLockedError extends Error {
   constructor() {
-    super('Saved data on this device could not be opened, so nothing was saved to protect it. Close other OllaiBooks windows and reopen the app, or restore a backup.');
+    super('Saved data on this device could not be opened, so nothing was saved to protect it. Close other OlaiBooks windows and reopen the app, or restore a backup.');
     this.name = 'OfflineDataLockedError';
   }
 }

@@ -396,7 +396,7 @@ export class AdminBridgeController {
     };
   }
 
-  /* ---------------- Members: who uses OllaiBooks online / offline ---------------- */
+  /* ---------------- Members: who uses OlaiBooks online / offline ---------------- */
 
   @Get('members')
   async members(@Headers('x-ak-admin-key') providedKey?: string, @Headers('authorization') authHeader?: string) {
@@ -546,7 +546,7 @@ export class AdminBridgeController {
       this.prisma.tenantSubscription.findMany({ where: { tenantId }, include: { plan: true } }),
     ]);
     return {
-      format: 'ollaibooks-backup',
+      format: 'olaibooks-backup',
       version: 1,
       exportedAt: new Date().toISOString(),
       tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, businessProfile: tenant.businessProfile },

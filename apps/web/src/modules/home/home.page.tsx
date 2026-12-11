@@ -451,7 +451,7 @@ export function HomePage() {
               OneBill Autonomous AI Copilot
             </h3>
             <span className="text-[11px] font-bold text-[#0066FF] bg-[#E6F4FF] px-2 py-0.5 rounded-[2px] border border-[#91CAFF]">
-              OllaiBooks AI Assistant
+              OlaiBooks AI Assistant
             </span>
           </div>
           <span className="text-[12px] text-[#64748B] hidden sm:inline">
@@ -490,7 +490,7 @@ export function HomePage() {
             <LoadingSpinner size="md" variant="brand" />
             <div>
               <p className="text-[13px] font-semibold text-[#0F172A]">
-                Evaluating business ledger with OllaiBooks AI...
+                Evaluating business ledger with OlaiBooks AI...
               </p>
               <span className="text-[12px] text-[#64748B]">
                 Checking invoice balances, payments reconciliation, and customer consent status.
