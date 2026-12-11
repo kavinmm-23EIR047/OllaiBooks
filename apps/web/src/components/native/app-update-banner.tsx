@@ -30,6 +30,30 @@ function compareSemver(left?: string | null, right?: string | null): number {
   return 0;
 }
 
+/**
+ * Once the user downloads (or closes) an update for a version, remember it on
+ * this device so the same "new version" banner never shows again. It shows
+ * again only when a newer version is released.
+ */
+const HANDLED_KEY = { apk: 'ob:update-handled:apk', desktop: 'ob:update-handled:desktop' } as const;
+
+function handledVersion(kind: keyof typeof HANDLED_KEY): string | null {
+  try { return localStorage.getItem(HANDLED_KEY[kind]); } catch { return null; }
+}
+
+function markHandled(kind: keyof typeof HANDLED_KEY, version?: string | null) {
+  if (!version) return;
+  try {
+    const prev = localStorage.getItem(HANDLED_KEY[kind]);
+    if (!prev || compareSemver(version, prev) > 0) localStorage.setItem(HANDLED_KEY[kind], version);
+  } catch { /* storage blocked */ }
+}
+
+function alreadyHandled(kind: keyof typeof HANDLED_KEY, version?: string | null): boolean {
+  const prev = handledVersion(kind);
+  return Boolean(version && prev && compareSemver(version, prev) <= 0);
+}
+
 function mapDesktopState(state: DesktopUpdateState): BannerState | null {
   if (state.status === 'downloading') {
     return { kind: 'desktop-downloading', version: state.nextVersion, percent: state.percent };
@@ -38,6 +62,7 @@ function mapDesktopState(state: DesktopUpdateState): BannerState | null {
     return { kind: 'desktop-ready', version: state.nextVersion };
   }
   if (state.status === 'manual-download') {
+    if (alreadyHandled('desktop', state.nextVersion)) return null;
     return { kind: 'desktop-manual', version: state.nextVersion };
   }
   return null;
@@ -133,7 +158,7 @@ export function AppUpdateBanner() {
       }).then((h) => { progressHandle = h; }).catch(() => undefined);
     }
 
-    const checkApk = async (force = false) => {
+    const checkApk = async (force = false, manual = false) => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       const now = Date.now();
       if (!force && now - lastApkCheckRef.current < 5 * 60 * 1000) return;
@@ -157,6 +182,9 @@ export function AppUpdateBanner() {
         if (!newerByCode && !newerBySemver) return;
 
         const targetVersion = remoteVersion || String(remoteCode || 'latest');
+        // Already downloaded or closed for this version: don't ask again.
+        // A manual "Check for updates" still shows it.
+        if (!manual && alreadyHandled('apk', targetVersion)) return;
         if (apkUpdater?.hasDownloadedUpdate && apkUpdater.downloadAndInstall) {
           const cached = await apkUpdater.hasDownloadedUpdate({ version: targetVersion }).catch(() => ({ downloaded: false }));
           if (cancelled) return;
@@ -196,7 +224,7 @@ export function AppUpdateBanner() {
     };
     const onManualCheck = () => {
       setDismissedKey(null);
-      void checkApk(true);
+      void checkApk(true, true);
     };
 
     window.addEventListener('online', onOnline);
@@ -259,6 +287,7 @@ export function AppUpdateBanner() {
 
   const handleAction = async () => {
     if (banner.kind === 'desktop-ready' || banner.kind === 'desktop-manual') {
+      if (banner.kind === 'desktop-manual') { markHandled('desktop', banner.version); setBanner(null); }
       void getDesktopBridge()?.installUpdate?.();
     } else if (banner.kind === 'apk-ready' || banner.kind === 'apk-permission') {
       const apkUpdater = window.Capacitor?.Plugins?.ApkUpdater;
@@ -286,6 +315,9 @@ export function AppUpdateBanner() {
           setBanner({ kind: 'apk-ready', version: banner.version, downloadUrl: banner.downloadUrl });
         }
       } else {
+        // Download opens in the browser; don't ask again for this version.
+        markHandled('apk', banner.version);
+        setBanner(null);
         window.open(banner.downloadUrl, '_blank', 'noopener,noreferrer');
       }
     } else if (banner.kind === 'sw-ready') {
@@ -319,7 +351,12 @@ export function AppUpdateBanner() {
       )}
       <button
         type="button"
-        onClick={() => { setAutoPaused(true); setDismissedKey(key); }}
+        onClick={() => {
+          setAutoPaused(true);
+          setDismissedKey(key);
+          if (banner.kind.startsWith('apk-') && 'version' in banner) markHandled('apk', banner.version);
+          if (banner.kind === 'desktop-manual') markHandled('desktop', banner.version);
+        }}
         aria-label="Dismiss update notification"
         className="flex-shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
       >
