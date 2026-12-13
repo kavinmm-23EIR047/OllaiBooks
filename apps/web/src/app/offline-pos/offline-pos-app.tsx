@@ -250,6 +250,8 @@ export interface Shop {
   gstRegistration?: GstRegistrationType;
   /** Item prices already include GST (MRP-style); GST is taken out of the price instead of added on top. */
   taxInclusive?: boolean;
+  /** Hide CGST/SGST breakup on printed bills and show "(Inclusive of GST)" under the total. */
+  hideGstBreakup?: boolean;
   brandColor?: string;
   secondaryColor?: string;
   /** Authorised signatory signature (data:image PNG), printed on A4 invoices */
@@ -5789,6 +5791,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       className={`pos-switch ${shop.taxInclusive ? 'on' : ''}`}
                       onClick={() => setShop({ ...shop, taxInclusive: !shop.taxInclusive })}
                       aria-label="Toggle prices include GST"
+                    >
+                      <i />
+                    </button>
+                  </div>
+                  <div className="pos-setting-toggle">
+                    <span>
+                      <b>Show “Inclusive of GST” only on bill</b>
+                      <small>{shop.hideGstBreakup ? 'On: Bill hides CGST/SGST breakup and shows “(Inclusive of GST)” under the total amount.' : 'Off: Bill showcases the full CGST/SGST (or IGST) breakup and GST summary.'}</small>
+                    </span>
+                    <button
+                      className={`pos-switch ${shop.hideGstBreakup ? 'on' : ''}`}
+                      onClick={() => setShop({ ...shop, hideGstBreakup: !shop.hideGstBreakup })}
+                      aria-label="Toggle Inclusive of GST bill display"
                     >
                       <i />
                     </button>
