@@ -13,9 +13,24 @@ async function bootstrap() {
   // High-performance gzip/brotli compression to prevent network lag under 1M scale
   app.use(compression());
 
-  // Prevent memory exhaustion attacks with explicit body limits
-  app.use(json({ limit: '10mb' }));
-  app.use(urlencoded({ extended: true, limit: '10mb' }));
+  // Prevent memory exhaustion attacks with explicit body limits while preserving rawBody for HMAC webhook verification
+  app.use(
+    json({
+      limit: '10mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf;
+      },
+    }),
+  );
+  app.use(
+    urlencoded({
+      extended: true,
+      limit: '10mb',
+      verify: (req: any, _res, buf) => {
+        if (!req.rawBody) req.rawBody = buf;
+      },
+    }),
+  );
 
   // Graceful shutdown handling for container orchestrators (SIGTERM, SIGINT)
   app.enableShutdownHooks();

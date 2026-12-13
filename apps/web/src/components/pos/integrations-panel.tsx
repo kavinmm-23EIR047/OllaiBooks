@@ -7,6 +7,8 @@ import {
 import { ApiClient } from '@/lib/api-client';
 import { PageTabs } from './page-tabs';
 
+type ConnectionState = 'CONNECTED' | 'AWAITING_SIGNAL' | 'DEGRADED' | 'ERROR' | 'PAUSED';
+
 type Website = {
   id: string;
   name: string;
@@ -14,14 +16,38 @@ type Website = {
   platform: string;
   status: string;
   webhookUrl?: string;
+  pingUrl?: string;
+  connectionState?: ConnectionState;
+  lastSyncAt?: string | null;
   lastWebhookAt?: string | null;
+  lastVerifiedAt?: string | null;
+  lastError?: string | null;
+  lastErrorAt?: string | null;
   failedEventsCount?: number;
   totalOrdersSynced?: number;
   createdAt: string;
   _count?: { orders?: number; webhookEvents?: number };
 };
 
-type Credentials = { apiKey?: string; apiSecret?: string; webhookSecret?: string; webhookUrl?: string };
+type Credentials = { apiKey?: string; apiSecret?: string; webhookSecret?: string; webhookUrl?: string; pingUrl?: string };
+
+function getConnectionMeta(site: Website): { label: string; tone: 'ok' | 'warn' | 'error' | '' } {
+  const verified = Boolean(site.lastVerifiedAt || site.lastSyncAt || site.lastWebhookAt || (site.totalOrdersSynced ?? 0) > 0);
+  const state = site.connectionState || (
+    site.status === 'PAUSED' || site.status === 'DISCONNECTED'
+      ? 'PAUSED'
+      : site.status === 'ERROR' || ((site.failedEventsCount ?? 0) > 0 && !verified)
+        ? 'ERROR'
+        : verified
+          ? 'CONNECTED'
+          : 'AWAITING_SIGNAL'
+  );
+  if (state === 'CONNECTED') return { label: 'Connected & Verified', tone: 'ok' };
+  if (state === 'DEGRADED') return { label: 'Connected (Last event failed)', tone: 'warn' };
+  if (state === 'ERROR') return { label: 'Not Connected (Error)', tone: 'error' };
+  if (state === 'PAUSED') return { label: site.status === 'DISCONNECTED' ? 'Disconnected' : 'Paused', tone: '' };
+  return { label: 'Waiting for website', tone: 'warn' };
+}
 
 const PLATFORMS = [
   { id: 'CUSTOM', label: 'Custom website (own code)' },
@@ -112,6 +138,7 @@ export function IntegrationsPanel({
   const [formOpen, setFormOpen] = React.useState(false);
   const [form, setForm] = React.useState({ name: shopName, domain: '', platform: 'CUSTOM' });
   const [saving, setSaving] = React.useState(false);
+  const [checkingId, setCheckingId] = React.useState<string | null>(null);
   const [credentials, setCredentials] = React.useState<Credentials | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
 
@@ -176,6 +203,27 @@ export function IntegrationsPanel({
     }
   };
 
+  const checkWebsiteStatus = async (website: Website) => {
+    setCheckingId(website.id);
+    setError('');
+    try {
+      const status = await ApiClient.get<Website>(`/integrations/websites/${website.id}/status`);
+      setWebsites((prev) => prev.map((item) => (item.id === website.id ? { ...item, ...status } : item)));
+      const meta = getConnectionMeta(status);
+      if (meta.tone === 'ok') {
+        onNotify('success', 'Website is connected', `${website.name} has verified communication with OlaiBooks.`);
+      } else if (meta.tone === 'error') {
+        onNotify('error', 'Website connection error', status.lastError || 'Check webhook secret and SKU mapping.');
+      } else {
+        onNotify('info', 'Waiting for website signal', 'No signed ping or order has arrived from this website yet.');
+      }
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not check connection status.');
+    } finally {
+      setCheckingId(null);
+    }
+  };
+
   return (
     <section className="pos-section">
       <div className="pos-page-heading">
@@ -217,6 +265,7 @@ export function IntegrationsPanel({
           </div>
           <div className="space-y-2.5 p-4 pt-0">
             {credentials.webhookUrl && <CopyField label="Webhook URL (paste in your website)" value={credentials.webhookUrl} />}
+            {credentials.pingUrl && <CopyField label="Test Ping URL (verify connection)" value={credentials.pingUrl} />}
             {credentials.webhookSecret && <CopyField label="Webhook secret" value={credentials.webhookSecret} secret />}
             {credentials.apiKey && <CopyField label="API key" value={credentials.apiKey} secret />}
             {credentials.apiSecret && <CopyField label="API secret" value={credentials.apiSecret} secret />}
@@ -250,32 +299,48 @@ export function IntegrationsPanel({
             </form>
           )}
 
-          {websites.map(site => (
+          {websites.map(site => {
+            const conn = getConnectionMeta(site);
+            const verifiedAt = site.lastVerifiedAt || site.lastSyncAt || site.lastWebhookAt;
+            const pingUrl = site.pingUrl || (site.webhookUrl ? `${site.webhookUrl}/ping` : '');
+            return (
             <div key={site.id} className="pos-data-card pos-int-site">
               <div className="pos-data-heading">
                 <div>
                   <h2>{site.name}</h2>
                   <span>{site.domain} · {PLATFORMS.find(p => p.id === site.platform)?.label || site.platform}</span>
                 </div>
-                <span className={`pos-int-status ${site.status === 'ACTIVE' ? 'ok' : ''}`}>{site.status === 'ACTIVE' ? 'Active' : site.status}</span>
+                <span className={`pos-int-status ${conn.tone}`}>{conn.label}</span>
               </div>
               <div className="space-y-3 p-4 pt-0">
                 <div className="pos-int-stats">
                   <div><span>Orders received</span><b>{site.totalOrdersSynced ?? site._count?.orders ?? 0}</b></div>
+                  <div><span>Last verified</span><b>{verifiedAt ? new Date(verifiedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not verified'}</b></div>
                   <div><span>Last order</span><b>{site.lastWebhookAt ? new Date(site.lastWebhookAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not yet'}</b></div>
                   <div><span>Failed</span><b className={site.failedEventsCount ? 'text-rose-600' : ''}>{site.failedEventsCount ?? 0}</b></div>
                 </div>
+                {conn.tone === 'warn' && !site.lastError && (
+                  <p className="pos-int-alert warn"><AlertCircle size={14} /> Not verified yet — no signed ping or order has reached OlaiBooks from this website. Send a signed POST to the Ping URL (or place a test order), then click Check status.</p>
+                )}
+                {site.lastError && (conn.tone === 'error' || conn.tone === 'warn') && (
+                  <p className="pos-int-alert error"><AlertCircle size={14} /> Last error: {site.lastError}</p>
+                )}
                 {site.webhookUrl && <CopyField label="Webhook URL" value={site.webhookUrl} />}
+                {pingUrl && <CopyField label="Test Ping URL" value={pingUrl} />}
                 {site.webhookUrl && /localhost|127\.0\.0\.1/.test(site.webhookUrl) && (
                   <p className="pos-int-alert warn"><AlertCircle size={14} /> This URL points to localhost, so your website can’t reach it. Set APP_BASE_URL on the server to the public API address.</p>
                 )}
                 <div className="flex flex-wrap gap-2">
+                  <button type="button" className="pos-secondary-action" onClick={() => void checkWebsiteStatus(site)} disabled={!online || checkingId === site.id}>
+                    <RefreshCw size={14} className={checkingId === site.id ? 'animate-spin' : ''} /> {checkingId === site.id ? 'Checking…' : 'Check status'}
+                  </button>
                   <button type="button" className="pos-secondary-action" onClick={() => void rotate(site)} disabled={!online}><KeyRound size={14} /> New secret</button>
                   <button type="button" className="pos-secondary-action" onClick={() => setView('guide')}>How to connect</button>
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
 
           {!formOpen && !websites.length && (
             <div className="pos-data-card pos-int-empty">
@@ -305,8 +370,8 @@ export function IntegrationsPanel({
             <div className="pos-data-heading"><div><h2>3 steps to connect</h2><span>Takes about 10 minutes for your web developer</span></div><Plug size={20} /></div>
             <ol className="pos-int-steps">
               <li><b>Connect website here</b><span>Click “Connect website”, enter your website address and platform. Copy the Webhook URL and secret.</span></li>
-              <li><b>Match product codes</b><span>Each website product must use the same SKU as the product in BillDesk Products. Orders with unknown SKUs are rejected.</span></li>
-              <li><b>Send each paid order</b><span>In the website backend, after payment succeeds, POST the order JSON to the Webhook URL with header <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256 of body using the secret&gt;</code>.</span></li>
+              <li><b>Verify the connection (Ping)</b><span>From your website backend, send a signed POST (empty JSON <code>{'{}'}</code>) to the <b>Test Ping URL</b> with header <code>x-billpilot-signature</code>. Once accepted, the status turns green (<b>Connected &amp; Verified</b>).</span></li>
+              <li><b>Match product codes &amp; send paid orders</b><span>Each website product must use the same SKU as OlaiBooks Products, and paid orders POST to the Webhook URL with <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256&gt;</code>.</span></li>
             </ol>
             <p className="px-4 pb-4 text-xs text-slate-500">Keep the secret only on the website server (environment variable), never in the website’s browser code.</p>
           </div>

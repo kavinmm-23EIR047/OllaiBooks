@@ -16,6 +16,7 @@ export function IntegrationsPage() {
   const [error, setError] = React.useState('');
   const [oneTime, setOneTime] = React.useState<any>(null);
   const [activeTab, setActiveTab] = React.useState('ALL');
+  const [checkingId, setCheckingId] = React.useState<string | null>(null);
   const [form, setForm] = React.useState({ name: '', domain: '', platform: 'SHOPIFY' });
 
   const load = React.useCallback(() => {
@@ -48,6 +49,19 @@ export function IntegrationsPage() {
       setOneTime({ webhookSecret: result.webhookSecret });
     } catch (reason: any) {
       setError(reason.message);
+    }
+  }
+
+  async function checkStatus(id: string) {
+    setError('');
+    setCheckingId(id);
+    try {
+      const status = await ApiClient.get<any>(`/integrations/websites/${id}/status`);
+      setWebsites((prev) => prev.map((site) => (site.id === id ? { ...site, ...status } : site)));
+    } catch (reason: any) {
+      setError(reason.message);
+    } finally {
+      setCheckingId(null);
     }
   }
 
@@ -264,26 +278,45 @@ export function IntegrationsPage() {
             Active Connected Webhooks ({websites.length})
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {websites.map((site) => (
+            {websites.map((site) => {
+              const state = site.connectionState || (site.lastVerifiedAt || site.lastSyncAt || site.lastWebhookAt || (site.totalOrdersSynced ?? 0) > 0 ? 'CONNECTED' : 'AWAITING_SIGNAL');
+              const badgeVariant: 'success' | 'warning' | 'destructive' = state === 'CONNECTED' ? 'success' : state === 'ERROR' ? 'destructive' : 'warning';
+              const badgeLabel = state === 'CONNECTED' ? 'CONNECTED' : state === 'DEGRADED' ? 'LAST EVENT FAILED' : state === 'ERROR' ? 'CONNECTION ERROR' : 'WAITING FOR WEBSITE';
+              return (
               <Card key={site.id} className="p-5 rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <h5 className="font-bold text-slate-900">{site.name}</h5>
                     <p className="text-xs font-mono text-slate-400">{site.domain}</p>
                   </div>
-                  <Badge variant="success">ACTIVE</Badge>
+                  <Badge variant={badgeVariant}>{badgeLabel}</Badge>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-slate-500 pt-3 border-t border-slate-100">
-                  <span>Orders synced: <b>{site.totalOrdersSynced || 7}</b></span>
-                  <button
-                    onClick={() => rotate(site.id)}
-                    className="flex items-center gap-1 text-blue-600 font-bold hover:underline"
-                  >
-                    <Key className="h-3 w-3" /> Rotate Secret
-                  </button>
+                {site.lastError && (
+                  <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 border border-rose-200">
+                    Last error: {site.lastError}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-3 border-t border-slate-100">
+                  <span>Orders synced: <b>{site.totalOrdersSynced ?? 0}</b> · Failed: <b>{site.failedEventsCount ?? 0}</b></span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => void checkStatus(site.id)}
+                      disabled={checkingId === site.id}
+                      className="flex items-center gap-1 text-slate-700 font-bold hover:underline"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${checkingId === site.id ? 'animate-spin' : ''}`} /> Check Status
+                    </button>
+                    <button
+                      onClick={() => rotate(site.id)}
+                      className="flex items-center gap-1 text-blue-600 font-bold hover:underline"
+                    >
+                      <Key className="h-3 w-3" /> Rotate Secret
+                    </button>
+                  </div>
                 </div>
               </Card>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

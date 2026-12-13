@@ -30,8 +30,88 @@ export class IntegrationsService {
         createdAt: true, _count: { select: { orders: true, webhookEvents: true } },
       },
     });
+    const failedEvents = websites.length
+      ? await this.prisma.webhookEvent.findMany({
+          where: { tenantId, websiteId: { in: websites.map((w) => w.id) }, status: 'FAILED' },
+          orderBy: { createdAt: 'desc' },
+          select: { websiteId: true, errorMessage: true, createdAt: true },
+        })
+      : [];
+    const latestFailureBySite = new Map<string, { errorMessage: string | null; createdAt: Date }>();
+    for (const evt of failedEvents) {
+      if (evt.websiteId && !latestFailureBySite.has(evt.websiteId)) {
+        latestFailureBySite.set(evt.websiteId, { errorMessage: evt.errorMessage, createdAt: evt.createdAt });
+      }
+    }
     // The webhook URL is not secret (requests must be HMAC-signed), so it can be shown again.
-    return websites.map((website) => ({ ...website, webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}` }));
+    return websites.map((website) => this.formatWebsiteStatus(website, baseUrl, latestFailureBySite.get(website.id)));
+  }
+
+  async getWebsiteConnectionStatus(tenantId: string, websiteId: string) {
+    const baseUrl = this.config.get<string>('APP_BASE_URL', 'http://localhost:4000');
+    const website = await this.prisma.connectedWebsite.findFirst({
+      where: { id: websiteId, tenantId },
+      select: {
+        id: true, name: true, domain: true, platform: true, status: true,
+        lastSyncAt: true, lastWebhookAt: true, failedEventsCount: true, totalOrdersSynced: true,
+        createdAt: true, _count: { select: { orders: true, webhookEvents: true } },
+      },
+    });
+    if (!website) throw new NotFoundException('Website integration not found');
+    const latestFailure = await this.prisma.webhookEvent.findFirst({
+      where: { tenantId, websiteId, status: 'FAILED' },
+      orderBy: { createdAt: 'desc' },
+      select: { errorMessage: true, createdAt: true },
+    });
+    return {
+      ...this.formatWebsiteStatus(website, baseUrl, latestFailure || undefined),
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  private formatWebsiteStatus(
+    website: {
+      id: string;
+      name: string;
+      domain: string;
+      platform: any;
+      status: any;
+      lastSyncAt: Date | null;
+      lastWebhookAt: Date | null;
+      failedEventsCount: number;
+      totalOrdersSynced: number;
+      createdAt: Date;
+      _count?: { orders: number; webhookEvents: number };
+    },
+    baseUrl: string,
+    latestFailure?: { errorMessage: string | null; createdAt: Date },
+  ) {
+    const lastSuccessAt = [website.lastSyncAt, website.lastWebhookAt]
+      .filter((d): d is Date => d instanceof Date)
+      .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const hasVerifiedActivity = Boolean(lastSuccessAt || website.totalOrdersSynced > 0);
+    const hasUnresolvedFailure = Boolean(
+      latestFailure && (!lastSuccessAt || latestFailure.createdAt.getTime() >= lastSuccessAt.getTime()),
+    );
+    let connectionState: 'CONNECTED' | 'AWAITING_SIGNAL' | 'DEGRADED' | 'ERROR' | 'PAUSED' = 'AWAITING_SIGNAL';
+    if (website.status === 'PAUSED' || website.status === 'DISCONNECTED') {
+      connectionState = 'PAUSED';
+    } else if (website.status === 'ERROR' || (website.failedEventsCount > 0 && !hasVerifiedActivity)) {
+      connectionState = 'ERROR';
+    } else if (hasVerifiedActivity && hasUnresolvedFailure) {
+      connectionState = 'DEGRADED';
+    } else if (hasVerifiedActivity) {
+      connectionState = 'CONNECTED';
+    }
+    return {
+      ...website,
+      webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}`,
+      pingUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}/ping`,
+      connectionState,
+      lastVerifiedAt: lastSuccessAt ? lastSuccessAt.toISOString() : null,
+      lastError: latestFailure?.errorMessage || null,
+      lastErrorAt: latestFailure?.createdAt ? latestFailure.createdAt.toISOString() : null,
+    };
   }
 
   async connectWebsite(tenantId: string, userId: string, dto: { name: string; domain: string; platform: any }) {
@@ -56,8 +136,19 @@ export class IntegrationsService {
     });
     const baseUrl = this.config.get<string>('APP_BASE_URL', 'http://localhost:4000');
     return {
-      website,
-      credentials: { apiKey, apiSecret, webhookSecret, webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}` },
+      website: {
+        ...website,
+        connectionState: 'AWAITING_SIGNAL',
+        webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}`,
+        pingUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}/ping`,
+      },
+      credentials: {
+        apiKey,
+        apiSecret,
+        webhookSecret,
+        webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}`,
+        pingUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}/ping`,
+      },
       warning: 'Save these credentials now. The secrets are shown only once.',
     };
   }
@@ -75,19 +166,84 @@ export class IntegrationsService {
     return { webhookSecret: secret, warning: 'The new secret is shown only once. Update the sender before retrying events.' };
   }
 
-  async processWebhookOrder(websiteId: string, signature: string, rawBody: Buffer | undefined, payload: any) {
+  private async verifySignedWebhookRequest(websiteId: string, signature: string, rawBody: Buffer | undefined) {
     const website = await this.prisma.connectedWebsite.findFirst({ where: { id: websiteId, status: 'ACTIVE' } });
     if (!website) throw new NotFoundException('Active website integration not found');
-    if (!rawBody || !signature) throw new UnauthorizedException('Signed webhook request required');
+    if (!rawBody || !signature) {
+      await this.recordWebhookFailure(website, 'webhook.auth', 'Signed webhook request required');
+      throw new UnauthorizedException('Signed webhook request required');
+    }
     const secret = this.decryptSecret(website.webhookSecretEncrypted);
     const expectedHex = createHmac('sha256', secret).update(rawBody).digest('hex');
     const suppliedHex = signature.replace(/^sha256=/i, '').trim().toLowerCase();
     const expected = Buffer.from(expectedHex, 'hex');
     const supplied = /^[a-f0-9]{64}$/.test(suppliedHex) ? Buffer.from(suppliedHex, 'hex') : Buffer.alloc(0);
     if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
-      await this.prisma.connectedWebsite.update({ where: { id: website.id }, data: { failedEventsCount: { increment: 1 } } }).catch(() => undefined);
+      await this.recordWebhookFailure(website, 'webhook.auth', 'Webhook signature is invalid');
       throw new UnauthorizedException('Webhook signature is invalid');
     }
+    return website;
+  }
+
+  private async recordWebhookFailure(
+    website: { id: string; tenantId: string },
+    eventType: string,
+    reason: string,
+    payloadSummary?: Record<string, unknown>,
+  ) {
+    const message = String(reason || 'Webhook processing failed').slice(0, 500);
+    await this.prisma.connectedWebsite
+      .update({ where: { id: website.id }, data: { failedEventsCount: { increment: 1 } } })
+      .catch(() => undefined);
+    if (this.prisma.webhookEvent?.create) {
+      await this.prisma.webhookEvent
+        .create({
+          data: {
+            tenantId: website.tenantId,
+            websiteId: website.id,
+            eventType,
+            idempotencyKey: `failed:${website.id}:${randomUUID()}`,
+            payload: (payloadSummary || {}) as Prisma.InputJsonValue,
+            status: 'FAILED',
+            errorMessage: message,
+          },
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  async verifyWebhookPing(websiteId: string, signature: string, rawBody: Buffer | undefined) {
+    const website = await this.verifySignedWebhookRequest(websiteId, signature, rawBody);
+    const checkedAt = new Date();
+    await this.prisma.connectedWebsite.update({
+      where: { id: website.id },
+      data: { lastSyncAt: checkedAt },
+    });
+    if (this.prisma.auditLog?.create) {
+      await this.prisma.auditLog
+        .create({
+          data: {
+            tenantId: website.tenantId,
+            action: 'INTEGRATION_PING_VERIFIED',
+            entityType: 'website',
+            entityId: website.id,
+            details: { domain: website.domain, checkedAt: checkedAt.toISOString() },
+          },
+        })
+        .catch(() => undefined);
+    }
+    return {
+      status: 'CONNECTED',
+      connected: true,
+      websiteId: website.id,
+      name: website.name,
+      domain: website.domain,
+      checkedAt: checkedAt.toISOString(),
+    };
+  }
+
+  async processWebhookOrder(websiteId: string, signature: string, rawBody: Buffer | undefined, payload: any) {
+    const website = await this.verifySignedWebhookRequest(websiteId, signature, rawBody);
 
     const eventKey = `${website.id}:${payload.eventId}`;
     const duplicate = await this.prisma.webhookEvent.findUnique({ where: { idempotencyKey: eventKey } });
@@ -234,7 +390,13 @@ export class IntegrationsService {
         const existingOrder = await this.prisma.order.findFirst({ where: { websiteId: website.id, externalOrderId: payload.externalOrderId }, select: { id: true, invoiceId: true } });
         if (existingOrder) return { status: 'DUPLICATE_IGNORED', orderId: existingOrder.id, invoiceId: existingOrder.invoiceId };
       }
-      this.logger.warn(`Website order webhook failed for integration ${website.id}`);
+      this.logger.warn(`Website order webhook failed for integration ${website.id}: ${error?.message || 'unknown error'}`);
+      await this.recordWebhookFailure(
+        website,
+        'order.created',
+        error?.message || 'Website order webhook failed',
+        { eventId: payload?.eventId, externalOrderId: payload?.externalOrderId },
+      );
       throw error;
     }
   }

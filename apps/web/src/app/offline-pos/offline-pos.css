@@ -3498,8 +3498,10 @@
 .pos-int-field code { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line, #e2e8f0); border-radius: 8px; background: #fff; font-size: 12px; overflow-x: auto; white-space: nowrap; }
 .pos-int-field code.secret { font-family: ui-monospace, monospace; }
 .pos-int-field button { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 12px; border: 1px solid var(--line, #e2e8f0); border-radius: 8px; background: #fff; font-size: 12px; font-weight: 700; color: var(--brand-blue); }
-.pos-int-status { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #f1f5f9; color: #475569; }
+.pos-int-status { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #f1f5f9; color: #475569; white-space: nowrap; }
 .pos-int-status.ok { background: #dcfce7; color: #15803d; }
+.pos-int-status.warn { background: #fef3c7; color: #b45309; }
+.pos-int-status.error { background: #ffe4e6; color: #be123c; }
 .pos-int-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .pos-int-stats > div { padding: 8px 10px; border-radius: 10px; background: #f8fafc; border: 1px solid var(--line, #e2e8f0); }
 .pos-int-stats span { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #64748b); }
