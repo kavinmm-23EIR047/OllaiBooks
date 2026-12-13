@@ -13,6 +13,12 @@ export interface ParsedCatalogRow {
   weight?: string;
   extra?: string;
   hsn?: string;
+  /** Choose-one options that set the price, e.g. 500g:690, 1kg:1380. */
+  variants?: Array<{ name: string; price: number }>;
+  /** What the options are: Weight, Flavour, Colour… */
+  variantLabel?: string;
+  /** Extras added on top, e.g. Candles:30. */
+  addons?: Array<{ name: string; price: number }>;
 }
 
 export interface CatalogImportParseResult {
@@ -70,6 +76,24 @@ const PURCHASE_DATE_KEYS = ['purchasedate', 'dateofpurchase', 'billdate', 'date'
 const PURCHASE_PRICE_KEYS = ['purchaseprice', 'purchasecost', 'purchasecostinr', 'costprice', 'cost', 'buyingprice'];
 const WEIGHT_KEYS = ['weight', 'packsize', 'weightpacksize', 'size'];
 const EXTRA_KEYS = ['extra', 'extradetails', 'notes', 'remarks', 'sku', 'barcode'];
+const OPTION_KEYS = ['options', 'variants', 'optionprices', 'variantprices', 'weightprices', 'sizes'];
+const OPTION_TYPE_KEYS = ['optiontype', 'variantlabel', 'variantname', 'variantbasedon', 'variantby'];
+const ADDON_KEYS = ['addons', 'addon', 'extras'];
+
+/** "500g:690; 1kg:1380" or "500g=690, 1kg=1380" → [{ name, price }]. Bad parts are skipped. */
+export function parseOptionList(raw: string | undefined): Array<{ name: string; price: number }> {
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .split(/[;|\n,]/)
+    .map(part => part.trim())
+    .filter(Boolean)
+    .map(part => {
+      const match = part.match(/^(.*?)\s*[:=]\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*$/i);
+      return match ? { name: match[1].trim(), price: Number(match[2]) } : { name: '', price: NaN };
+    })
+    .filter(option => option.name && Number.isFinite(option.price) && option.price >= 0)
+    .slice(0, 30);
+}
 
 const NOISE_NAME_PATTERN = /^(?:total|grand\s*total|sub\s*total|subtotal|taxable\s*value|cgst|sgst|igst|gst|tax|discount|round\s*off|net\s*amount|amount\s*in\s*words|page\s*\d+|authorized\s*signatory|terms\s*(?:&|and)\s*conditions)$/i;
 
@@ -86,8 +110,11 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
   const rawPurchasePrice = firstNonEmpty(row, PURCHASE_PRICE_KEYS);
   const weight = firstNonEmpty(row, WEIGHT_KEYS) || undefined;
   const extra = firstNonEmpty(row, EXTRA_KEYS) || undefined;
+  const variants = parseOptionList(firstNonEmpty(row, OPTION_KEYS));
+  const variantLabel = firstNonEmpty(row, OPTION_TYPE_KEYS) || undefined;
+  const addons = parseOptionList(firstNonEmpty(row, ADDON_KEYS));
 
-  const price = parseNumberValue(rawPrice, 0);
+  const price = variants.length && !parseNumberValue(rawPrice, 0) ? variants[0].price : parseNumberValue(rawPrice, 0);
   const { stock, unit } = extractStockAndUnit(rawStock, rawUnit);
   const purchasePrice = parseNumberValue(rawPurchasePrice, 0);
 
@@ -104,6 +131,8 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
     weight,
     extra,
     hsn,
+    ...(variants.length ? { variants, ...(variantLabel ? { variantLabel } : {}) } : {}),
+    ...(addons.length ? { addons } : {}),
   };
 }
 
@@ -242,6 +271,8 @@ const KNOWN_PDF_HEADER_KEYS = new Set([
   ...PURCHASE_PRICE_KEYS,
   ...WEIGHT_KEYS,
   ...EXTRA_KEYS,
+  ...OPTION_KEYS,
+  ...OPTION_TYPE_KEYS,
   'sno', 'srno', 'slno', 'no',
 ]);
 

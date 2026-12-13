@@ -47,6 +47,151 @@ export function formatOptions(options?: ItemOption[]) {
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /* ------------------------------------------------------------------ */
+/* Option rows editor (product form): Weight / Flavour / Size / Colour */
+/* ------------------------------------------------------------------ */
+
+/** Common option types; the shop can also type its own. */
+export const OPTION_TYPES = ['Weight', 'Flavour', 'Size', 'Colour'] as const;
+
+/** One editable row in the product form; price stays a string while typing. */
+export interface OptionRow {
+  name: string;
+  price: string;
+}
+
+export function optionRowsFrom(options?: ItemOption[]): OptionRow[] {
+  return (options || []).map((option) => ({ name: option.name, price: String(option.price) }));
+}
+
+export function optionsFromRows(rows: OptionRow[]): ItemOption[] {
+  return rows
+    .map((row) => ({ name: row.name.trim(), price: Number(row.price) }))
+    .filter((option) => option.name && priceOk(option.price))
+    .slice(0, 30);
+}
+
+const priceOk = (price: number) => Number.isFinite(price) && price >= 0;
+
+/** Standard cake weights, priced in step with the 500 g price. */
+const CAKE_WEIGHTS: Array<[string, number]> = [['500g', 1], ['1kg', 2], ['1.5kg', 3], ['2kg', 4], ['2.5kg', 5], ['3kg', 6]];
+
+export function OptionRowsEditor({
+  title,
+  hint,
+  rows,
+  onChange,
+  typeLabel,
+  onTypeLabelChange,
+  basePrice,
+  addLabel = 'Add option',
+  namePlaceholder,
+  pricePrefix = '₹',
+}: {
+  title: string;
+  hint?: string;
+  rows: OptionRow[];
+  onChange: (rows: OptionRow[]) => void;
+  /** When set, shows the option-type picker (Weight, Flavour…). */
+  typeLabel?: string;
+  onTypeLabelChange?: (label: string) => void;
+  /** Used by "Fill cake weights" as the 500 g price. */
+  basePrice?: number;
+  addLabel?: string;
+  namePlaceholder?: string;
+  pricePrefix?: string;
+}) {
+  const showType = typeof typeLabel === 'string' && onTypeLabelChange;
+  const isPreset = (OPTION_TYPES as readonly string[]).includes(typeLabel || '');
+  const [customType, setCustomType] = React.useState(Boolean(typeLabel) && !isPreset);
+  const update = (index: number, patch: Partial<OptionRow>) => onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const remove = (index: number) => onChange(rows.filter((_, i) => i !== index));
+  const add = () => onChange([...rows, { name: '', price: '' }]);
+  const move = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= rows.length) return;
+    const next = [...rows];
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  };
+  const half = Number(rows.find((row) => /^500\s*g$/i.test(row.name.trim()))?.price) || Number(rows[0]?.price) || basePrice || 0;
+  const fillWeights = () => onChange(CAKE_WEIGHTS.map(([name, factor]) => ({ name, price: half ? String(round2(half * factor)) : '' })));
+  const placeholder = namePlaceholder || (typeLabel === 'Weight' ? 'e.g. 1kg' : typeLabel === 'Flavour' ? 'e.g. Choco Truffle' : typeLabel === 'Colour' ? 'e.g. Red' : typeLabel === 'Size' ? 'e.g. Large' : 'Option name');
+
+  return (
+    <div className="pos-opt-editor">
+      <div className="pos-opt-head">
+        <span>
+          <b>{title}</b>
+          {hint && <small>{hint}</small>}
+        </span>
+        {rows.length > 0 && <em>{rows.length}</em>}
+      </div>
+
+      {showType && (
+        <div className="pos-opt-types" role="radiogroup" aria-label="Option type">
+          {OPTION_TYPES.map((type) => (
+            <button
+              key={type}
+              type="button"
+              role="radio"
+              aria-checked={!customType && typeLabel === type}
+              className={!customType && typeLabel === type ? 'selected' : ''}
+              onClick={() => { setCustomType(false); onTypeLabelChange!(type); }}
+            >
+              {type}
+            </button>
+          ))}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={customType}
+            className={customType ? 'selected' : ''}
+            onClick={() => { setCustomType(true); if (isPreset) onTypeLabelChange!(''); }}
+          >
+            Other…
+          </button>
+          {customType && (
+            <input value={typeLabel} onChange={(e) => onTypeLabelChange!(e.target.value)} maxLength={20} placeholder="e.g. Pack, Shape" aria-label="Custom option type" autoFocus />
+          )}
+        </div>
+      )}
+
+      {rows.length > 0 && (
+        <div className="pos-opt-rows">
+          {rows.map((row, index) => {
+            const priceBad = row.price !== '' && !priceOk(Number(row.price));
+            return (
+              <div className="pos-opt-row" key={index}>
+                <span className="pos-opt-move">
+                  <button type="button" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}>▲</button>
+                  <button type="button" aria-label="Move down" disabled={index === rows.length - 1} onClick={() => move(index, 1)}>▼</button>
+                </span>
+                <input value={row.name} onChange={(e) => update(index, { name: e.target.value })} placeholder={placeholder} aria-label={`Option ${index + 1} name`} maxLength={40} />
+                <label className={`pos-opt-price ${priceBad ? 'bad' : ''}`}>
+                  <i>{pricePrefix}</i>
+                  <input type="number" min="0" step="0.5" inputMode="decimal" value={row.price} onChange={(e) => update(index, { price: e.target.value })} placeholder="0" aria-label={`Option ${index + 1} price`} />
+                </label>
+                <button type="button" className="pos-opt-remove" aria-label={`Remove option ${index + 1}`} onClick={() => remove(index)}><X size={14} /></button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="pos-opt-actions">
+        <button type="button" onClick={add}><Plus size={13} /> {addLabel}</button>
+        {showType && typeLabel === 'Weight' && (
+          <button type="button" onClick={fillWeights} title="Creates 500g, 1kg, 1.5kg, 2kg, 2.5kg and 3kg priced from the 500g price">
+            Fill cake weights 500g – 3kg
+          </button>
+        )}
+        {rows.length > 0 && <button type="button" className="ghost" onClick={() => onChange([])}>Clear all</button>}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Item options: variant, add-ons, note, quantity                     */
 /* ------------------------------------------------------------------ */
 
@@ -65,7 +210,7 @@ export function ItemOptionsModal({
   onAdd,
   onClose,
 }: {
-  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[] };
+  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string };
   money: (value: number) => string;
   onAdd: (item: ConfiguredItem) => void;
   onClose: () => void;
@@ -97,7 +242,7 @@ export function ItemOptionsModal({
 
         {variants.length > 0 && (
           <fieldset className="pos-rt-group">
-            <legend>Choose one</legend>
+            <legend>{product.variantLabel ? `Choose ${product.variantLabel.toLowerCase()}` : 'Choose one'}</legend>
             <div className="pos-rt-chips">
               {variants.map((option, index) => (
                 <button key={option.name} type="button" className={index === variantIndex ? 'selected' : ''} onClick={() => setVariantIndex(index)}>

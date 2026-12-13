@@ -91,9 +91,9 @@ import {
 import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
 import {
   ItemOptionsModal, SplitPaymentEditor, TablesBoard, DayEndReportModal, BILLING_SHORTCUTS,
-  useKeyboardShortcuts, lineKeyOf, parseOptions, formatOptions, splitRemaining, describePayments,
-  playNewOrderChime,
-  type ConfiguredItem, type ItemOption, type PaymentPart, type RunningTable,
+  useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments,
+  playNewOrderChime, OptionRowsEditor, optionRowsFrom, optionsFromRows,
+  type ConfiguredItem, type ItemOption, type OptionRow, type PaymentPart, type RunningTable,
 } from './restaurant-tools';
 import { Ban, LayoutGrid, MoreHorizontal, Palette, PenLine, Plug } from 'lucide-react';
 import {
@@ -119,8 +119,10 @@ export interface Product {
   extra?: string;
   purchaseBill?: { name: string; type: string; dataUrl: string };
   stockMovements?: Array<{ id: string; date: string; direction: 'IN' | 'OUT'; quantity: number; reason: string }>;
-  /** Choose-one options that set the price, e.g. Half / Full. */
+  /** Choose-one options that set the price, e.g. 500g / 1kg or Half / Full. */
   variants?: ItemOption[];
+  /** What the choose-one options are, e.g. Weight, Flavour, Colour. */
+  variantLabel?: string;
   /** Optional extras that add to the price, e.g. Cheese +20. */
   addons?: ItemOption[];
 }
@@ -892,8 +894,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [newProdPurchasePrice, setNewProdPurchasePrice] = React.useState<number | ''>('');
   const [newProdWeight, setNewProdWeight] = React.useState('');
   const [newProdExtra, setNewProdExtra] = React.useState('');
-  const [newProdVariants, setNewProdVariants] = React.useState('');
-  const [newProdAddons, setNewProdAddons] = React.useState('');
+  const [newProdVariants, setNewProdVariants] = React.useState<OptionRow[]>([]);
+  const [newProdVariantLabel, setNewProdVariantLabel] = React.useState('Weight');
+  const [newProdAddons, setNewProdAddons] = React.useState<OptionRow[]>([]);
   const [newProdBill, setNewProdBill] = React.useState<Product['purchaseBill']>();
   const [editingProductId, setEditingProductId] = React.useState<string | null>(null);
   const [deletedProductIds, setDeletedProductIds] = React.useState<string[]>([]);
@@ -1689,11 +1692,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   /** Adds a line chosen in the options popup (variant / add-ons / note). */
   const addConfiguredLine = (p: Product, chosen: ConfiguredItem) => {
-    const tracksStock = p.tracksStock !== false;
-    if (tracksStock && cartQtyOf(p.id) + chosen.quantity > p.stock) {
-      setToast(`Only ${p.stock} ${p.stockUnit || 'units'} of ${p.name} are in stock.`);
-      return;
-    }
+    // Products sell without a stock limit; stock is kept only for inventory items.
     const addonKey = chosen.addons.map(a => a.name).join('|');
     setCart(prev => {
       const same = prev.find(item => item.productId === p.id && item.lineId && item.name === chosen.displayName && (item.note || '') === chosen.note && (item.addons || []).map(a => a.name).join('|') === addonKey);
@@ -1705,7 +1704,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         quantity: chosen.quantity,
         price: chosen.unitPrice,
         hsn: p.hsn,
-        unit: tracksStock ? (p.stockUnit || 'pcs') : 'svc',
+        unit: p.stockUnit || 'pcs',
         ...(chosen.variant ? { variant: chosen.variant.name } : {}),
         ...(chosen.addons.length ? { addons: chosen.addons } : {}),
         ...(chosen.note ? { note: chosen.note } : {}),
@@ -1716,26 +1715,16 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   const addToCart = (p: Product) => {
     if (p.variants?.length || p.addons?.length) {
-      if (p.tracksStock !== false && p.stock <= 0) { setToast(`${p.name} is out of stock.`); return; }
       setOptionsProduct(p);
       return;
     }
     const step = p.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
-    const tracksStock = p.tracksStock !== false;
-    if (tracksStock && p.stock <= 0) {
-      setToast(`${p.name} is out of stock.`);
-      return;
-    }
     setCart(prev => {
       const existing = prev.find(item => item.productId === p.id && !item.lineId);
       if (existing) {
-        if (tracksStock && cartQtyOf(p.id, prev) + step > p.stock) {
-          setToast(`Only ${p.stock} ${p.stockUnit || 'units'} of ${p.name} are in stock.`);
-          return prev;
-        }
         return prev.map(item => item === existing ? { ...item, quantity: item.quantity + step } : item);
       }
-      return [...prev, { productId: p.id, name: p.name, quantity: tracksStock ? Math.min(step, p.stock) : step, price: p.price, hsn: p.hsn, unit: tracksStock ? (p.stockUnit || 'pcs') : 'svc' }];
+      return [...prev, { productId: p.id, name: p.name, quantity: step, price: p.price, hsn: p.hsn, unit: p.stockUnit || 'pcs' }];
     });
   };
 
@@ -1747,11 +1736,6 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setCart(prev => prev.map(item => {
       if (lineKeyOf(item) !== key) return item;
       const nextQuantity = Math.round((item.quantity + delta * step) * 1000) / 1000;
-      const otherLines = cartQtyOf(item.productId, prev) - item.quantity;
-      if (delta > 0 && product?.tracksStock !== false && otherLines + nextQuantity > (product?.stock ?? Infinity)) {
-        setToast(`Only ${product?.stock} ${product?.stockUnit || 'units'} are in stock.`);
-        return item;
-      }
       return { ...item, quantity: nextQuantity };
     }).filter(item => item.quantity > 0));
   };
@@ -1897,23 +1881,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const deleteSale = (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
     if (!target) return;
-    if (!window.confirm(`Delete bill ${target.number} (${money(target.total)})?\n\nIt will be removed from Orders and sales totals${target.status === 'void' ? '' : ', and its stock returned'}. The bill number will not be used again.`)) return;
+    if (!window.confirm(`Delete bill ${target.number} (${money(target.total)})?\n\nIt will be removed from Orders and sales totals. The bill number will not be used again.`)) return;
     const at = new Date().toISOString();
-    if (target.status !== 'void') {
-      const returned = new Map<string, number>();
-      target.items.forEach(item => returned.set(item.productId, (returned.get(item.productId) || 0) + item.quantity));
-      setProducts(current => current.map(p => {
-        const qty = returned.get(p.id);
-        return qty && p.tracksStock !== false ? {
-          ...p,
-          stock: p.stock + qty,
-          stockMovements: [...(p.stockMovements || []), { id: makeId(), date: at, direction: 'IN' as const, quantity: qty, reason: `Deleted bill ${target.number}` }],
-        } : p;
-      }));
-    }
     setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: s.voidReason || 'Deleted', voidedAt: s.voidedAt || at, deletedAt: at, sync: 'pending' } : s));
     recordAudit('sale.voided', `${target.number} deleted`, { ref: target.number, amount: target.total });
-    notify('success', `Bill ${target.number} deleted`, target.status === 'void' ? 'Removed from Orders.' : 'Removed from Orders and sales totals. Stock returned.');
+    notify('success', `Bill ${target.number} deleted`, target.status === 'void' ? 'Removed from Orders.' : 'Removed from Orders and sales totals.');
   };
 
   /** Removes an imported website order (only imported ones live on this device). */
@@ -1930,19 +1902,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     if (reason === null) return;
     if (!reason.trim()) { notify('warning', 'Reason needed', 'Enter why this bill is being cancelled.'); return; }
     const at = new Date().toISOString();
-    const returned = new Map<string, number>();
-    target.items.forEach(item => returned.set(item.productId, (returned.get(item.productId) || 0) + item.quantity));
     setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: reason.trim(), voidedAt: at, sync: 'pending' } : s));
-    setProducts(current => current.map(p => {
-      const qty = returned.get(p.id);
-      return qty && p.tracksStock !== false ? {
-        ...p,
-        stock: p.stock + qty,
-        stockMovements: [...(p.stockMovements || []), { id: makeId(), date: at, direction: 'IN' as const, quantity: qty, reason: `Cancelled bill ${target.number}` }],
-      } : p;
-    }));
     recordAudit('sale.voided', `${target.number} cancelled · ${reason.trim()}`, { ref: target.number, amount: target.total });
-    notify('success', `Bill ${target.number} cancelled`, 'Stock returned. It stays in history but is not counted in sales.');
+    notify('success', `Bill ${target.number} cancelled`, 'It stays in history but is not counted in sales.');
   };
 
   const runningTables = React.useMemo<RunningTable[]>(() => heldOrders
@@ -2203,17 +2165,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     });
 
     const nextSales = [sale, ...sales];
-    const nextProducts = products.map(p => {
-      const soldQty = cartQtyOf(p.id);
-      return soldQty > 0 && p.tracksStock !== false ? {
-        ...p,
-        stock: Math.max(0, p.stock - soldQty),
-        stockMovements: [...(p.stockMovements || []), {
-          id: makeId(), date, direction: 'OUT' as const, quantity: soldQty,
-          reason: `Offline sale ${number}`,
-        }],
-      } : p;
-    });
+    // Products have no stock: a sale doesn't change the product list.
+    const nextProducts = products;
 
     try {
       const mode = await saveOfflinePosData({ products: nextProducts, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
@@ -2350,8 +2303,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setNewProdPurchasePrice('');
     setNewProdWeight('');
     setNewProdExtra('');
-    setNewProdVariants('');
-    setNewProdAddons('');
+    setNewProdVariants([]);
+    setNewProdVariantLabel('Weight');
+    setNewProdAddons([]);
     setNewProdBill(undefined);
   };
 
@@ -2369,8 +2323,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setNewProdPurchasePrice(product.purchasePrice ?? '');
     setNewProdWeight(product.weight || '');
     setNewProdExtra(product.extra || '');
-    setNewProdVariants(formatOptions(product.variants));
-    setNewProdAddons(formatOptions(product.addons));
+    setNewProdVariants(optionRowsFrom(product.variants));
+    setNewProdVariantLabel(product.variantLabel ?? (product.variants?.length ? '' : 'Weight'));
+    setNewProdAddons(optionRowsFrom(product.addons));
     setNewProdBill(product.purchaseBill);
     setAddProductModalOpen(true);
   };
@@ -2378,10 +2333,19 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   // Add or edit products locally, recording any manual stock adjustment in the ledger.
   const handleAddProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProdName.trim() || typeof newProdPrice !== 'number' || !Number.isFinite(newProdPrice) || newProdPrice < 0 || (newProdTracksStock && (typeof newProdStock !== 'number' || !Number.isFinite(newProdStock) || newProdStock < 0))) {
-      setToast(newProdTracksStock ? 'Enter a name, valid price, and stock quantity.' : 'Enter a service name and valid price.');
+    const variantOptions = optionsFromRows(newProdVariants);
+    const addonOptions = optionsFromRows(newProdAddons);
+    if (newProdVariants.some(row => row.name.trim() || row.price !== '') && variantOptions.length !== newProdVariants.filter(row => row.name.trim() || row.price !== '').length) {
+      setToast('Each option needs a name and a price (0 or more).');
       return;
     }
+    // With options, the bill price comes from the chosen option; the first one is the listed price.
+    const listedPrice = variantOptions.length ? variantOptions[0].price : newProdPrice;
+    if (!newProdName.trim() || typeof listedPrice !== 'number' || !Number.isFinite(listedPrice) || listedPrice < 0) {
+      setToast('Enter a name and a valid price.');
+      return;
+    }
+    const variantLabel = variantOptions.length ? (newProdVariantLabel.trim() || undefined) : undefined;
 
     if (editingProductId) {
       const existing = products.find(product => product.id === editingProductId);
@@ -2390,22 +2354,12 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         setEditingProductId(null);
         return;
       }
-      const nextStock = newProdTracksStock ? Number(newProdStock) : existing.stock;
-      const stockDifference = newProdTracksStock ? nextStock - existing.stock : 0;
-      const stockMovements = [...(existing.stockMovements || [])];
-      if (stockDifference !== 0) {
-        stockMovements.push({
-          id: makeId(), date: new Date().toISOString(), direction: stockDifference > 0 ? 'IN' : 'OUT',
-          quantity: Math.abs(stockDifference), reason: 'Stock level changed while editing product',
-        });
-      }
       const updated: Product = {
         ...existing,
         name: newProdName.trim(),
         category: newProdCategory.trim() || 'General',
-        price: Number(newProdPrice),
-        stock: nextStock,
-        tracksStock: newProdTracksStock,
+        price: Number(listedPrice),
+        tracksStock: false,
         hsn: newProdHsn.trim() || undefined,
         emoji: newProdEmoji || '🏷️',
         stockUnit: newProdUnit,
@@ -2413,15 +2367,15 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         purchasePrice: Number(newProdPurchasePrice || 0),
         weight: newProdWeight.trim() || undefined,
         extra: newProdExtra.trim() || undefined,
-        variants: parseOptions(newProdVariants).length ? parseOptions(newProdVariants) : undefined,
-        addons: parseOptions(newProdAddons).length ? parseOptions(newProdAddons) : undefined,
+        variants: variantOptions.length ? variantOptions : undefined,
+        variantLabel,
+        addons: addonOptions.length ? addonOptions : undefined,
         purchaseBill: newProdBill,
-        stockMovements,
       };
       setProducts(current => current.map(product => product.id === updated.id ? updated : product));
       setAddProductModalOpen(false);
       resetProductForm();
-      setToast(`Updated ${updated.name}; stock history saved.`);
+      setToast(`Updated ${updated.name}.`);
       recordAudit('product.updated', `${updated.name} edited`);
       return;
     }
@@ -2430,9 +2384,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       id: makeId(),
       name: newProdName.trim(),
       category: newProdCategory.trim() || 'General',
-      price: Number(newProdPrice),
-      stock: newProdTracksStock && typeof newProdStock === 'number' ? newProdStock : 0,
-      tracksStock: newProdTracksStock,
+      price: Number(listedPrice),
+      stock: 0,
+      tracksStock: false,
       emoji: newProdEmoji || '🏷️',
       color: '#f0fdf4',
       hsn: newProdHsn.trim() || undefined,
@@ -2441,13 +2395,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       purchasePrice: Number(newProdPurchasePrice || 0),
       weight: newProdWeight.trim() || undefined,
       extra: newProdExtra.trim() || undefined,
-      ...(parseOptions(newProdVariants).length ? { variants: parseOptions(newProdVariants) } : {}),
-      ...(parseOptions(newProdAddons).length ? { addons: parseOptions(newProdAddons) } : {}),
+      ...(variantOptions.length ? { variants: variantOptions, ...(variantLabel ? { variantLabel } : {}) } : {}),
+      ...(addonOptions.length ? { addons: addonOptions } : {}),
       ...(newProdBill ? { purchaseBill: newProdBill } : {}),
-      stockMovements: newProdTracksStock && newProdStock ? [{
-        id: makeId(), date: new Date().toISOString(), direction: 'IN',
-        quantity: Number(newProdStock), reason: 'Opening stock',
-      }] : [],
+      stockMovements: [],
     };
 
     setProducts(prev => [newProduct, ...prev]);
@@ -2627,8 +2578,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   // Export Product Catalog to CSV
   const exportProductsCatalog = () => {
-    const header = ['Name', 'Category', 'Selling Price (INR)', 'In Stock', 'Unit', 'Purchase Date', 'Purchase Cost (INR)', 'Weight / Pack Size', 'Extra Details', 'HSN / SAC Code', 'Purchase Bill'];
-    const rows = products.map(p => [p.name, p.category, p.price, p.stock, p.stockUnit || 'pcs', p.purchaseDate || '', p.purchasePrice || 0, p.weight || '', p.extra || '', p.hsn || '', p.purchaseBill?.name || '']);
+    const header = ['Name', 'Category', 'Price', 'Unit', 'Weight', 'Option Type', 'Options', 'Add-ons', 'HSN', 'Purchase Date', 'Purchase Price', 'Extra', 'Purchase Bill'];
+    const optionText = (options?: ItemOption[]) => (options || []).map(o => `${o.name}:${o.price}`).join('; ');
+    const rows = products.map(p => [p.name, p.category, p.price, p.stockUnit || 'pcs', p.weight || '', p.variants?.length ? p.variantLabel || '' : '', optionText(p.variants), optionText(p.addons), p.hsn || '', p.purchaseDate || '', p.purchasePrice || 0, p.extra || '', p.purchaseBill?.name || '']);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
     download(`olaibooks-catalog-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Products catalogue exported to CSV');
@@ -2636,7 +2588,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   // Download Sample Products Template for Excel
   const downloadSampleTemplate = () => {
-    const sampleCsv = `Name,Category,Price,Stock,Unit,Purchase Date,Purchase Price,Weight,Extra,HSN
+    const sampleCsv = `Name,Category,Price,Stock,Unit,Purchase Date,Purchase Price,Weight,Extra,HSN,Option Type,Options,Add-ons
+Black Forest Cake,Birthday Cakes,560,0,pcs,,,,,1905,Weight,"500g:560; 1kg:1120; 1.5kg:1680; 2kg:2240",Candles:30
+Sweetheart Bento,Bento Cakes,430,0,pcs,,,250g,,1905,Flavour,"Black Forest:430; Choco Truffle:460; Red Velvet:520",
+Party Balloon,Decor,20,0,pcs,,,,,9505,Colour,"Red:20; Gold:25; Silver:25",
 Wireless Bluetooth Mouse,Electronics,799,35,pcs,2026-11-20,480,120 g,2.4GHz + BT 5.0,847160
 USB-C Fast Charger 30W,Electronics,1199,24,pcs,2026-11-20,720,95 g,PD 3.0 Wall Adapter,850440
 Cotton Crew Neck T-Shirt (M),Apparel,499,60,pcs,2026-11-18,260,220 g,100% Combed Cotton,610910
@@ -2714,32 +2669,46 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       purchasePrice: Number.isFinite(row.purchasePrice) ? row.purchasePrice : 0,
       weight: row.weight ? row.weight.trim() : undefined,
       extra: row.extra ? row.extra.trim() : undefined,
-      stockMovements: row.stock > 0 ? [{
-        id: makeId(),
-        date: new Date().toISOString(),
-        direction: 'IN',
-        quantity: row.stock,
-        reason: `Imported from ${importPreview.sourceType.toUpperCase()}`,
-      }] : [],
+      tracksStock: false,
+      ...(row.variants?.length ? { variants: row.variants, ...(row.variantLabel ? { variantLabel: row.variantLabel } : {}) } : {}),
+      ...(row.addons?.length ? { addons: row.addons } : {}),
+      stockMovements: [],
     }));
 
-    const seenProductKeys = new Set(products.map(p => productImportKey(p.name, p.category)));
-    const newProducts = importedProducts.filter(product => {
+    // New names are added; a product that already exists (same name + category) gets the
+    // sheet's price, options and details, keeping its id so past bills still point to it.
+    const existingByKey = new Map(products.map(p => [productImportKey(p.name, p.category), p]));
+    const seenKeys = new Set<string>();
+    const newProducts: Product[] = [];
+    const updates = new Map<string, Product>();
+    for (const product of importedProducts) {
       const key = productImportKey(product.name, product.category);
-      if (seenProductKeys.has(key)) return false;
-      seenProductKeys.add(key);
-      return true;
-    });
-    if (!newProducts.length) {
-      setToast('No new products added; matching products already exist. Existing stock and records were kept.');
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const existing = existingByKey.get(key);
+      if (!existing) { newProducts.push(product); continue; }
+      updates.set(existing.id, {
+        ...existing,
+        price: product.price,
+        variants: product.variants,
+        variantLabel: product.variantLabel,
+        addons: product.addons ?? existing.addons,
+        hsn: product.hsn ?? existing.hsn,
+        weight: product.weight ?? existing.weight,
+        extra: product.extra ?? existing.extra,
+        stockUnit: product.stockUnit || existing.stockUnit,
+      });
+    }
+    const skipped = importedProducts.length - newProducts.length - updates.size;
+    if (!newProducts.length && !updates.size) {
+      setToast('Nothing to import; every row was a repeat of another row in the file.');
       return;
     }
-    setProducts(prev => [...newProducts, ...prev]);
-    const skipped = importedProducts.length - newProducts.length;
+    setProducts(prev => [...newProducts, ...prev.map(p => updates.get(p.id) ?? p)]);
     const sourceLabel = importPreview.sourceType.toUpperCase();
     closeImportModal();
-    setToast(`Added ${newProducts.length} products offline from ${sourceLabel}${skipped ? ` · skipped ${skipped} duplicates` : ''}. Existing products were kept.`);
-    recordAudit('product.imported', `Imported ${newProducts.length} products (${sourceLabel})${skipped ? `, skipped ${skipped}` : ''}`);
+    setToast(`Added ${newProducts.length} and updated ${updates.size} products from ${sourceLabel}${skipped ? ` · skipped ${skipped} repeated rows` : ''}.`);
+    recordAudit('product.imported', `Imported ${newProducts.length} new, updated ${updates.size} (${sourceLabel})${skipped ? `, skipped ${skipped}` : ''}`);
   };
 
   // Save & Delete Supplier Purchases
@@ -4228,8 +4197,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                         </span>
                         <span className="pos-product-name">{p.name}</span>
                         <span className="pos-product-meta">
-                          <b>{money(p.price)}</b>
-                          <small>{p.tracksStock === false ? 'Service · no stock limit' : `${p.stock} ${p.stockUnit || 'pcs'} in stock`}</small>
+                          <b>{p.variants?.length ? `from ${money(Math.min(...p.variants.map(v => v.price)))}` : money(p.price)}</b>
+                          <small>{p.variants?.length ? `${p.variants.length} ${(p.variantLabel || 'option').toLowerCase()}${p.variants.length === 1 ? '' : 's'}` : (p.category || `per ${p.stockUnit || 'pcs'}`)}</small>
                         </span>
                         {inCart && (
                           <div className="pos-card-stepper" onClick={e => e.stopPropagation()}>
@@ -4977,8 +4946,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="pos-eyebrow">
                   <Package size={14} /> {industry.key === 'salon' ? 'SERVICE & RETAIL CATALOG' : industry.key === 'restaurant' ? 'MENU CATALOG' : 'PRODUCTS YOU SELL'}
                 </div>
-                <h1>{industry.key === 'salon' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu & Stock' : industry.key === 'bakery' ? 'Bakery Products' : 'Products'}<span>.</span></h1>
-                <p>Manage {industry.itemPlural}, pricing, stock tracking, and tax codes for this workspace.</p>
+                <h1>{industry.key === 'salon' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery Products' : 'Products'}<span>.</span></h1>
+                <p>Manage {industry.itemPlural}, prices and tax codes. Stock is kept in Inventory.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button className="pos-secondary-action" onClick={exportProductsCatalog}>
@@ -4996,7 +4965,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <div className="pos-stock-note">
               <Sparkles size={17} />
               <span>
-                <b>Products have no stock limit.</b> Raw materials, parts and tools bought on supplier bills are tracked in Catalog &amp; Stock.
+                <b>Products don’t keep stock</b> — sell any quantity. Stock of raw materials, parts and tools bought on supplier bills is kept in Inventory.
               </span>
             </div>
 
@@ -5025,7 +4994,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <div className="pos-stock-info">
                     <span>{p.category} {p.hsn ? `· HSN: ${p.hsn}` : ''}</span>
                     <b>{p.name} {p.isArchived && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Archived</span>}</b>
-                  <strong>{money(p.price)}{p.tracksStock === false ? ' / service' : ` / ${p.stockUnit || 'pcs'}`}</strong>
+                  <strong>{p.variants?.length ? `from ${money(Math.min(...p.variants.map(v => v.price)))}` : `${money(p.price)} / ${p.stockUnit || 'pcs'}`}</strong>
+                    {p.variants?.length ? (
+                      <div className="pos-opt-summary" title={p.variants.map(v => `${v.name} ${money(v.price)}`).join(', ')}>
+                        <em>{p.variantLabel || 'Options'}</em>
+                        {p.variants.slice(0, 6).map(v => <span key={v.name}>{v.name} <b>{money(v.price)}</b></span>)}
+                        {p.variants.length > 6 && <span className="more">+{p.variants.length - 6} more</span>}
+                      </div>
+                    ) : null}
+                    {p.addons?.length ? <small>Add-ons: {p.addons.map(a => `${a.name} +${money(a.price)}`).join(', ')}</small> : null}
                     <small>Purchased: {p.purchaseDate || '—'} · Cost: {money(p.purchasePrice || 0)}</small>
                     {p.weight && <small>Weight: {p.weight}</small>}
                     {p.extra && <small>{p.extra}</small>}
@@ -5034,21 +5011,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       View purchase bill · {p.purchaseBill.name}
                     </a>
                   )}
-                    <small>{p.stockMovements?.length || 0} stock movements recorded</small>
                   </div>
-                  {p.tracksStock === false ? <span className="rounded-full bg-violet-50 px-2 py-1 text-center text-[10px] font-bold text-violet-700">Service · no stock tracking</span> : <label className={p.stock <= 5 ? 'low' : ''}>
-                    <small>IN STOCK ({p.stockUnit || 'pcs'})</small>
-                    <b>{p.stock.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</b>
-                  </label>}
                   <div className="pos-stock-actions">
-                    {p.tracksStock !== false && <button
-                      type="button"
-                      className="pos-secondary-action pos-stock-movement"
-                      onClick={() => { setStockModalProduct(p); setStockChange(''); setStockDirection('IN'); }}
-                      title="Record stock received or removed"
-                    >
-                      <ArrowUpFromLine size={14} /> Stock movement
-                    </button>}
                     <button type="button" className="pos-row-action pos-edit-product" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={() => openEditProduct(p)}>
                       <Pencil size={15} />
                     </button>
@@ -7347,13 +7311,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 />
               </label>
 
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <label className="flex items-center gap-2 font-semibold text-slate-800">
-                  <input type="checkbox" checked={newProdTracksStock} onChange={e => setNewProdTracksStock(e.target.checked)} />
-                  Limit sales by stock count (optional)
-                </label>
-                <p className="ml-6 mt-1 text-[11px] text-slate-500">Off by default: products like cakes and brownies sell with no stock limit. Raw materials, parts and tools belong in Catalog &amp; Stock (Inventory).</p>
-              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block font-semibold text-slate-700">
@@ -7369,6 +7326,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
                 <label className="block font-semibold text-slate-700">
                   {industry.key === 'salon' && !newProdTracksStock ? 'Service price (₹) *' : industry.key === 'restaurant' ? 'Menu price (₹) *' : 'Selling price (₹) *'}
+                  {newProdVariants.length ? (
+                    <span className="mt-1 flex h-[38px] w-full items-center rounded-lg border border-dashed border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-2.5 text-xs font-semibold text-[var(--brand-blue-hover)]">
+                      Set by {newProdVariantLabel ? newProdVariantLabel.toLowerCase() : 'option'} below
+                    </span>
+                  ) : (
                   <input
                     type="number"
                     min="0"
@@ -7379,6 +7341,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     placeholder="250.00"
                     className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
                   />
+                  )}
                 </label>
               </div>
 
@@ -7411,16 +7374,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block font-semibold text-slate-700">
-                  Variants <span className="font-normal text-slate-400">(choose one · sets price)</span>
-                  <input value={newProdVariants} onChange={e => setNewProdVariants(e.target.value)} placeholder="Half:120, Full:200" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
-                </label>
-                <label className="block font-semibold text-slate-700">
-                  Add-ons <span className="font-normal text-slate-400">(extra price)</span>
-                  <input value={newProdAddons} onChange={e => setNewProdAddons(e.target.value)} placeholder="Cheese:20, Extra sauce:10" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
-                </label>
-              </div>
+              <OptionRowsEditor
+                title="Options that change the price"
+                hint="Cashier picks one at billing, e.g. 500g / 1kg or a flavour"
+                rows={newProdVariants}
+                onChange={setNewProdVariants}
+                typeLabel={newProdVariantLabel}
+                onTypeLabelChange={setNewProdVariantLabel}
+                basePrice={typeof newProdPrice === 'number' ? newProdPrice : undefined}
+                addLabel={`Add ${newProdVariantLabel ? newProdVariantLabel.toLowerCase() : 'option'}`}
+              />
+              <OptionRowsEditor
+                title="Add-ons"
+                hint="Optional extras added on top, e.g. Candles +30"
+                rows={newProdAddons}
+                onChange={setNewProdAddons}
+                addLabel="Add add-on"
+                namePlaceholder="e.g. Message on cake"
+                pricePrefix="+₹"
+              />
 
               <label className="block font-semibold text-slate-700">
                 Extra details
@@ -7434,17 +7406,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               </label>
 
               <div className="grid grid-cols-2 gap-3">
-                {newProdTracksStock && <label className="block font-semibold text-slate-700">
-                  {editingProductId ? 'Stock quantity' : 'Opening stock quantity'}
-                  <input
-                    type="number"
-                    min="0"
-                    value={newProdStock}
-                    onChange={e => setNewProdStock(e.target.value === '' ? '' : Number(e.target.value))}
-                    placeholder="50"
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
-                  />
-                </label>}
 
                 <label className="block font-semibold text-slate-700">
                   HSN / Barcode <span className="font-normal text-slate-400">(Optional)</span>
@@ -7774,7 +7735,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             <th className="p-2.5">Product Name</th>
                             <th className="p-2.5">Category</th>
                             <th className="p-2.5 w-24">Price</th>
-                            <th className="p-2.5 w-20">Stock</th>
+                            <th className="p-2.5 min-w-[150px]">Options</th>
                             <th className="p-2.5 w-20">Unit</th>
                             <th className="p-2.5 w-24">HSN</th>
                             <th className="p-2.5 w-24">Status</th>
@@ -7819,15 +7780,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                     className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
                                   />
                                 </td>
-                                <td className="p-2">
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="any"
-                                    value={row.stock}
-                                    onChange={e => updatePreviewRow(row.tempId, { stock: Math.max(0, Number(e.target.value) || 0) })}
-                                    className="w-16 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
-                                  />
+                                <td className="p-2 text-[11px] text-slate-600">
+                                  {row.variants?.length ? (
+                                    <span title={row.variants.map(v => `${v.name} ${money(v.price)}`).join(', ')}>
+                                      <b className="text-[var(--brand-blue-hover)]">{row.variants.length} {(row.variantLabel || 'option').toLowerCase()}{row.variants.length === 1 ? '' : 's'}</b>
+                                      <span className="block max-w-[180px] truncate">{row.variants.map(v => `${v.name} ${money(v.price)}`).join(' · ')}</span>
+                                    </span>
+                                  ) : <span className="text-slate-400">Single price</span>}
                                 </td>
                                 <td className="p-2">
                                   <input
