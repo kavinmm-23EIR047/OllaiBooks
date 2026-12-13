@@ -3484,7 +3484,8 @@
 .pos-step-body { padding: 0 12px 12px; }
 .pos-step-body > .pos-primary-action { width: 100%; justify-content: center; }
 .pos-step-body > .pos-primary-action:disabled { opacity: 0.45; cursor: not-allowed; }
-.pos-input-required { border-color: #fda4af !important; background: #fff1f2 !important; }
+.pos-input-required { border-color: #e11d48 !important; border-width: 1.5px !important; background: #fff1f2 !important; box-shadow: 0 0 0 3px rgba(225, 29, 72, .12) !important; }
+.pos-field-error { display: block; margin-top: 3px; color: #e11d48; font-size: 11px; font-weight: 600; }
 
 /* Integrations page */
 .pos-int-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
