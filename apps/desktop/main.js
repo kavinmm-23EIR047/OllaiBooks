@@ -73,8 +73,25 @@ function safeSegment(value, fallback) {
   return cleaned || fallback;
 }
 
+// The shop folder in Documents was "ollaiBooks" before the rename. It is moved
+// to "OolaiBooks" once (same disk, so instant). If Windows refuses because a
+// file in it is open (e.g. a CSV in Excel), the old folder is used and the move
+// is tried again the next time the app starts.
+let shopFolderRoot = null;
+function documentsRoot() {
+  if (shopFolderRoot) return shopFolderRoot;
+  const documents = app.getPath('documents');
+  const current = path.join(documents, 'OolaiBooks');
+  const legacy = path.join(documents, 'ollaiBooks');
+  shopFolderRoot = current;
+  if (!fs.existsSync(current) && fs.existsSync(legacy)) {
+    try { fs.renameSync(legacy, current); } catch { shopFolderRoot = legacy; }
+  }
+  return shopFolderRoot;
+}
+
 function dataPaths(business) {
-  const root = path.join(app.getPath('documents'), 'ollaiBooks', safeSegment(business, 'My Business'));
+  const root = path.join(documentsRoot(), safeSegment(business, 'My Business'));
   return {
     root,
     invoices: path.join(root, 'Invoices'),
@@ -91,7 +108,7 @@ function ensureInside(base, target) {
 }
 
 async function htmlToPdf(html, outFile) {
-  const tmp = path.join(app.getPath('temp'), `olaibooks-${process.pid}-${Date.now()}.html`);
+  const tmp = path.join(app.getPath('temp'), `oolaibooks-${process.pid}-${Date.now()}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
   const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
   try {

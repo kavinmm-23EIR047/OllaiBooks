@@ -167,6 +167,9 @@ export async function saveMobileDocumentFile(input: {
   }
 }
 
+/** The phone folder, then the names earlier versions of the app used (ollaiBooks → OlaiBooks → OolaiBooks). */
+const MOBILE_ROOT_FOLDERS = ['OolaiBooks', 'OlaiBooks', 'ollaiBooks'] as const;
+
 export interface MobileSavedFile {
   name: string;
   path: string;
@@ -182,32 +185,37 @@ export async function listMobileDocumentFiles(
   if (typeof window === 'undefined' || !isAndroidApp()) return [];
   const fs = window.Capacitor?.Plugins?.Filesystem;
   if (!fs || typeof fs.readdir !== 'function') return [];
-  const basePath = `OolaiBooks/${safeSegment(business, 'My Business')}/${folder}`;
   const results: MobileSavedFile[] = [];
-  for (const directory of ['DOCUMENTS', 'DATA'] as const) {
-    try {
-      const res = await fs.readdir({ path: basePath, directory });
-      for (const entry of res?.files || []) {
-        const name = typeof entry === 'string' ? entry : entry.name;
-        if (!name || name.startsWith('.')) continue;
-        const fullRel = `${basePath}/${name}`;
-        let uri = typeof entry === 'string' ? undefined : entry.uri;
-        if (!uri && typeof fs.getUri === 'function') {
-          try { uri = (await fs.getUri({ path: fullRel, directory }))?.uri; } catch { /* ignore */ }
+  // Files saved before the rename stay in their old folder; they are listed after the current ones.
+  for (const root of MOBILE_ROOT_FOLDERS) {
+    const basePath = `${root}/${safeSegment(business, 'My Business')}/${folder}`;
+    const found: MobileSavedFile[] = [];
+    for (const directory of ['DOCUMENTS', 'DATA'] as const) {
+      try {
+        const res = await fs.readdir({ path: basePath, directory });
+        for (const entry of res?.files || []) {
+          const name = typeof entry === 'string' ? entry : entry.name;
+          if (!name || name.startsWith('.')) continue;
+          const fullRel = `${basePath}/${name}`;
+          let uri = typeof entry === 'string' ? undefined : entry.uri;
+          if (!uri && typeof fs.getUri === 'function') {
+            try { uri = (await fs.getUri({ path: fullRel, directory }))?.uri; } catch { /* ignore */ }
+          }
+          found.push({
+            name,
+            path: directory === 'DOCUMENTS' ? `Documents/${fullRel}` : `App Storage/${fullRel}`,
+            directory,
+            uri,
+            size: typeof entry === 'string' ? undefined : entry.size,
+          });
         }
-        results.push({
-          name,
-          path: directory === 'DOCUMENTS' ? `Documents/${fullRel}` : `App Storage/${fullRel}`,
-          directory,
-          uri,
-          size: typeof entry === 'string' ? undefined : entry.size,
-        });
+      } catch {
+        /* directory may not exist yet */
       }
-    } catch {
-      /* directory may not exist yet */
     }
+    results.push(...found.reverse());
   }
-  return results.reverse();
+  return results;
 }
 
 export async function shareMobileDocumentOrText(input: {
@@ -281,16 +289,20 @@ export async function loadMobileVaultSnapshot(tenantId: string): Promise<string 
   if (typeof window === 'undefined' || !isAndroidApp() || !tenantId) return null;
   const fs = window.Capacitor?.Plugins?.Filesystem;
   if (!fs || typeof fs.readFile !== 'function') return null;
-  try {
-    const res = await fs.readFile({
-      path: `OolaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
-      directory: 'DATA',
-      encoding: 'utf8',
-    });
-    return typeof res?.data === 'string' && res.data ? res.data : null;
-  } catch {
-    return null;
+  // Newest copy first; phones updated from an older version still have theirs under the old folder name.
+  for (const root of MOBILE_ROOT_FOLDERS) {
+    try {
+      const res = await fs.readFile({
+        path: `${root}/.vault/${safeSegment(tenantId, 'default')}.json`,
+        directory: 'DATA',
+        encoding: 'utf8',
+      });
+      if (typeof res?.data === 'string' && res.data) return res.data;
+    } catch {
+      /* not in this folder */
+    }
   }
+  return null;
 }
 
 export function getDesktopBridge(): DesktopBridge | null {
@@ -307,7 +319,9 @@ export function isAndroidApp() {
 /** Device marker left by the mobile app (see app-splash-boot.ts). */
 export const APP_SHELL_MARKER = 'ollaibooks:app-shell';
 /** Tag the mobile app adds to its user agent (capacitor.config.json → appendUserAgent). */
-export const APP_USER_AGENT_TAG = 'OlaiBooksApp';
+export const APP_USER_AGENT_TAG = 'OolaiBooksApp';
+/** Matches the tag of every app version: OolaiBooksApp, and the older OlaiBooksApp / OllaiBooksApp. */
+const APP_USER_AGENT_PATTERN = /O[ol]?laiBooksApp/;
 
 /**
  * True inside the mobile app even when a page was served from the offline
@@ -316,7 +330,7 @@ export const APP_USER_AGENT_TAG = 'OlaiBooksApp';
 export function isMobileAppShell() {
   if (typeof window === 'undefined') return false;
   if (isAndroidApp()) return true;
-  if (navigator.userAgent.includes(APP_USER_AGENT_TAG) || navigator.userAgent.includes('OllaiBooksApp')) return true;
+  if (APP_USER_AGENT_PATTERN.test(navigator.userAgent)) return true;
   try { return localStorage.getItem(APP_SHELL_MARKER) === '1'; } catch { return false; }
 }
 
@@ -343,7 +357,7 @@ export const SUPPORT = {
   phone: '+91 96007 32162',
   phoneHref: 'tel:+919600732162',
   whatsapp: 'https://wa.me/919600732162',
-  email: 'support@olaibooks.in',
+  email: 'support@oolaibooks.in',
   hours: 'Mon–Sat, 9:00 AM – 8:00 PM IST',
 };
 

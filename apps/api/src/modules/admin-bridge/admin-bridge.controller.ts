@@ -546,7 +546,7 @@ export class AdminBridgeController {
       this.prisma.tenantSubscription.findMany({ where: { tenantId }, include: { plan: true } }),
     ]);
     return {
-      format: 'olaibooks-backup',
+      format: 'oolaibooks-backup',
       version: 1,
       exportedAt: new Date().toISOString(),
       tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, businessProfile: tenant.businessProfile },

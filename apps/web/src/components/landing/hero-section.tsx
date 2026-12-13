@@ -49,7 +49,7 @@ export function HeroSection() {
             <blockquote className="flex flex-col items-center gap-1 sm:flex-row sm:justify-center sm:gap-2.5 text-center">
               <Quote className="hidden sm:block h-4 w-4 text-blue-600 flex-shrink-0" />
               <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
-                &ldquo;Olaiyil irundhu digital kanaku vari&rdquo;
+                &ldquo;Oolaiyil irundhu digital kanaku vari&rdquo;
               </span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-600">·</span>
               <span className="text-sm sm:text-base font-bold text-blue-700 dark:text-blue-400">

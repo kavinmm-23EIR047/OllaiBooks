@@ -60,7 +60,7 @@ exports.default = async function signWindows(configuration) {
   if (!signtool) throw new Error('[sign-windows] signtool.exe not found. Install the Windows SDK or set SIGNTOOL_PATH.');
   if (!fs.existsSync(env.TRUSTED_SIGNING_DLIB)) throw new Error(`[sign-windows] TRUSTED_SIGNING_DLIB not found: ${env.TRUSTED_SIGNING_DLIB}`);
 
-  const metadata = path.join(os.tmpdir(), `olaibooks-signing-${process.pid}.json`);
+  const metadata = path.join(os.tmpdir(), `oolaibooks-signing-${process.pid}.json`);
   fs.writeFileSync(metadata, JSON.stringify({
     Endpoint: env.AZURE_TRUSTED_SIGNING_ENDPOINT,
     CodeSigningAccountName: env.AZURE_TRUSTED_SIGNING_ACCOUNT,

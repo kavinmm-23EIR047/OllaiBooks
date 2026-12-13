@@ -15,7 +15,7 @@ import { VoiceAgentAppSection } from '@/components/landing/voice-agent-app-secti
 export const metadata: Metadata = {
   title: 'OolaiBooks — From Palm Leaves to Digital Accounting | GST Billing, Offline POS & CRM',
   description:
-    'Olaiyil irundhu digital kanaku vari — From palm leaves to digital accounting. Smart GST invoicing, offline billing POS, WhatsApp collections, AI voice follow-ups, and CRM in one SaaS platform.',
+    'Oolaiyil irundhu digital kanaku vari — From palm leaves to digital accounting. Smart GST invoicing, offline billing POS, WhatsApp collections, AI voice follow-ups, and CRM in one SaaS platform.',
 };
 
 export default function RootLandingPage() {

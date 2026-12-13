@@ -14,6 +14,7 @@ import {
   ExternalLink, Copy, Monitor, Share2, Database, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
+import { capitalizeFirst } from '@/lib/text-case';
 import {
   clearPosSession,
   getPosSessionMode,
@@ -2399,8 +2400,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       }
       const updated: Product = {
         ...existing,
-        name: newProdName.trim(),
-        category: newProdCategory.trim() || 'General',
+        name: capitalizeFirst(newProdName.trim()),
+        category: capitalizeFirst(newProdCategory.trim() || 'General'),
         price: Number(listedPrice),
         tracksStock: false,
         hsn: newProdHsn.trim() || undefined,
@@ -2427,8 +2428,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
     const newProduct: Product = {
       id: makeId(),
-      name: newProdName.trim(),
-      category: newProdCategory.trim() || 'General',
+      name: capitalizeFirst(newProdName.trim()),
+      category: capitalizeFirst(newProdCategory.trim() || 'General'),
       price: Number(listedPrice),
       stock: 0,
       tracksStock: false,
@@ -2912,7 +2913,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       }
       setLastBackupAt(at);
       setLocalBackupError(null);
-      // Refresh the readable Excel copies in Documents/ollaiBooks/<Business>/Data.
+      // Refresh the readable Excel copies in Documents/OolaiBooks/<Business>/Data.
       if (bridge.saveDataFiles) {
         try {
           const dataResult = await bridge.saveDataFiles({ business: shop.name, files: buildLocalDataFiles({ sales, products, purchases, inventory }) });
@@ -5257,7 +5258,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <div><b>Encrypted vault on this phone (active)</b><code>{storageMode === 'indexeddb' ? 'App storage · AES-256 encrypted database' : 'App storage · local storage'}</code><small>{sales.length} bills, {products.length} products, {websiteOrders.length} cached website orders.</small></div>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>Invoice files</b><code>{`Documents/OolaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/ollaiBooks/{folder}/Invoices.</small></div>
+                      <div><b>Invoice files</b><code>{`Documents/OolaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/OolaiBooks/{folder}/Invoices.</small></div>
                     </div>
                   </>
                 ) : (
@@ -5288,7 +5289,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 ) : isAndroidApp() ? (
                   <div className="space-y-2.5">
                     <div className="pos-path-row">
-                      <div><b>Backups on this phone</b><code>{`Documents/OolaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/ollaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
+                      <div><b>Backups on this phone</b><code>{`Documents/OolaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/OolaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -5353,7 +5354,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <button type="button" className="pos-primary-action" onClick={() => void exportBackup({ silent: false })}><Download size={14} /> Back up now</button>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\OolaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OolaiBooks › {folder} › Backups · Mac: ~/Documents/ollaiBooks/{folder}/Backups</small></div>
+                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\OolaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OolaiBooks › {folder} › Backups · Mac: ~/Documents/OolaiBooks/{folder}/Backups</small></div>
                     </div>
                   </>
                 )}
@@ -5439,7 +5440,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </div>
                     </div>
                     <ul className="pos-help-list">
-                      <li>Tables are in the <b>olaibooks</b> schema: sales, products, purchases, stock and workspaces. View them in your database console.</li>
+                      <li>Tables are in the <b>oolaibooks</b> schema: sales, products, purchases, stock and workspaces. View them in your database console.</li>
                       <li>This computer stays the main copy. Billing works without internet; changes sync when you are back online.</li>
                     </ul>
                     <div className="mt-3 flex flex-wrap gap-2">

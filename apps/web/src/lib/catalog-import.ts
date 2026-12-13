@@ -1,5 +1,6 @@
 import readXlsxFile from 'read-excel-file/browser';
 import { parseChoiceGroup, type ChoiceGroup } from '@/app/offline-pos/restaurant-tools';
+import { capitalizeFirst } from './text-case';
 
 export interface ParsedCatalogRow {
   tempId: string;
@@ -104,6 +105,18 @@ export function parseOptionList(raw: string | undefined): Array<{ name: string; 
 
 const NOISE_NAME_PATTERN = /^(?:total|grand\s*total|sub\s*total|subtotal|taxable\s*value|cgst|sgst|igst|gst|tax|discount|round\s*off|net\s*amount|amount\s*in\s*words|page\s*\d+|authorized\s*signatory|terms\s*(?:&|and)\s*conditions)$/i;
 
+// Names are saved with a capital first letter ("black forest" → "Black forest").
+// Choice prices are keyed by the main option's name, so those keys change the same way.
+const capOptions = (options: Array<{ name: string; price: number }>) => options.map(o => ({ ...o, name: capitalizeFirst(o.name) }));
+const capChoiceGroup = (group: ChoiceGroup): ChoiceGroup => ({
+  name: capitalizeFirst(group.name),
+  options: group.options.map(o => ({
+    ...o,
+    name: capitalizeFirst(o.name),
+    ...(o.prices ? { prices: Object.fromEntries(Object.entries(o.prices).map(([main, price]) => [capitalizeFirst(main), price])) } : {}),
+  })),
+});
+
 export function mapRecordToCatalogRow(row: Record<string, string>, index: number): ParsedCatalogRow | null {
   const name = firstNonEmpty(row, NAME_KEYS);
   if (!name || NOISE_NAME_PATTERN.test(name)) return null;
@@ -136,8 +149,8 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
   return {
     tempId: `import-${index}-${name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
     selected: true,
-    name,
-    category,
+    name: capitalizeFirst(name),
+    category: capitalizeFirst(category),
     price,
     stock,
     unit,
@@ -146,10 +159,10 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
     weight,
     extra,
     hsn,
-    ...(variants.length ? { variants, ...(variantLabel ? { variantLabel } : {}) } : {}),
-    ...(addons.length ? { addons } : {}),
+    ...(variants.length ? { variants: capOptions(variants), ...(variantLabel ? { variantLabel: capitalizeFirst(variantLabel) } : {}) } : {}),
+    ...(addons.length ? { addons: capOptions(addons) } : {}),
     ...(imageUrl ? { imageUrl } : {}),
-    ...(choices.length ? { choices } : {}),
+    ...(choices.length ? { choices: choices.map(capChoiceGroup) } : {}),
   };
 }
 

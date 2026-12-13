@@ -1,6 +1,6 @@
 /**
  * Readable copies of the shop's data for the desktop "Data" folder:
- *   Documents/ollaiBooks/<Business>/Data/*.csv
+ *   Documents/OolaiBooks/<Business>/Data/*.csv
  * Each file opens directly in Excel, so the owner can see every bill,
  * product, purchase and stock level without the app. These are copies for
  * viewing; the app's own store and the ZIP backups stay the source of truth.

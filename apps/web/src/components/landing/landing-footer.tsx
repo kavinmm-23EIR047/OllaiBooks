@@ -19,7 +19,7 @@ export function LandingFooter() {
               </span>
             </Link>
             <div className="text-xs text-slate-300 font-semibold italic leading-relaxed">
-              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo;
+              &ldquo;Oolaiyil irundhu digital kanaku vari&rdquo;
               <span className="block not-italic text-blue-400 mt-0.5">
                 &ldquo;From palm leaves to digital accounting&rdquo;
               </span>
