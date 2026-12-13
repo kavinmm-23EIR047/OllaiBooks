@@ -25,11 +25,27 @@ export class IntegrationsController {
     return this.integrationsService.connectWebsite(tenantId, user.userId, body);
   }
 
+  @Get('websites/:id/status')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
+  @RequirePermissions('integration:read')
+  async getWebsiteStatus(@CurrentTenantId() tenantId: string, @Param('id') id: string) {
+    return this.integrationsService.getWebsiteConnectionStatus(tenantId, id);
+  }
+
   @Post('websites/:id/rotate-secret')
   @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
   @RequirePermissions('integration:manage')
   async rotateSecret(@CurrentTenantId() tenantId: string, @CurrentUser() user: any, @Param('id') id: string) {
     return this.integrationsService.rotateWebhookSecret(tenantId, user.userId, id);
+  }
+
+  @Post('webhooks/:websiteId/ping')
+  async handleWebhookPing(
+    @Param('websiteId') websiteId: string,
+    @Headers('x-billpilot-signature') signature: string,
+    @Req() request: any,
+  ) {
+    return this.integrationsService.verifyWebhookPing(websiteId, signature, request.rawBody);
   }
 
   @Post('webhooks/:websiteId')

@@ -234,6 +234,8 @@ export interface Shop {
   gstin: string;
   businessType: string;
   state?: string;
+  city?: string;
+  postalCode?: string;
   logo?: string;
   email?: string;
   upiId?: string;
@@ -2862,6 +2864,85 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   const cloudChecked = React.useRef<string | null>(null);
   const cloudReady = online && posSessionMode === 'online' && authReady && ready && loadedTenantId === activeTenantId;
 
+  const [savingProfileCloud, setSavingProfileCloud] = React.useState(false);
+
+  const syncBusinessProfileToCloud = React.useCallback(async (manual = false) => {
+    const resolvedState = (shop as { state?: string }).state || resolvedShopState?.name || '';
+    const extractedPin = shop.postalCode?.trim() || (shop.address.match(/\b(\d{6})\b/)?.[1] || '');
+    const addressParts = shop.address.split(',').map((part) => part.trim()).filter(Boolean);
+    const fallbackCity = addressParts.length >= 2
+      ? addressParts[addressParts.length - 1].replace(/\b\d{6}\b/g, '').trim()
+      : '';
+    const resolvedCity = shop.city?.trim() || fallbackCity;
+
+    const missing: string[] = [];
+    if (!shop.name?.trim() || shop.name.trim().length < 2) missing.push('Legal Business Name');
+    if (!shop.email?.trim() || !shop.email.includes('@')) missing.push('Email');
+    if (!shop.phone?.trim() || shop.phone.trim().length < 5) missing.push('Phone Number');
+    if (!shop.address?.trim() || shop.address.trim().length < 3) missing.push('Store Address');
+    if (!resolvedCity || resolvedCity.length < 2) missing.push('City');
+    if (!resolvedState || resolvedState.length < 2) missing.push('Business State');
+    if (!extractedPin || extractedPin.length < 3) missing.push('PIN / Postal Code');
+
+    if (missing.length) {
+      if (manual) {
+        notify('warning', 'Complete all required profile fields', `Please fill: ${missing.join(', ')}.`);
+      }
+      return false;
+    }
+
+    if (!online || posSessionMode !== 'online') {
+      if (manual) {
+        notify('info', 'Saved on this device', 'Connect to the internet to sync your business profile to the server.');
+      }
+      return false;
+    }
+
+    if (manual) setSavingProfileCloud(true);
+    try {
+      const existing = await ApiClient.get<{ invoicePrefix?: string }>('/business-profile').catch(() => null);
+      const invoicePrefix = existing?.invoicePrefix && /^[A-Za-z0-9/-]{1,16}$/.test(existing.invoicePrefix)
+        ? existing.invoicePrefix
+        : 'INV-';
+      await ApiClient.request('/business-profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          legalName: shop.name.trim(),
+          tradeName: shop.name.trim(),
+          email: shop.email!.trim(),
+          phone: shop.phone.trim(),
+          gstin: shop.gstin?.trim() || '',
+          streetAddress: shop.address.trim(),
+          city: resolvedCity,
+          state: resolvedState,
+          postalCode: extractedPin,
+          country: 'India',
+          invoicePrefix,
+          upiId: shop.upiId?.trim() || '',
+        }),
+      });
+      if ((!shop.city && resolvedCity) || (!shop.postalCode && extractedPin)) {
+        setShop((prev) => ({
+          ...prev,
+          city: prev.city || resolvedCity,
+          postalCode: prev.postalCode || extractedPin,
+        }));
+      }
+      if (manual) {
+        recordAudit('settings.updated', 'Business profile synced to cloud');
+        notify('success', 'Business profile synced', 'Your server profile is updated and ready for website orders.');
+      }
+      return true;
+    } catch (reason: any) {
+      if (manual) {
+        notify('error', 'Could not sync business profile', reason?.message || 'Check your profile fields and try again.');
+      }
+      return false;
+    } finally {
+      if (manual) setSavingProfileCloud(false);
+    }
+  }, [shop, resolvedShopState, online, posSessionMode, notify, recordAudit]);
+
   const pushWorkspaceCopy = React.useCallback(async (manual = false) => {
     if (!cloudReady) return false;
     if (!products.length && !sales.length && !deletedProductIds.length && cloudChecked.current !== activeTenantId) return false;
@@ -2874,6 +2955,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     }
     try {
       const result = await ApiClient.put<{ savedAt: string }>('/offline-pos/snapshot', { data: cloudPayload, updatedAt: new Date().toISOString() });
+      void syncBusinessProfileToCloud(false);
       lastCloudPayload.current = body;
       setCloudBackupAt(result?.savedAt || new Date().toISOString());
       setCloudBackupError(null);
@@ -2883,7 +2965,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       if (manual) notify('error', 'Cloud backup didn’t go through', 'Everything is still saved on this device. Try again when the internet is stable.');
       return false;
     }
-  }, [cloudReady, cloudPayload, products.length, sales.length, deletedProductIds.length, activeTenantId, notify]);
+  }, [cloudReady, cloudPayload, products.length, sales.length, deletedProductIds.length, activeTenantId, notify, syncBusinessProfileToCloud]);
 
   // Automatic mode: keep the cloud copy current ~20s after changes.
   React.useEffect(() => {
@@ -5354,6 +5436,24 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     onChange={e => setShop({ ...shop, address: e.target.value })}
                   />
                 </label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label>
+                    City
+                    <input
+                      value={shop.city || ''}
+                      onChange={e => setShop({ ...shop, city: e.target.value })}
+                      placeholder="e.g. Coimbatore"
+                    />
+                  </label>
+                  <label>
+                    PIN / Postal Code
+                    <input
+                      value={shop.postalCode || ''}
+                      onChange={e => setShop({ ...shop, postalCode: e.target.value.replace(/[^a-zA-Z0-9 -]/g, '').slice(0, 12) })}
+                      placeholder="e.g. 641018"
+                    />
+                  </label>
+                </div>
                 <label>
                   <span>GSTIN <span className="pos-label-muted">(15 chars · auto-detects state)</span></span>
                   <input
@@ -5406,6 +5506,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     FSSAI licence <span className="pos-label-muted">(food business)</span>
                     <input value={shop.fssai || ''} onChange={e => setShop({ ...shop, fssai: e.target.value.replace(/\D/g, '').slice(0, 14) })} placeholder="14-digit number" inputMode="numeric" />
                   </label>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <span className="text-xs text-slate-500">Syncs your legal name, email, phone, address, city, state and PIN code to the server for website orders &amp; tax invoices.</span>
+                  <button
+                    type="button"
+                    className="pos-primary-action"
+                    disabled={savingProfileCloud}
+                    onClick={() => void syncBusinessProfileToCloud(true)}
+                  >
+                    {savingProfileCloud ? 'Syncing…' : 'Save & sync business profile'}
+                  </button>
                 </div>
 
                 </>)}
