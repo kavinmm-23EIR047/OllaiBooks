@@ -12,6 +12,7 @@ export type AuditAction =
   | 'sale.created'
   | 'sale.printed'
   | 'sale.voided'
+  | 'website_order.deleted'
   | 'kot.printed'
   | 'report.dayend'
   | 'sync.queued'
@@ -104,7 +105,7 @@ export function verifyAuditChain(log: AuditEntry[] | undefined): { ok: boolean; 
 }
 
 export function auditSeverity(action: AuditAction): AuditSeverity {
-  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'purchase.deleted' || action === 'product.deleted') return 'danger';
+  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'website_order.deleted' || action === 'purchase.deleted' || action === 'product.deleted') return 'danger';
   if (action === 'sync.blocked_offline' || action === 'network.offline' || action === 'product.archived') return 'warning';
   if (action === 'sync.success' || action === 'sale.created' || action === 'purchase.recorded' || action === 'network.online') return 'success';
   return 'info';
@@ -114,6 +115,7 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'sale.created': 'Bill saved',
   'sale.printed': 'Printed',
   'sale.voided': 'Bill cancelled',
+  'website_order.deleted': 'Website order deleted',
   'kot.printed': 'KOT sent to kitchen',
   'report.dayend': 'Day-end report',
   'sync.queued': 'Queued for sync',
