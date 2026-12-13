@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, Globe, X } from 'lucide-react';
+import { AlertCircle, Globe, Trash2, X } from 'lucide-react';
 
 /** Fields shown in their own sections; anything else the website sent goes under "More details". */
 const KNOWN_KEYS = new Set([
@@ -20,11 +20,12 @@ function display(value: unknown): string {
   return String(value);
 }
 
-export function WebsiteOrderDetails({ order, money, onClose, onBill }: {
+export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }: {
   order: any;
   money: (value: number) => string;
   onClose: () => void;
   onBill: () => void;
+  onDelete?: () => void;
 }) {
   const raw = (order?.rawPayload && typeof order.rawPayload === 'object' ? order.rawPayload : {}) as Record<string, any>;
   const sentCustomer = (raw.customer && typeof raw.customer === 'object' ? raw.customer : {}) as Record<string, any>;
@@ -132,9 +133,22 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill }: {
           </section>
         )}
 
-        <div className="flex justify-end gap-2">
-          <button type="button" className="pos-secondary-action" onClick={onClose}>Close</button>
-          <button type="button" className="pos-primary-action" onClick={onBill}>Bill in POS</button>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              >
+                <Trash2 size={13} /> Delete order
+              </button>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="pos-secondary-action" onClick={onClose}>Close</button>
+            <button type="button" className="pos-primary-action" onClick={onBill}>Bill in POS</button>
+          </div>
         </div>
       </div>
     </div>

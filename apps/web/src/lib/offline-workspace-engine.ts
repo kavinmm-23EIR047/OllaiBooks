@@ -37,7 +37,8 @@ interface OfflineWorkspaceStore {
   };
 }
 
-const STORAGE_PREFIX = 'ollaibooks:workspace-store:v1:';
+const STORAGE_PREFIX = 'olaibooks:workspace-store:v1:';
+const LEGACY_STORAGE_PREFIX = 'ollaibooks:workspace-store:v1:';
 
 const REPORT_TYPES: ReportTypeDefinition[] = [
   { id: 'SALES_SUMMARY', name: 'Sales Summary', description: 'Revenue, tax and order totals across invoices and counter sales.', category: 'Sales', formats: ['CSV', 'XLSX', 'PDF'] },
@@ -72,7 +73,7 @@ function getActiveContext() {
   let email = 'owner@local.app';
   let name = 'Owner';
   try {
-    const account = JSON.parse(sessionStorage.getItem('ollaibooks_account') || 'null');
+    const account = JSON.parse(sessionStorage.getItem('olaibooks_account') || sessionStorage.getItem('ollaibooks_account') || 'null');
     if (account?.email) email = account.email;
     if (account?.name) name = account.name;
   } catch {
@@ -132,7 +133,7 @@ function loadStore(): OfflineWorkspaceStore {
   const { tenantId, tenantName, email } = getActiveContext();
   if (typeof window === 'undefined') return createInitialStore(tenantName, email);
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${tenantId}`);
+    const raw = localStorage.getItem(`${STORAGE_PREFIX}${tenantId}`) ?? localStorage.getItem(`${LEGACY_STORAGE_PREFIX}${tenantId}`);
     if (!raw) {
       const initial = createInitialStore(tenantName, email);
       localStorage.setItem(`${STORAGE_PREFIX}${tenantId}`, JSON.stringify(initial));

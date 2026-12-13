@@ -62,4 +62,8 @@ export class ApiClient {
       body: body ? JSON.stringify(body) : undefined,
     });
   }
+
+  static delete<T = any>(endpoint: string) {
+    return this.request<T>(endpoint, { method: 'DELETE' });
+  }
 }

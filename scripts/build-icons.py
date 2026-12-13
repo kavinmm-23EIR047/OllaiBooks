@@ -2,7 +2,7 @@
 
     python scripts/build-icons.py
 
-Source: assets/brand/ollaibooks-mark.png - the original detailed artwork (sage
+Source: assets/brand/olaibooks-mark.png - the original detailed artwork (sage
 with full hair, text-free invoice scroll and books, no wordmark) on a transparent background.
 
 Every icon is drawn with white emblem artwork on a solid #0066FF brand-blue
@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 BLUE = (0, 102, 255)      # #0066FF - brand-blue icon background
 WHITE = (255, 255, 255)   # #FFFFFF - emblem artwork color
-MASTER = ROOT / 'assets' / 'brand' / 'ollaibooks-mark.png'
+MASTER = ROOT / 'assets' / 'brand' / 'olaibooks-mark.png'
 
 
 def extract_master() -> Image.Image:
@@ -93,11 +93,11 @@ def main() -> None:
     full = emblem
 
     # Web / PWA
-    save(square(192, full, 0.86), 'apps/web/public/ollaibooks-icon-192.png')
-    save(square(512, full, 0.86), 'apps/web/public/ollaibooks-icon-512.png')
-    save(square(512, full, 0.66), 'apps/web/public/ollaibooks-maskable-512.png')  # inside the 80% safe circle
+    save(square(192, full, 0.86), 'apps/web/public/olaibooks-icon-192.png')
+    save(square(512, full, 0.86), 'apps/web/public/olaibooks-icon-512.png')
+    save(square(512, full, 0.66), 'apps/web/public/olaibooks-maskable-512.png')  # inside the 80% safe circle
     save(square(180, full, 0.84), 'apps/web/public/apple-touch-icon.png')
-    save(square(256, full, 0.86), 'apps/web/public/ollaibooks-logo.png')
+    save(square(256, full, 0.86), 'apps/web/public/olaibooks-logo.png')
     save(square(256, emblem, 0.88), 'apps/web/src/app/icon.png')  # browser tab favicon
 
     # Android + iOS (@capacitor/assets input)

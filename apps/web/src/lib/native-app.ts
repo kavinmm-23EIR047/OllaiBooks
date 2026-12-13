@@ -317,7 +317,7 @@ export function isAndroidApp() {
 }
 
 /** Device marker left by the mobile app (see app-splash-boot.ts). */
-export const APP_SHELL_MARKER = 'ollaibooks:app-shell';
+export const APP_SHELL_MARKER = 'olaibooks:app-shell';
 /** Tag the mobile app adds to its user agent (capacitor.config.json → appendUserAgent). */
 export const APP_USER_AGENT_TAG = 'OlaiBooksApp';
 /** Matches the tag of every app version: OlaiBooksApp, OolaiBooksApp and OllaiBooksApp. */
@@ -331,7 +331,7 @@ export function isMobileAppShell() {
   if (typeof window === 'undefined') return false;
   if (isAndroidApp()) return true;
   if (APP_USER_AGENT_PATTERN.test(navigator.userAgent)) return true;
-  try { return localStorage.getItem(APP_SHELL_MARKER) === '1'; } catch { return false; }
+  try { return localStorage.getItem(APP_SHELL_MARKER) === '1' || localStorage.getItem('ollaibooks:app-shell') === '1'; } catch { return false; }
 }
 
 export function isNativeApp() {

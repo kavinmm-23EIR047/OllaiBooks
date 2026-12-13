@@ -1,5 +1,5 @@
 /** sessionStorage flag: the splash plays once per app launch, not on every page. */
-export const SPLASH_SEEN_KEY = 'ollaibooks_splash_seen';
+export const SPLASH_SEEN_KEY = 'olaibooks_splash_seen';
 export const SPLASH_LAYERS = ['ring', 'figure', 'book', 'invoice', 'checks', 'wordmark'] as const;
 /** Longest the splash waits for its images before playing anyway. */
 export const SPLASH_MAX_WAIT_MS = 1500;
@@ -20,9 +20,9 @@ var w=window,c=w.Capacitor,ls=w.localStorage;
 var cap=!!(c&&c.isNativePlatform&&c.isNativePlatform());
 // Remember on this device that it is the mobile app, so pages served from the
 // offline cache (where Capacitor may not be injected) still behave as the app.
-if(cap){try{ls.setItem('ollaibooks:app-shell','1');}catch(e){}}
+if(cap){try{ls.setItem('olaibooks:app-shell','1');}catch(e){}}
 var shell=cap||/O[ol]?laiBooksApp/.test(navigator.userAgent||'');
-if(!shell){try{shell=ls.getItem('ollaibooks:app-shell')==='1';}catch(e){}}
+if(!shell){try{shell=ls.getItem('olaibooks:app-shell')==='1'||ls.getItem('ollaibooks:app-shell')==='1';}catch(e){}}
 var app=shell||!!w.electronAPI||(w.matchMedia&&w.matchMedia('(display-mode: standalone)').matches);
 if(!app)return;
 document.documentElement.classList.add('ob-app');

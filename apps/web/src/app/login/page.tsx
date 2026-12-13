@@ -135,7 +135,7 @@ function LoginFormContent() {
       sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces));
       sessionStorage.setItem('billpilot_active_tenant_id', activeWorkspace.tenantId);
       setPosOnlineSession();
-      sessionStorage.setItem('ollaibooks_account', JSON.stringify({ email: data.user?.email, name: [data.user?.firstName, data.user?.lastName].filter(Boolean).join(' '), mode: 'online' }));
+      sessionStorage.setItem('olaibooks_account', JSON.stringify({ email: data.user?.email, name: [data.user?.firstName, data.user?.lastName].filter(Boolean).join(' '), mode: 'online' }));
       if (activeWorkspace?.tenantId) {
         await rememberOfflineIdentity({
           email: emailInput,

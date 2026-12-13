@@ -9,7 +9,7 @@ Follow these 4 steps to host **OlaiBooks** live on HTTPS with **zero `localhost`
 > **Tip:** Render's free PostgreSQL expires after 30 days. **Neon (`https://neon.tech`)** gives a permanent free PostgreSQL database.
 
 1. Sign up at **https://neon.tech** (free tier).
-2. Create a new project (e.g. `ollaibooks-db`, region closest to India/users such as Singapore).
+2. Create a new project (e.g. `olaibooks-db`, region closest to India/users such as Singapore).
 3. Copy the **Connection String** (Pooled), which looks like:
    ```text
    postgresql://neondb_owner:PASSWORD@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
@@ -22,7 +22,7 @@ Follow these 4 steps to host **OlaiBooks** live on HTTPS with **zero `localhost`
 1. Push your repository to **GitHub**.
 2. Go to **https://dashboard.render.com** → **New +** → **Web Service** → select your GitHub repo.
 3. Configure:
-   - **Name**: `ollaibooks-api`
+   - **Name**: `olaibooks-api`
    - **Root Directory**: `apps/api`
    - **Runtime**: `Node`
    - **Build Command**:
@@ -47,7 +47,7 @@ Follow these 4 steps to host **OlaiBooks** live on HTTPS with **zero `localhost`
    | `FRONTEND_URL` | `https://your-app.vercel.app` *(update after Step 3)* |
    | `WEB_APP_URL` | `https://your-app.vercel.app` |
    | `CORS_ORIGINS` | `https://your-app.vercel.app` |
-   | `ADMIN_ID` | `ollaibooks-admin` |
+   | `ADMIN_ID` | `olaibooks-admin` |
    | `ADMIN_PASSWORD` | Your strong admin password (8+ chars, letters + numbers) |
    | `PLATFORM_ADMIN_EMAIL` | Your admin email |
    | `PLATFORM_ADMIN_PASSWORD` | Your 16+ char admin password |
@@ -70,8 +70,8 @@ Follow these 4 steps to host **OlaiBooks** live on HTTPS with **zero `localhost`
    | `NEXT_PUBLIC_API_URL` | `https://ollaibooks.onrender.com/api/v1` |
    | `NEXT_PUBLIC_ALLOW_WEB_OFFLINE` | `0` |
 
-4. Click **Deploy**. Copy your Vercel URL (e.g. `https://ollaibooks.vercel.app`).
-5. Go back to **Render → Environment** and set `FRONTEND_URL`, `WEB_APP_URL`, and `CORS_ORIGINS` to `https://ollaibooks.vercel.app` (and redeploy Render once).
+4. Click **Deploy**. Copy your Vercel URL (e.g. `https://olaibooks.vercel.app`).
+5. Go back to **Render → Environment** and set `FRONTEND_URL`, `WEB_APP_URL`, and `CORS_ORIGINS` to `https://olaibooks.vercel.app` (and redeploy Render once).
 
 ---
 

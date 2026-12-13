@@ -14,7 +14,7 @@ import { Avatar, Btn, EmptyState, Field, inputCls, Pill, relativeTime, SidePanel
 /* Admin session + API                                                 */
 /* ------------------------------------------------------------------ */
 
-const SESSION_KEY = 'ollaibooks_admin_session';
+const SESSION_KEY = 'olaibooks_admin_session';
 const ADMIN_API_BASE = `${(process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '')}/admin-bridge`;
 type AdminSession = { token: string; adminId: string; expiresAt: string };
 
