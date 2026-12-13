@@ -22,16 +22,3 @@ assert.ok(book.some((e) => e.id === 'w3'), 'cancelled bill keeps its website ord
 const filtered = filterOrderBook(book, { tab: 'website', query: '' });
 assert.deepEqual(filtered.map((e) => e.serialNo), [4, 2], 'S.No stays the same when filtering');
 console.log('ok  order book: single time-ordered S.No, no duplicates, stable under filters');
-
-// Imported shop orders go to the Shop tab, not Website, and say so when billed.
-{
-  const shopImport = { id: 'imp-shop-7', orderNumber: '7', orderDate: '2026-12-13T05:00:00.000Z', customer: { name: 'Walk-in customer' }, total: 90, items: [], website: { name: 'Shop · imported' }, channel: 'shop' };
-  const billed = { id: 's9', number: 'INV-9', date: '2026-12-13T12:00:00.000Z', customer: 'D', total: 80, items: [], websiteOrderId: 'imp-shop-8' };
-  const shopImport2 = { ...shopImport, id: 'imp-shop-8', orderNumber: '8' };
-  const b = buildOrderBook([billed], [...web, shopImport, shopImport2]);
-  assert.deepEqual(filterOrderBook(b, { tab: 'shop', query: '' }).map((e) => e.id).sort(), ['imp-shop-7', 's9']);
-  assert.ok(!filterOrderBook(b, { tab: 'website', query: '' }).some((e) => e.id.startsWith('imp-shop')), 'shop imports never on Website tab');
-  assert.equal(b.find((e) => e.id === 's9')!.sourceLabel, 'Shop import → billed');
-  assert.equal(b.find((e) => e.id === 'imp-shop-7')!.source, 'website', 'record type unchanged, so order actions still work');
-  console.log('ok  order book: imported shop orders sit under Shop');
-}

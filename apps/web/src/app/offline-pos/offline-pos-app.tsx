@@ -1239,7 +1239,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const ids = new Set(websiteOrders.map(order => String(order.id)));
     const known = knownWebsiteOrders.current;
     if (known && known.tenant === activeTenantId) {
-      const fresh = websiteOrders.filter(order => order.channel !== 'shop' && !known.ids.has(String(order.id)) && String(order.orderStatus || 'PENDING').toUpperCase() === 'PENDING');
+      const fresh = websiteOrders.filter(order => !known.ids.has(String(order.id)) && String(order.orderStatus || 'PENDING').toUpperCase() === 'PENDING');
       if (fresh.length) {
         playNewOrderChime();
         notify('info', `${fresh.length} new website order${fresh.length === 1 ? '' : 's'}`, fresh.map(order => order.orderNumber || order.id).slice(0, 5).join(', '), {
@@ -1600,12 +1600,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const pagedOrderBook = visibleOrderBook.slice(safeOrderPage * ORDERS_PAGE_SIZE, (safeOrderPage + 1) * ORDERS_PAGE_SIZE);
   /** Open "⋯" menu of the orders table: row key + screen position. */
   const [orderMenu, setOrderMenu] = React.useState<{ key: string; x: number; y: number; up: boolean } | null>(null);
-  // Imported shop orders (channel 'shop') sit with website orders until billed, but count as shop.
-  const onlineOrders = websiteOrders.filter(order => order.channel !== 'shop');
-  const importedShopOrders = websiteOrders.filter(order => order.channel === 'shop');
-  const todayWebsiteOrders = onlineOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today);
-  const dashWebsiteOrders = onlineOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0));
-  const dashShopImports = importedShopOrders.filter(order => !billNumberByWebsiteOrder.has(String(order.id)) && inDashPeriod(order.orderDate || order.createdAt || 0));
+  const todayWebsiteOrders = websiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today);
+  const dashWebsiteOrders = websiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0));
   const lowStockProducts = React.useMemo(() => inventory
     .filter(item => item.stock <= (item.lowStockAt ?? (item.unit?.toLowerCase() === 'kg' ? 2 : 5)))
     .map(item => ({ id: item.id, name: item.name, category: item.lastSupplier || 'Catalog & Stock', stock: item.stock, stockUnit: item.unit }))
@@ -4004,8 +4000,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="pos-metric-row pos-dashboard-metrics">
               <div className="pos-metric-card">
                 <div className="flex items-center justify-between gap-2"><span>Orders {dashLabel}</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--brand-blue-soft)] text-[var(--brand-blue)]"><ShoppingBag size={14} /></span></div>
-                <b>{dashSales.length + dashShopImports.length + dashWebsiteOrders.length}</b>
-                <small>{dashSales.length + dashShopImports.length} shop · {dashWebsiteOrders.length} website</small>
+                <b>{dashSales.length + dashWebsiteOrders.length}</b>
+                <small>{dashSales.length} shop · {dashWebsiteOrders.length} website</small>
               </div>
               <div className="pos-metric-card">
                 <div className="flex items-center justify-between gap-2"><span>Shop revenue {dashLabel}</span><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600"><IndianRupee size={14} /></span></div>
@@ -4088,7 +4084,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="pos-data-card">
                 <div className="pos-data-heading"><div><h2>Current order book</h2><span>Combined view · shop and website orders stay labelled by source</span></div><button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}>View all <span>→</span></button></div>
                 <div className="pos-card-body">
-                  {orderBook.slice(0, 6).length ? <div className="divide-y divide-slate-100">{orderBook.slice(0, 6).map(order => <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"><div className="min-w-0"><b className="text-slate-900" title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</b><span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${order.channel === 'shop' ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'bg-violet-50 text-violet-700'}`}>{order.channel === 'shop' ? 'SHOP' : 'WEBSITE'}</span><small className="mt-1 block truncate text-slate-500">{order.customerName} · {new Date(order.date).toLocaleString('en-IN')}</small>{order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-0.5 block text-[var(--brand-blue-hover)]">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}</div><b className="text-sm text-slate-900 tabular-nums">{money(order.total)}</b></div>)}</div> : (
+                  {orderBook.slice(0, 6).length ? <div className="divide-y divide-slate-100">{orderBook.slice(0, 6).map(order => <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"><div className="min-w-0"><b className="text-slate-900" title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</b><span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${order.source === 'shop' ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'bg-violet-50 text-violet-700'}`}>{order.source === 'shop' ? 'SHOP' : 'WEBSITE'}</span><small className="mt-1 block truncate text-slate-500">{order.customerName} · {new Date(order.date).toLocaleString('en-IN')}</small>{order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-0.5 block text-[var(--brand-blue-hover)]">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}</div><b className="text-sm text-slate-900 tabular-nums">{money(order.total)}</b></div>)}</div> : (
                     <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
                       <SyncCloudIllustration className="w-20 h-auto" />
                       <p className="text-xs text-slate-500">No orders saved yet. Start a bill to see live records here.</p>
@@ -4662,7 +4658,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               </div>
               <div className="pos-metric-card">
                 <span>Website orders</span>
-                <b>{onlineOrders.length}</b>
+                <b>{websiteOrders.length}</b>
                 <small>{pendingWebsiteUpdates.length ? `${pendingWebsiteUpdates.length} update queued offline` : online ? 'Connected live' : 'Offline cached copy'}</small>
               </div>
               <div className="pos-metric-card">
@@ -4760,7 +4756,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                               : { label: 'Paid', cls: 'done' }
                             : { label: webStatus.charAt(0) + webStatus.slice(1).toLowerCase(), cls: webStatusClass(webStatus).replace('pos-status-chip ', '') };
                           const subtitle = [
-                            order.source === 'website' ? (order.sourceLabel || 'Website') : sale?.websiteOrderId ? (order.linkedWebsiteOrder?.channel === 'shop' ? 'Imported shop order · billed' : 'Website bill') : 'Shop',
+                            order.source === 'website' ? (order.sourceLabel || 'Website') : sale?.websiteOrderId ? 'Website bill' : 'Shop',
                             `${order.items.length} item${order.items.length === 1 ? '' : 's'}`,
                             sale?.orderType ? `${sale.orderType}${sale.tableNumber ? ` · T${sale.tableNumber}` : ''}` : '',
                           ].filter(Boolean).join(' · ');
@@ -4888,8 +4884,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 {order.source === 'website' ? (
                                   <button type="button" className="text-sm font-bold text-violet-700 underline-offset-2 hover:underline" onClick={() => setWebsiteOrderDetails(order.raw)} title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</button>
                                 ) : <b className="text-sm text-slate-900" title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</b>}
-                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.channel === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>
-                                  {order.channel === 'website' ? 'Website' : 'Shop'}
+                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>
+                                  {order.source === 'website' ? 'Website' : 'Shop'}
                                 </span>
                                 {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
                                 {order.source === 'website' && (
@@ -6729,8 +6725,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
       {orderImportOpen && (
         <WebsiteOrderImportModal
-          defaultChannel={tab === 'shop-orders' ? 'shop' : 'website'}
           existingIds={new Set(importedWebsiteOrders.map(o => o.id))}
+          existingShopIds={new Set(sales.filter(s => s.id.startsWith('imp-sale-')).map(s => `imp-${s.id.slice('imp-sale-'.length)}`))}
+          defaultTarget={tab === 'shop-orders' ? 'shop' : 'website'}
           importedCount={importedWebsiteOrders.length}
           money={money}
           onConnect={() => { setOrderImportOpen(false); setTab('integrations'); }}
@@ -6738,10 +6735,65 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           onClearImported={() => {
             const count = importedWebsiteOrders.length;
             setImportedWebsiteOrders([]);
-            recordAudit('settings.updated', `Removed ${count} imported orders`);
+            recordAudit('settings.updated', `Removed ${count} imported website orders`);
             notify('info', 'Imported orders removed', `${count} order${count === 1 ? '' : 's'} removed from this device.`);
           }}
-          onImport={(orders, mode, channel) => {
+          onImport={(orders, mode, target) => {
+            if (target === 'shop') {
+              const converted: Sale[] = orders.map(order => {
+                const items: LineItem[] = order.items.map((item, idx) => ({
+                  productId: item.sku || `imp-item-${order.orderNumber}-${idx + 1}`,
+                  name: item.name,
+                  quantity: Number(item.quantity) || 1,
+                  price: Number(item.unitPrice) || 0,
+                  ...(item.sku ? { sku: item.sku } : {}),
+                  ...(item.note ? { note: item.note } : {}),
+                }));
+                const itemsTotal = roundMoney(items.reduce((sum, item) => sum + item.price * item.quantity, 0));
+                const deliveryCharge = Number(order.shipping) || 0;
+                const total = Number(order.total) || roundMoney(itemsTotal + deliveryCharge);
+                const paid = order.paymentStatus === 'PAID' ? total : 0;
+                const address = [order.customer.address, order.customer.city, order.customer.state].filter(Boolean).join(', ');
+                return {
+                  id: `imp-sale-${order.id.replace(/^imp-/, '')}`,
+                  number: order.orderNumber,
+                  date: order.orderDate,
+                  orderDate: order.orderDate,
+                  ...(order.deliveryDate ? { deliveryDate: order.deliveryDate } : {}),
+                  ...(address ? { deliveryAddress: address, customerAddress: address } : {}),
+                  customer: order.customer.name === 'Website customer' ? 'Walk-in customer' : order.customer.name,
+                  phone: order.customer.phone || '',
+                  items,
+                  subtotal: itemsTotal || Math.max(0, roundMoney(total - deliveryCharge)),
+                  discount: 0,
+                  taxRate: 0,
+                  gst: 0,
+                  ...(Boolean(shop.taxInclusive || shop.hideGstBreakup) ? { taxInclusive: true } : {}),
+                  ...(deliveryCharge > 0 ? { deliveryCharge } : {}),
+                  total,
+                  paid,
+                  balanceDue: Math.max(0, roundMoney(total - paid)),
+                  method: !order.paymentMethod || /^online$/i.test(order.paymentMethod) ? 'Cash' : order.paymentMethod,
+                  note: order.notes || '',
+                  pickup: '',
+                  orderType: 'Counter sale',
+                  ...(order.orderStatus === 'CANCELLED' ? { status: 'void' as const, voidReason: 'Cancelled in import' } : {}),
+                  sync: 'pending',
+                };
+              });
+              setSales(current => {
+                const byId = new Map(current.map(s => [s.id, s]));
+                for (const bill of converted) {
+                  if (mode === 'replace' || !byId.has(bill.id)) byId.set(bill.id, bill);
+                }
+                return Array.from(byId.values());
+              });
+              recordAudit('settings.updated', `Imported ${converted.length} shop orders from ${orders[0]?.importFile || 'file'}`);
+              notify('success', `${converted.length} shop order${converted.length === 1 ? '' : 's'} imported`, 'They are now in Orders → Shop and included in your shop revenue.');
+              setOrderImportOpen(false);
+              openOrderTab('shop-orders');
+              return;
+            }
             setImportedWebsiteOrders(current => {
               const byId = new Map(current.map(o => [o.id, o]));
               for (const order of orders) {
@@ -6753,11 +6805,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               }
               return Array.from(byId.values());
             });
-            const where = channel === 'shop' ? 'shop' : 'website';
-            recordAudit('settings.updated', `Imported ${orders.length} ${where} orders from ${orders[0]?.importFile || 'file'}`);
-            notify('success', `${orders.length} ${where} order${orders.length === 1 ? '' : 's'} imported`, `They are in Orders → ${channel === 'shop' ? 'Shop' : 'Website'}.`);
+            recordAudit('settings.updated', `Imported ${orders.length} website orders from ${orders[0]?.importFile || 'file'}`);
+            notify('success', `${orders.length} website order${orders.length === 1 ? '' : 's'} imported`, 'They are in Orders → Website.');
             setOrderImportOpen(false);
-            openOrderTab(channel === 'shop' ? 'shop-orders' : 'website-orders');
+            openOrderTab('website-orders');
           }}
         />
       )}

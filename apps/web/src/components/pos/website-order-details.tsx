@@ -49,7 +49,7 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
   );
 
   return (
-    <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${order?.channel === 'shop' ? 'Shop order' : 'Website order'} ${order?.orderNumber || ''}`} onClick={onClose}>
+    <div className="pos-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`Website order ${order?.orderNumber || ''}`} onClick={onClose}>
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl text-xs" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>

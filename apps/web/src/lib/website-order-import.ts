@@ -1,6 +1,5 @@
 /**
- * Import orders from a file (JSON, Excel .xlsx, or CSV) — works offline.
- * The same reader takes website orders and shop orders; `channel` says which.
+ * Import website orders from a file (JSON, Excel .xlsx, or CSV) — works offline.
  *
  * Accepts exports from Shopify, WooCommerce, custom websites or a hand-made
  * sheet. Columns are detected by name; rows that share an order number are
@@ -25,12 +24,9 @@ export interface ImportedWebsiteOrder {
   paymentMethod: string;
   notes?: string;
   source: 'Imported';
+  orderSource?: 'shop' | 'website';
   website: { name: string };
-  /** Where the order was taken: on the website, or in the shop (counter / phone / walk-in). Missing = website. */
-  channel?: OrderChannel;
 }
-
-export type OrderChannel = 'website' | 'shop';
 
 export interface ImportResult {
   orders: ImportedWebsiteOrder[];
@@ -203,6 +199,7 @@ const ALIASES: Record<string, string[]> = {
   shipping: ['shipping', 'shippingcharge', 'deliverycharge', 'deliveryfee', 'shippingtotal'],
   paymentStatus: ['paymentstatus', 'financialstatus', 'paid', 'payment'],
   orderStatus: ['orderstatus', 'fulfillmentstatus', 'status', 'deliverystatus'],
+  orderSource: ['ordersource', 'saleschannel', 'channel', 'source', 'billtype'],
   paymentMethod: ['paymentmethod', 'paymentgateway', 'gateway', 'paymentmode', 'paymenttype', 'paidvia', 'paymode', 'modeofpayment', 'paidby'],
   note: ['notes', 'note', 'message', 'instructions', 'specialinstructions', 'customernote', 'cakemessage', 'remarks'],
 };
@@ -279,6 +276,14 @@ function orderStatusOf(value: string): ImportedWebsiteOrder['orderStatus'] {
   return 'PENDING';
 }
 
+function orderSourceOf(value: string): 'shop' | 'website' | undefined {
+  const v = value.trim();
+  if (!v) return undefined;
+  if (/^(shop|pos|store|counter|offline|walk.?in|in.?store|retail|dine.?in|takeaway)$/i.test(v) || /\b(shop|pos|store|counter|walk.?in)\b/i.test(v)) return 'shop';
+  if (/^(web|website|online|shopify|woo|woocommerce|ecom|ecommerce)$/i.test(v) || /\b(web|website|online|shopify|woo)\b/i.test(v)) return 'website';
+  return undefined;
+}
+
 /** "Truffle cake x2, Brownie × 1" → items */
 function splitItemList(value: string) {
   return value.split(/\s*[,;\n|]\s*/).map((part) => part.trim()).filter(Boolean).map((part) => {
@@ -288,9 +293,8 @@ function splitItemList(value: string) {
   });
 }
 
-export function importIdFor(orderNumber: string, channel: OrderChannel = 'website') {
-  // Shop orders get their own ids so a shop #1001 never overwrites a website #1001.
-  return `imp-${channel === 'shop' ? 'shop-' : ''}${key(orderNumber) || 'order'}`;
+export function importIdFor(orderNumber: string) {
+  return `imp-${key(orderNumber) || 'order'}`;
 }
 
 /** Nested JSON order (has an items / line_items array) → flat rows */
@@ -326,8 +330,7 @@ function expandNested(row: Row): Row[] {
   }));
 }
 
-export function normaliseOrders(input: Row[], fileName: string, channel: OrderChannel = 'website'): ImportResult {
-  const isShop = channel === 'shop';
+export function normaliseOrders(input: Row[], fileName: string): ImportResult {
   const warnings: string[] = [];
   const rows = input.flatMap((row) => (row && typeof row === 'object' ? expandNested(row) : []));
   const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
@@ -344,10 +347,10 @@ export function normaliseOrders(input: Row[], fileName: string, channel: OrderCh
   for (const row of rows) {
     let orderNumber = text(get(row, 'orderNumber')).replace(/^#/, '');
     if (!orderNumber) { autoNumber += 1; orderNumber = `${fileName.replace(/\.[^.]+$/, '')}-${autoNumber}`; }
-    const id = importIdFor(orderNumber, channel);
+    const id = importIdFor(orderNumber);
     let order = groups.get(id);
     if (!order) {
-      const name = text(get(row, 'customer')) || [text(get(row, 'firstName')), text(get(row, 'lastName'))].filter(Boolean).join(' ') || (isShop ? 'Walk-in customer' : 'Website customer');
+      const name = text(get(row, 'customer')) || [text(get(row, 'firstName')), text(get(row, 'lastName'))].filter(Boolean).join(' ') || 'Website customer';
       const date = toIsoDate(get(row, 'date'));
       if (!date) warnings.push(`Order ${orderNumber}: no readable date, used today.`);
       order = {
@@ -371,11 +374,11 @@ export function normaliseOrders(input: Row[], fileName: string, channel: OrderCh
         shipping: money(get(row, 'shipping')) || undefined,
         paymentStatus: paymentStatusOf(text(get(row, 'paymentStatus'))),
         orderStatus: orderStatusOf(text(get(row, 'orderStatus'))),
-        paymentMethod: text(get(row, 'paymentMethod')) || (isShop ? 'Cash' : 'Online'),
+        paymentMethod: text(get(row, 'paymentMethod')) || 'Online',
         notes: text(get(row, 'note')) || undefined,
         source: 'Imported',
-        website: { name: isShop ? 'Shop · imported' : 'Imported' },
-        channel,
+        orderSource: orderSourceOf(text(get(row, 'orderSource'))),
+        website: { name: 'Imported' },
       };
       groups.set(id, order);
     }
@@ -395,7 +398,7 @@ export function normaliseOrders(input: Row[], fileName: string, channel: OrderCh
   const orders = Array.from(groups.values()).map((order) => {
     const itemsSum = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
     if (!order.total) order.total = Math.round((itemsSum + (order.shipping || 0)) * 100) / 100;
-    if (!order.items.length) order.items = [{ name: isShop ? 'Shop order' : 'Website order', quantity: 1, unitPrice: order.total }];
+    if (!order.items.length) order.items = [{ name: 'Website order', quantity: 1, unitPrice: order.total }];
     // Spread the total over items without prices so invoices still add up
     const unpriced = order.items.filter((item) => !item.unitPrice);
     if (unpriced.length && order.total > itemsSum) {
@@ -410,7 +413,7 @@ export function normaliseOrders(input: Row[], fileName: string, channel: OrderCh
   return { orders, rowsRead: rows.length, warnings: warnings.slice(0, 20), detectedColumns: Object.entries(columns).map(([field, header]) => `${field} ← ${header}`) };
 }
 
-export async function importWebsiteOrdersFromFile(file: File, channel: OrderChannel = 'website'): Promise<ImportResult> {
+export async function importWebsiteOrdersFromFile(file: File): Promise<ImportResult> {
   const rows = await readOrderFile(file);
-  return normaliseOrders(rows, file.name, channel);
+  return normaliseOrders(rows, file.name);
 }

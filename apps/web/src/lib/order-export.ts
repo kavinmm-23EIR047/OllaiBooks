@@ -152,8 +152,8 @@ export async function exportOrdersPdfReport(
     if (isVoidEntry(entry)) return sum;
     return sum + (Number(entry.total) || 0);
   }, 0);
-  const shopCount = entries.filter(e => e.channel === 'shop').length;
-  const websiteCount = entries.filter(e => e.channel === 'website').length;
+  const shopCount = entries.filter(e => e.source === 'shop').length;
+  const websiteCount = entries.filter(e => e.source === 'website').length;
 
   // Top accent bar
   doc.setFillColor(0, 102, 255);
