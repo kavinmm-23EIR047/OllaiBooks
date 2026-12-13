@@ -185,14 +185,14 @@ jobs:
             return 1
           }
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > /tmp/ollaibooks-release.keystore
+            echo "$KEYSTORE_B64" | base64 --decode > /tmp/olaibooks-release.keystore
             gradle_build assembleRelease \
-              -Pandroid.injected.signing.store.file=/tmp/ollaibooks-release.keystore \
+              -Pandroid.injected.signing.store.file=/tmp/olaibooks-release.keystore \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
               -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$KEY_PASS"
             cp app/build/outputs/apk/release/app-release.apk ../OlaiBooks.apk
-            rm -f /tmp/ollaibooks-release.keystore
+            rm -f /tmp/olaibooks-release.keystore
           else
             gradle_build assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../OlaiBooks.apk

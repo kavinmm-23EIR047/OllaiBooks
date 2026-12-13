@@ -73,7 +73,7 @@ function safeSegment(value, fallback) {
 }
 
 function dataPaths(business) {
-  const root = path.join(app.getPath('documents'), 'ollaiBooks', safeSegment(business, 'My Business'));
+  const root = path.join(app.getPath('documents'), 'OlaiBooks', safeSegment(business, 'My Business'));
   return {
     root,
     invoices: path.join(root, 'Invoices'),

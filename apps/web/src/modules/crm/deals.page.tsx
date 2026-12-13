@@ -28,9 +28,9 @@ export function DealsPage() {
   const [error, setError] = React.useState('');
 
   React.useEffect(() => {
-    try { const v = localStorage.getItem('ollaibooks_deals_view'); if (v === 'list' || v === 'kanban') setView(v); } catch { /* ignore */ }
+    try { const v = localStorage.getItem('olaibooks_deals_view') || localStorage.getItem('ollaibooks_deals_view'); if (v === 'list' || v === 'kanban') setView(v); } catch { /* ignore */ }
   }, []);
-  React.useEffect(() => { try { localStorage.setItem('ollaibooks_deals_view', view); } catch { /* ignore */ } }, [view]);
+  React.useEffect(() => { try { localStorage.setItem('olaibooks_deals_view', view); } catch { /* ignore */ } }, [view]);
   React.useEffect(() => {
     if (params?.get('new')) { setDraft(EMPTY); setPanel({ mode: 'create' }); }
     const open = params?.get('open');

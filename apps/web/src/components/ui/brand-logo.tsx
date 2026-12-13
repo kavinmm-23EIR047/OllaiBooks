@@ -4,7 +4,7 @@
 export function BrandLogo({ className = 'h-8 w-8' }: { className?: string }) {
   return (
     <img
-      src="/ollaibooks-logo.png"
+      src="/olaibooks-logo.png"
       alt="OlaiBooks"
       width={64}
       height={64}

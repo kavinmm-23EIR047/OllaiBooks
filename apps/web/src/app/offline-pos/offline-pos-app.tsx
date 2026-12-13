@@ -273,7 +273,8 @@ export interface Shop {
 }
 
 
-const STORAGE_CONSENT_KEY = 'ollaibooks:storage-consent';
+const STORAGE_CONSENT_KEY = 'olaibooks:storage-consent';
+const LEGACY_STORAGE_CONSENT_KEY = 'ollaibooks:storage-consent';
 
 /** True when this app can write backup/invoice files to the device's folders. */
 /**
@@ -704,7 +705,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   // One-time "Allow" on this device: protected storage + automatic backup files.
   const [storageConsent, setStorageConsent] = React.useState<'granted' | 'later' | null>(() => {
     if (typeof window === 'undefined') return null;
-    try { const v = localStorage.getItem(STORAGE_CONSENT_KEY); return v === 'granted' || v === 'later' ? v : null; } catch { return null; }
+    try { const v = localStorage.getItem(STORAGE_CONSENT_KEY) ?? localStorage.getItem(LEGACY_STORAGE_CONSENT_KEY); return v === 'granted' || v === 'later' ? v : null; } catch { return null; }
   });
   const [installEnvironment, setInstallEnvironment] = React.useState<'checking' | 'installed' | 'ios-browser' | 'browser'>('checking');
   const [installPrompt, setInstallPrompt] = React.useState<(Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }) | null>(null);
@@ -864,9 +865,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   React.useEffect(() => {
     try {
-      const savedTpl = localStorage.getItem('ollaibooks_invoice_template') as InvoiceTemplateId | null;
-      const savedWidth = localStorage.getItem('ollaibooks_paper_width') as ThermalPaperWidth | null;
-      const savedAuto = localStorage.getItem('ollaibooks_auto_print') as 'none' | 'bill' | 'kot-and-bill' | null;
+      const savedTpl = (localStorage.getItem('olaibooks_invoice_template') ?? localStorage.getItem('ollaibooks_invoice_template')) as InvoiceTemplateId | null;
+      const savedWidth = (localStorage.getItem('olaibooks_paper_width') ?? localStorage.getItem('ollaibooks_paper_width')) as ThermalPaperWidth | null;
+      const savedAuto = (localStorage.getItem('olaibooks_auto_print') ?? localStorage.getItem('ollaibooks_auto_print')) as 'none' | 'bill' | 'kot-and-bill' | null;
       if (savedTpl === 'thermal' || savedTpl === 'classic-gst' || savedTpl === 'modern-gst') setInvoiceTemplate(savedTpl);
       if (savedWidth === '80mm' || savedWidth === '58mm') setPaperWidth(savedWidth);
       if (savedAuto === 'none' || savedAuto === 'bill' || savedAuto === 'kot-and-bill') setAutoPrintOnComplete(savedAuto);
@@ -875,9 +876,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   React.useEffect(() => {
     try {
-      localStorage.setItem('ollaibooks_invoice_template', invoiceTemplate);
-      localStorage.setItem('ollaibooks_paper_width', paperWidth);
-      localStorage.setItem('ollaibooks_auto_print', autoPrintOnComplete);
+      localStorage.setItem('olaibooks_invoice_template', invoiceTemplate);
+      localStorage.setItem('olaibooks_paper_width', paperWidth);
+      localStorage.setItem('olaibooks_auto_print', autoPrintOnComplete);
     } catch { /* ignore storage errors */ }
   }, [invoiceTemplate, paperWidth, autoPrintOnComplete]);
 
@@ -2863,7 +2864,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       }
       setLastBackupAt(at);
       setLocalBackupError(null);
-      // Refresh the readable Excel copies in Documents/ollaiBooks/<Business>/Data.
+      // Refresh the readable Excel copies in Documents/OlaiBooks/<Business>/Data.
       if (bridge.saveDataFiles) {
         try {
           const dataResult = await bridge.saveDataFiles({ business: shop.name, files: buildLocalDataFiles({ sales, products, purchases, inventory }) });
@@ -2933,7 +2934,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
   // Desktop paths + mobile files + signed-in account details for the "Account, Data & Help" tab
   React.useEffect(() => {
-    try { setAccount(JSON.parse(sessionStorage.getItem('ollaibooks_account') || 'null')); } catch { setAccount(null); }
+    try { setAccount(JSON.parse(sessionStorage.getItem('olaibooks_account') || sessionStorage.getItem('ollaibooks_account') || 'null')); } catch { setAccount(null); }
     const bridge = getDesktopBridge();
     if (bridge) void bridge.getPaths(shop.name).then(setDesktopPaths).catch(() => setDesktopPaths(null));
     void refreshMobileFiles();
@@ -5206,7 +5207,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <div><b>Encrypted vault on this phone (active)</b><code>{storageMode === 'indexeddb' ? 'App storage · AES-256 encrypted database' : 'App storage · local storage'}</code><small>{sales.length} bills, {products.length} products, {websiteOrders.length} cached website orders.</small></div>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>Invoice files</b><code>{`Documents/OlaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/ollaiBooks/{folder}/Invoices.</small></div>
+                      <div><b>Invoice files</b><code>{`Documents/OlaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/OlaiBooks/{folder}/Invoices.</small></div>
                     </div>
                   </>
                 ) : (
@@ -5237,7 +5238,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 ) : isAndroidApp() ? (
                   <div className="space-y-2.5">
                     <div className="pos-path-row">
-                      <div><b>Backups on this phone</b><code>{`Documents/OlaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/ollaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
+                      <div><b>Backups on this phone</b><code>{`Documents/OlaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/OlaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -5302,7 +5303,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <button type="button" className="pos-primary-action" onClick={() => void exportBackup({ silent: false })}><Download size={14} /> Back up now</button>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\OlaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OlaiBooks › {folder} › Backups · Mac: ~/Documents/ollaiBooks/{folder}/Backups</small></div>
+                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\OlaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OlaiBooks › {folder} › Backups · Mac: ~/Documents/OlaiBooks/{folder}/Backups</small></div>
                     </div>
                   </>
                 )}

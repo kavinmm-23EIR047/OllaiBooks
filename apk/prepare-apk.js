@@ -15,10 +15,10 @@ const wwwDir = path.join(apkDir, 'www');
 const POS_PUBLIC_FILES = [
   'offline.html',
   'manifest.webmanifest',
-  'ollaibooks-logo.png',
-  'ollaibooks-icon-192.png',
-  'ollaibooks-icon-512.png',
-  'ollaibooks-maskable-512.png',
+  'olaibooks-logo.png',
+  'olaibooks-icon-192.png',
+  'olaibooks-icon-512.png',
+  'olaibooks-maskable-512.png',
   'apple-touch-icon.png',
   'sw.js',
 ];
@@ -68,7 +68,7 @@ const indexHtml = `<!doctype html>
   </head>
   <body>
     <main>
-      <img src="./ollaibooks-logo.png" alt="OlaiBooks" />
+      <img src="./olaibooks-logo.png" alt="OlaiBooks" />
       <h1>OlaiBooks Offline POS</h1>
       <p>Connecting to your billing counter workspace...</p>
       <a href="${serverUrl}">Open POS Counter</a>

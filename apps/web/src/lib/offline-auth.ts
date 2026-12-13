@@ -11,7 +11,8 @@ type ActiveDeviceLease = {
 
 // Keep this storage key stable so existing device data is preserved.
 const STORE = 'billdesk:offline-identities:v1';
-const ACTIVE_LEASE_KEY = 'ollaibooks:active-device-lease:v1';
+const ACTIVE_LEASE_KEY = 'olaibooks:active-device-lease:v1';
+const LEGACY_ACTIVE_LEASE_KEY = 'ollaibooks:active-device-lease:v1';
 const SESSION_FLAG = 'billdesk_pos_auth';
 const ITERATIONS = 310000;
 // Allowed backwards clock drift before we suspect the device date was changed.
@@ -23,7 +24,7 @@ let pendingOnlineCredentials: { email: string; password: string } | null = null;
 
 function readActiveLease(): ActiveDeviceLease | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(ACTIVE_LEASE_KEY) || 'null');
+    const raw = JSON.parse(localStorage.getItem(ACTIVE_LEASE_KEY) || localStorage.getItem(LEGACY_ACTIVE_LEASE_KEY) || 'null');
     if (!raw || raw.version !== 1 || !raw.workspace?.tenantId || !Number.isFinite(raw.expiresAt)) return null;
     return raw as ActiveDeviceLease;
   } catch {
@@ -122,7 +123,7 @@ export async function loginOffline(emailInput: string, password: string) {
       sessionStorage.setItem(SESSION_FLAG, 'offline');
       sessionStorage.setItem('billdesk_pos_offline_expires_at', String(identity.expiresAt));
       sessionStorage.removeItem('billpilot_jwt_token');
-      sessionStorage.setItem('ollaibooks_account', JSON.stringify({
+      sessionStorage.setItem('olaibooks_account', JSON.stringify({
         email: identity.user?.email || identity.email,
         name: [identity.user?.firstName, identity.user?.lastName].filter(Boolean).join(' '),
         mode: 'offline',
@@ -158,6 +159,7 @@ export function clearPosSession() {
   sessionStorage.removeItem('billpilot_jwt_token');
   sessionStorage.removeItem('billpilot_workspaces');
   sessionStorage.removeItem('billpilot_active_tenant_id');
+  sessionStorage.removeItem('olaibooks_account');
   sessionStorage.removeItem('ollaibooks_account');
 }
 
@@ -165,6 +167,7 @@ export function clearPosSession() {
 export function revokeDeviceLease() {
   try {
     localStorage.removeItem(ACTIVE_LEASE_KEY);
+    localStorage.removeItem(LEGACY_ACTIVE_LEASE_KEY);
     localStorage.removeItem(STORE);
   } catch {
     /* ignore */
@@ -212,7 +215,7 @@ export async function upgradeOfflineSessionToOnline(): Promise<boolean> {
     sessionStorage.setItem('billpilot_jwt_token', data.token);
     sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces));
     sessionStorage.setItem('billpilot_active_tenant_id', workspace.tenantId);
-    sessionStorage.setItem('ollaibooks_account', JSON.stringify({
+    sessionStorage.setItem('olaibooks_account', JSON.stringify({
       email: data.user?.email || email,
       name: [data.user?.firstName, data.user?.lastName].filter(Boolean).join(' '),
       mode: 'online',

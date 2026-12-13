@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: ollaibooks-api
+    name: olaibooks-api
     runtime: node
     plan: free
     rootDir: apps/api
@@ -29,6 +29,6 @@ services:
       - key: CORS_ORIGINS
         sync: false
       - key: ADMIN_ID
-        value: ollaibooks-admin
+        value: olaibooks-admin
       - key: ADMIN_PASSWORD
         sync: false

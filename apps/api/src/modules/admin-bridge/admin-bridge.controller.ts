@@ -86,7 +86,7 @@ export class AdminBridgeController {
   }
 
   private adminSecret() {
-    return `${this.config.getOrThrow<string>('JWT_SECRET')}::ollaibooks-admin-console`;
+    return `${this.config.getOrThrow<string>('JWT_SECRET')}::olaibooks-admin-console`;
   }
 
   private safeEqual(a: string, b: string) {

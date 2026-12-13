@@ -39,7 +39,8 @@ const DATABASE_VERSION = 2;
 const OBJECT_STORE = 'workspaces';
 const VAULT_KEY_STORE = 'vault_keys';
 const LEGACY_STORE = 'billdesk:offline-pos:v1';
-const PIN_STORAGE_PREFIX = 'ollaibooks:offline-pin:v1:';
+const PIN_STORAGE_PREFIX = 'olaibooks:offline-pin:v1:';
+const LEGACY_PIN_STORAGE_PREFIX = 'ollaibooks:offline-pin:v1:';
 
 type EncryptedEnvelope = {
   encrypted: true;
@@ -339,13 +340,13 @@ export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: stri
 
 // Offline Counter PIN Lock Helpers (Salted SHA-256)
 export async function hashOfflinePin(pin: string, tenantId: string): Promise<string> {
-  return sha256Hex(`ollaibooks-pin:${tenantId}:${pin.trim()}`);
+  return sha256Hex(`olaibooks-pin:${tenantId}:${pin.trim()}`);
 }
 
 export function getOfflinePinHash(tenantId: string): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return localStorage.getItem(`${PIN_STORAGE_PREFIX}${tenantId}`);
+    return localStorage.getItem(`${PIN_STORAGE_PREFIX}${tenantId}`) ?? localStorage.getItem(`${LEGACY_PIN_STORAGE_PREFIX}${tenantId}`);
   } catch {
     return null;
   }
@@ -354,19 +355,29 @@ export function getOfflinePinHash(tenantId: string): string | null {
 export async function setOfflineCounterPin(tenantId: string, pin: string | null): Promise<void> {
   if (typeof window === 'undefined') return;
   const storageKey = `${PIN_STORAGE_PREFIX}${tenantId}`;
+  const legacyKey = `${LEGACY_PIN_STORAGE_PREFIX}${tenantId}`;
   if (!pin || !pin.trim()) {
     localStorage.removeItem(storageKey);
+    localStorage.removeItem(legacyKey);
     return;
   }
   const hashed = await hashOfflinePin(pin, tenantId);
   localStorage.setItem(storageKey, hashed);
+  localStorage.removeItem(legacyKey);
 }
 
 export async function verifyOfflineCounterPin(tenantId: string, pin: string): Promise<boolean> {
-  const stored = getOfflinePinHash(tenantId);
-  if (!stored) return true;
-  const candidate = await hashOfflinePin(pin, tenantId);
-  return candidate === stored;
+  if (typeof window === 'undefined') return true;
+  const primary = localStorage.getItem(`${PIN_STORAGE_PREFIX}${tenantId}`);
+  if (primary) {
+    return (await hashOfflinePin(pin, tenantId)) === primary;
+  }
+  const legacy = localStorage.getItem(`${LEGACY_PIN_STORAGE_PREFIX}${tenantId}`);
+  if (!legacy) return true;
+  const legacyCandidate = await sha256Hex(`ollaibooks-pin:${tenantId}:${pin.trim()}`);
+  if (legacyCandidate !== legacy) return false;
+  await setOfflineCounterPin(tenantId, pin);
+  return true;
 }
 
 /**
