@@ -465,7 +465,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const rows = breakup.lines.map((line, i) => `
     <tr>
       <td class="c-no">${i + 1}</td>
-      <td class="c-name">${escapeHtml(line.name)}${line.hsn ? `<div class="item-sub">HSN ${escapeHtml(line.hsn)}</div>` : ''}</td>
+      <td class="c-name">${escapeHtml(line.name)}${line.note ? `<div class="item-sub">“${escapeHtml(line.note)}”</div>` : ''}${line.hsn ? `<div class="item-sub">HSN ${escapeHtml(line.hsn)}</div>` : ''}</td>
       <td class="c-qty">${escapeHtml(Number(line.quantity.toFixed(3)))}</td>
       <td class="c-num">${num(line.rate)}</td>
       <td class="c-num">${num(line.gross)}</td>

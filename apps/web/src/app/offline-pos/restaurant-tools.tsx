@@ -218,7 +218,7 @@ export function ItemOptionsModal({
   onAdd,
   onClose,
 }: {
-  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string; weight?: string };
+  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string; weight?: string; category?: string };
   money: (value: number) => string;
   onAdd: (item: ConfiguredItem) => void;
   onClose: () => void;
@@ -231,6 +231,8 @@ export function ItemOptionsModal({
   const [quantity, setQuantity] = React.useState(1);
 
   const variant = variants[variantIndex];
+  // Cakes take a message (printed on the bill and kitchen ticket), like the website's "Message on cake".
+  const isCake = /cake|bento/i.test(`${product.category || ''} ${product.name}`);
   const chosenAddons = addons.filter((_, index) => picked.has(index));
   const unitPrice = round2((variant ? variant.price : product.price) + chosenAddons.reduce((sum, a) => sum + a.price, 0));
   // e.g. "Sweetheart 250g (Choco Truffle)" or "Black Forest (1kg)": the bill shows exactly what was sold.
@@ -286,8 +288,8 @@ export function ItemOptionsModal({
         )}
 
         <label className="pos-rt-group">
-          <span>Note for kitchen <small>(optional)</small></span>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} placeholder="e.g. less spicy, no onion" autoFocus={!variants.length && !addons.length} />
+          <span>{isCake ? 'Message on cake' : 'Note for kitchen'} <small>(optional{isCake ? ' · up to 50 letters' : ''})</small></span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={isCake ? 50 : 120} placeholder={isCake ? 'e.g. Happy Birthday Riya' : 'e.g. less spicy, no onion'} autoFocus={!variants.length && !addons.length} />
         </label>
 
         <div className="pos-rt-modal-foot">
