@@ -457,6 +457,16 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const address = sale.deliveryAddress || sale.customerAddress || '';
   const balanceDue = saleBalanceDue(sale);
   const preorder = isPreorderSale(sale);
+  const deliveryCharge = Number(sale.deliveryCharge || 0);
+  const convenienceFee = Number(sale.convenienceFee || 0);
+  const expectedTotal = round2(
+    breakup.totals.gross
+      - breakup.totals.discount
+      + (kind.taxable ? breakup.totals.tax : 0)
+      + deliveryCharge
+      + convenienceFee,
+  );
+  const roundOff = round2(Number(sale.total || 0) - expectedTotal);
 
   return `
     <div class="receipt">
@@ -491,8 +501,9 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ${kind.taxable && sale.taxRate > 0 ? (sale.isInterstate
           ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(breakup.totals.igst)}</span></div>`
           : `<div><span>CGST @ ${halfRate}</span><span>${num(breakup.totals.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(breakup.totals.sgst)}</span></div>`) : ''}
-        ${Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${num(Number(sale.deliveryCharge || 0))}</span></div>` : ''}
-        ${Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${num(Number(sale.convenienceFee || 0))}</span></div>` : ''}
+        ${deliveryCharge > 0 ? `<div><span>Delivery Charge</span><span>${num(deliveryCharge)}</span></div>` : ''}
+        ${convenienceFee > 0 ? `<div><span>Convenience Fee</span><span>${num(convenienceFee)}</span></div>` : ''}
+        ${Math.abs(roundOff) >= 0.005 ? `<div><span>Round Off</span><span>${roundOff > 0 ? '+' : '−'}${num(Math.abs(roundOff))}</span></div>` : ''}
         <div class="grand"><span>TOTAL</span><span>${formatInr(sale.total)}</span></div>
         ${preorder ? `
           <div><span>Advance Paid (${escapeHtml(sale.method)})</span><b>${formatInr(sale.paid)}</b></div>
@@ -930,13 +941,14 @@ export function printKotAndBill(
 export function websiteOrderToPrintableSale(order: any): PrintableSale {
   const raw = (order?.rawPayload && typeof order.rawPayload === 'object' ? order.rawPayload : {}) as Record<string, any>;
   const sentCustomer = (raw.customer && typeof raw.customer === 'object' ? raw.customer : {}) as Record<string, any>;
+  const rawPayloadItems = Array.isArray(raw.items) ? raw.items : [];
   const items = Array.isArray(order?.items)
-    ? order.items.map((item: any) => ({
+    ? order.items.map((item: any, idx: number) => ({
         productId: item.productId || item.id,
         name: String(item.name || 'Item'),
         quantity: Number(item.quantity || 1),
         price: Number(item.unitPrice ?? item.price ?? 0),
-        hsn: item.hsn || item.hsnCode || item.product?.hsnCode || '',
+        hsn: item.hsn || item.hsnCode || item.product?.hsnCode || rawPayloadItems[idx]?.hsnCode || '',
         unit: item.unit || 'pcs',
         note: item.note,
       }))

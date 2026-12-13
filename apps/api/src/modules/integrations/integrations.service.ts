@@ -302,8 +302,14 @@ export class IntegrationsService {
           // A matched product keeps the shop's own price (the website cannot
           // change it); an unmatched line uses the price the website sent.
           const rawUnitPrice = product ? product.unitPrice : roundMoney(amount(item.unitPrice));
-          const taxRate = product ? product.taxRate : amount(item.taxRate ?? 0);
-          const isInclusive = product ? Boolean(product.isTaxInclusive) : Boolean(item.taxInclusive ?? payload.taxInclusive);
+          const matchesWebsitePrice = item.unitPrice !== undefined && roundMoney(amount(item.unitPrice)).equals(rawUnitPrice);
+          const requestedInclusive = Boolean(item.taxInclusive ?? payload.taxInclusive);
+          const isInclusive = product
+            ? Boolean(product.isTaxInclusive || (requestedInclusive && matchesWebsitePrice))
+            : requestedInclusive;
+          const taxRate = product
+            ? (product.taxRate.gt(0) ? product.taxRate : (isInclusive && item.taxRate !== undefined ? amount(item.taxRate) : product.taxRate))
+            : amount(item.taxRate ?? 0);
           let lineSubtotal: Prisma.Decimal;
           let lineTax: Prisma.Decimal;
           let storedUnitPrice: Prisma.Decimal;
