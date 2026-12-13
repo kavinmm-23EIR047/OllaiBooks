@@ -64,6 +64,8 @@ export interface PrintableSale {
   tableNumber?: string;
   placeOfSupply?: string;
   isInterstate?: boolean;
+  /** Item prices on this bill include GST: tax is taken out of each line, not added. */
+  taxInclusive?: boolean;
   sync?: 'pending' | 'synced';
 }
 
@@ -237,6 +239,7 @@ export function computeGstBreakup(sale: PrintableSale): GstBreakup {
   const discount = Math.min(gross, Math.max(0, Number(sale.discount || 0)));
   const taxRate = Math.max(0, Number(sale.taxRate || 0));
   const interstate = Boolean(sale.isInterstate);
+  const inclusive = Boolean(sale.taxInclusive);
 
   let discountLeft = round2(discount);
   let taxLeft = round2(Number(sale.gst || 0));
@@ -247,8 +250,9 @@ export function computeGstBreakup(sale: PrintableSale): GstBreakup {
     const lineGross = round2(Number(item.price || 0) * Number(item.quantity || 0));
     const lineDiscount = isLast ? discountLeft : round2(gross ? (discount * lineGross) / gross : 0);
     discountLeft = round2(discountLeft - lineDiscount);
-    const taxable = round2(lineGross - lineDiscount);
-    const tax = isLast ? taxLeft : round2((taxable * taxRate) / 100);
+    const net = round2(lineGross - lineDiscount);
+    const tax = isLast ? taxLeft : round2(inclusive ? (net * taxRate) / (100 + taxRate) : (net * taxRate) / 100);
+    const taxable = inclusive ? round2(net - tax) : net;
     taxLeft = round2(taxLeft - tax);
     const cgst = interstate ? 0 : (isLast ? cgstLeft : round2(tax / 2));
     cgstLeft = round2(cgstLeft - cgst);
@@ -430,24 +434,43 @@ function buildKotSectionHtml(order: any, shopName?: string) {
 /* Thermal receipt (58mm / 80mm)                                       */
 /* ------------------------------------------------------------------ */
 
+function receiptDate(date: string) {
+  const d = parseDate(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const month = d.toLocaleDateString('en-IN', { month: 'short' });
+  return `${String(d.getDate()).padStart(2, '0')}/${month}/${d.getFullYear()}`;
+}
+
+function receiptTime(date: string) {
+  if (isDateOnly(date)) return '';
+  const d = parseDate(date);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const kind = documentKind(sale, shop);
   const breakup = computeGstBreakup(sale);
   const placeOfSupply = resolvePlaceOfSupply(sale, shop);
   const logo = safeLogo(shop.logo);
   const stateLine = supplierStateLine(shop);
+  const title = kind.title === 'CASH MEMO' ? 'CASH BILL' : kind.title;
+  const t = breakup.totals;
+  const totalQty = breakup.lines.reduce((acc, line) => acc + Number(line.quantity || 0), 0);
+  const extraCharges = round2(Number(sale.deliveryCharge || 0) + Number(sale.convenienceFee || 0));
+  const roundOff = round2(Number(sale.total || 0) - (t.taxable + t.tax + extraCharges));
 
-  const rows = breakup.lines.map((line) => `
+  const rows = breakup.lines.map((line, i) => `
     <tr>
-      <td>
-        <div class="item-name">${escapeHtml(line.name)}</div>
-        <div class="item-sub">${escapeHtml(line.quantity)} ${escapeHtml(line.unit)} × ${num(line.rate)}${line.hsn ? ` · HSN ${escapeHtml(line.hsn)}` : ''}</div>
-      </td>
-      <td class="right">${num(line.gross)}</td>
+      <td class="c-no">${i + 1}</td>
+      <td class="c-name">${escapeHtml(line.name)}${line.hsn ? `<div class="item-sub">HSN ${escapeHtml(line.hsn)}</div>` : ''}</td>
+      <td class="c-qty">${escapeHtml(Number(line.quantity.toFixed(3)))}</td>
+      <td class="c-num">${num(line.rate)}</td>
+      <td class="c-num">${num(line.gross)}</td>
     </tr>
   `).join('');
 
-  const taxTable = kind.taxable && breakup.totals.tax > 0 ? `
+  const taxTable = kind.taxable && t.tax > 0 ? `
     <table class="tax-mini">
       <thead><tr><th>GST%</th><th class="right">Taxable</th>${sale.isInterstate ? '<th class="right">IGST</th>' : '<th class="right">CGST</th><th class="right">SGST</th>'}</tr></thead>
       <tbody>${breakup.rateSummary.map((r) => `<tr><td>${formatRate(r.taxRate)}</td><td class="right">${num(r.taxable)}</td>${sale.isInterstate ? `<td class="right">${num(r.igst)}</td>` : `<td class="right">${num(r.cgst)}</td><td class="right">${num(r.sgst)}</td>`}</tr>`).join('')}</tbody>
@@ -457,24 +480,29 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const address = sale.deliveryAddress || sale.customerAddress || '';
   const balanceDue = saleBalanceDue(sale);
   const preorder = isPreorderSale(sale);
+  const customer = safeCustomerName(sale.customer);
+  const billDate = sale.orderDate || sale.date;
+  const time = receiptTime(sale.date);
 
   return `
     <div class="receipt">
       <header>
         ${logo ? `<img class="logo" src="${logo}" alt="">` : ''}
         <h1>${escapeHtml(shop.name)}</h1>
-        ${shop.address ? `<p>${escapeHtml(shop.address)}</p>` : ''}
-        ${shop.phone ? `<p>Ph: ${escapeHtml(shop.phone)}</p>` : ''}
-        ${shop.gstin ? `<p class="strong">GSTIN: ${escapeHtml(shop.gstin)}</p>` : ''}
+        ${shop.address ? `<p class="addr">${escapeHtml(shop.address)}</p>` : ''}
+        ${shop.phone ? `<p>MOB-${escapeHtml(shop.phone)}</p>` : ''}
+        ${shop.gstin ? `<p>GSTIN: ${escapeHtml(shop.gstin)}</p>` : ''}
         ${stateLine ? `<p>${escapeHtml(stateLine)}</p>` : ''}
         ${shop.fssai ? `<p>FSSAI: ${escapeHtml(shop.fssai)}</p>` : ''}
-        <div class="doc-title">${kind.title}</div>
       </header>
+      <div class="title-rule"><span>${title}</span></div>
+      <div class="inv-row">
+        <div class="inv-no">Inv.No. : <b>${escapeHtml(sale.number)}</b></div>
+        <div class="inv-date"><span>${preorder ? 'Booked' : 'Date'} : ${escapeHtml(receiptDate(billDate))}</span>${time ? `<span>Time : ${escapeHtml(time)}</span>` : ''}</div>
+      </div>
       <div class="meta">
-        <div><span>Bill No</span><b>${escapeHtml(sale.number)}</b></div>
-        <div><span>${preorder ? 'Booked' : 'Date'}</span><span>${escapeHtml(formatDate(sale.orderDate || sale.date))} ${escapeHtml(formatTime(sale.date))}</span></div>
-        ${sale.deliveryDate ? `<div><span>Delivery Date</span><b>${escapeHtml(formatDate(sale.deliveryDate))}</b></div>` : ''}
-        <div><span>Customer</span><span>${escapeHtml(safeCustomerName(sale.customer))}</span></div>
+        ${sale.deliveryDate ? `<div><span>Delivery Date</span><b>${escapeHtml(receiptDate(sale.deliveryDate))}</b></div>` : ''}
+        ${customer !== 'Walk-in customer' ? `<div><span>Customer</span><span>${escapeHtml(customer)}</span></div>` : ''}
         ${sale.phone ? `<div><span>Mobile</span><span>${escapeHtml(sale.phone)}</span></div>` : ''}
         ${address ? `<div><span>Address</span><span>${escapeHtml(address)}</span></div>` : ''}
         ${sale.customerGstin ? `<div><span>Cust. GSTIN</span><span>${escapeHtml(sale.customerGstin)}</span></div>` : ''}
@@ -482,40 +510,47 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ${sale.orderType ? `<div><span>Order</span><b>${escapeHtml(sale.orderType)}${sale.tableNumber ? ` · Table ${escapeHtml(sale.tableNumber)}` : ''}</b></div>` : ''}
       </div>
       <table class="items">
-        <thead><tr><th>Item</th><th class="right">Amount</th></tr></thead>
+        <thead><tr><th class="c-no">No</th><th class="c-name">NAME OF PRODUCT</th><th class="c-qty">QTY</th><th class="c-num">RATE</th><th class="c-num">T AMT</th></tr></thead>
         <tbody>${rows}</tbody>
+        <tfoot><tr><td colspan="2">Total</td><td class="c-qty">${escapeHtml(Number(totalQty.toFixed(3)))}</td><td></td><td class="c-num">${num(t.gross)}</td></tr></tfoot>
       </table>
+      <div class="summary-head">:::: SUMMARY ::::</div>
       <div class="totals">
-        <div><span>Subtotal</span><span>${num(breakup.totals.gross)}</span></div>
-        ${breakup.totals.discount ? `<div><span>Less Discount</span><span>−${num(breakup.totals.discount)}</span></div><div><span>Taxable Value</span><span>${num(breakup.totals.taxable)}</span></div>` : ''}
+        ${t.discount ? `<div><span>Less Discount</span><span>−${num(t.discount)}</span></div>` : ''}
+        ${t.discount || (sale.taxInclusive && t.tax > 0) ? `<div><span>Taxable Value</span><span>${num(t.taxable)}</span></div>` : ''}
         ${kind.taxable && sale.taxRate > 0 ? (sale.isInterstate
-          ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(breakup.totals.igst)}</span></div>`
-          : `<div><span>CGST @ ${halfRate}</span><span>${num(breakup.totals.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(breakup.totals.sgst)}</span></div>`) : ''}
+          ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(t.igst)}</span></div>`
+          : `<div><span>CGST @ ${halfRate}</span><span>${num(t.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(t.sgst)}</span></div>`) : ''}
         ${Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${num(Number(sale.deliveryCharge || 0))}</span></div>` : ''}
         ${Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${num(Number(sale.convenienceFee || 0))}</span></div>` : ''}
-        <div class="grand"><span>TOTAL</span><span>${formatInr(sale.total)}</span></div>
+        <div><span>Round Off</span><span>${roundOff < 0 ? '−' : ''}${num(Math.abs(roundOff))}</span></div>
+      </div>
+      <div class="grand">Bill Amount : ${num(sale.total)}</div>
+      <p class="words">${escapeHtml(numberToIndianWords(sale.total))}</p>
+      <div class="stars"></div>
+      <div class="pay">
         ${preorder ? `
-          <div><span>Advance Paid (${escapeHtml(sale.method)})</span><b>${formatInr(sale.paid)}</b></div>
-          <div><span>Balance Due</span><b>${formatInr(balanceDue)}</b></div>
+          <div><span>Advance Paid (${escapeHtml(sale.method)})</span><span>${num(sale.paid)}</span></div>
+          <div><span>Balance Due</span><span>${num(balanceDue)}</span></div>
         ` : `
-          <div><span>Paid via</span><b>${escapeHtml(sale.method)}</b></div>
+          <div><span>Paid via</span><span>${escapeHtml(sale.method)}</span></div>
         `}
       </div>
+      <div class="stars"></div>
       ${taxTable}
       ${sale.customisationDescription && sale.customisationDescription.length > 48 ? `
         <div class="kot-note" style="margin-top:6px">
           <b>CUSTOMISATION DETAILS</b>
-          ${sale.customisationDescription ? `<div>${escapeHtml(sale.customisationDescription)}</div>` : ''}
+          <div>${escapeHtml(sale.customisationDescription)}</div>
         </div>
       ` : ''}
-      <p class="words">${escapeHtml(numberToIndianWords(sale.total))}</p>
       ${kind.taxable ? '' : `<p class="small center">${escapeHtml(kind.declaration)}</p>`}
       ${sale.pickup && sale.pickup !== sale.deliveryDate ? `<p class="small">Pickup: ${escapeHtml(sale.pickup)}</p>` : ''}
       ${sale.note ? `<p class="small">Note: ${escapeHtml(sale.note)}</p>` : ''}
-      ${shop.upiId ? `<p class="small center">UPI: <b>${escapeHtml(shop.upiId)}</b></p>` : ''}
+      ${shop.upiId ? `<p class="small center">UPI: ${escapeHtml(shop.upiId)}</p>` : ''}
       <footer>
-        <p class="thanks">${escapeHtml(shop.footerNote || 'Thank you! Please visit again.')}</p>
-        <p class="small">E. &amp; O.E. · Billed with OlaiBooks</p>
+        <p class="thanks">${escapeHtml(shop.footerNote || 'Thank you, Visit again..')}</p>
+        <p class="powered">Powered by OlaiBooks</p>
       </footer>
     </div>
   `;
@@ -523,39 +558,59 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
 
 function getThermalBaseCss(paperWidth: ThermalPaperWidth) {
   const maxWidth = paperWidth === '58mm' ? '50mm' : '72mm';
-  const fontSize = paperWidth === '58mm' ? '11px' : '12.5px';
+  const fontSize = paperWidth === '58mm' ? '11.5px' : '13.5px';
+  // Thermal heads print grey/thin strokes faintly: everything is pure black,
+  // semi-bold sans-serif, solid rules, no italics or grey text.
   return `
     @page{size:${paperWidth} auto;margin:2.5mm}
-    *{box-sizing:border-box}
-    body{font:${fontSize}/1.38 'Courier New',ui-monospace,Menlo,Consolas,monospace;color:#000;margin:0 auto;max-width:${maxWidth};background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    *{box-sizing:border-box;color:#000}
+    body{font:600 ${fontSize}/1.4 "Segoe UI",Arial,Helvetica,sans-serif;color:#000;margin:0 auto;max-width:${maxWidth};background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:none;text-rendering:geometricPrecision;font-variant-numeric:tabular-nums}
     b,.strong{font-weight:700}
     p{margin:1px 0}
     .right{text-align:right;white-space:nowrap}.center{text-align:center}
-    .small{font-size:.82em;color:#222}
-    header{text-align:center;padding:2px 0 8px;border-bottom:1px dashed #000}
-    header .logo{max-width:60%;max-height:52px;object-fit:contain;filter:grayscale(1) contrast(1.4);margin:0 auto 4px;display:block}
-    header h1{font-size:1.35em;margin:0 0 2px;text-transform:uppercase;letter-spacing:.5px;font-family:Arial,Helvetica,sans-serif;font-weight:800}
-    header p{font-size:.88em}
-    .doc-title{margin-top:6px;display:inline-block;border:1.5px solid #000;padding:2px 10px;font-weight:700;letter-spacing:1.5px;font-family:Arial,Helvetica,sans-serif;font-size:.9em}
-    .meta{padding:6px 0;border-bottom:1px dashed #000}
+    .small{font-size:.92em}
+    header{text-align:center;padding:2px 0 6px}
+    header .logo{max-width:60%;max-height:52px;object-fit:contain;filter:grayscale(1) contrast(1.6);margin:0 auto 4px;display:block}
+    header h1{font-size:1.45em;margin:0 0 3px;text-transform:uppercase;letter-spacing:.5px;font-weight:700;line-height:1.15}
+    header p{font-size:.95em;text-transform:uppercase}
+    .title-rule{display:flex;align-items:center;gap:6px;margin:2px 0 4px}
+    .title-rule::before,.title-rule::after{content:"";flex:1;border-top:1.5px solid #000}
+    .title-rule span{font-weight:700;font-size:1.1em;letter-spacing:1px}
+    .inv-row{padding:2px 0 6px;border-bottom:1.5px solid #000}
+    .inv-no{overflow-wrap:anywhere}
+    .inv-no b{font-weight:700}
+    .inv-date{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
+    .meta{padding:3px 0}
+    .meta:empty{display:none}
     .meta div{display:flex;justify-content:space-between;gap:6px}
-    .meta div span:first-child{color:#333}
+    .meta span:last-child,.meta b{text-align:right}
     table{width:100%;border-collapse:collapse}
-    .items{margin:4px 0}
-    .items th{text-align:left;border-bottom:1px solid #000;padding:4px 0;font-size:.85em}
-    .items td{padding:4px 0;border-bottom:1px dotted #777;vertical-align:top}
-    .item-name{font-weight:700;font-family:Arial,Helvetica,sans-serif}
-    .item-sub{font-size:.82em;color:#333}
-    .totals{border-top:1px dashed #000;padding-top:4px}
-    .totals div{display:flex;justify-content:space-between;margin:1px 0}
-    .totals .grand{font-weight:800;font-size:1.3em;border-top:2px solid #000;border-bottom:2px solid #000;padding:5px 0;margin:5px 0;font-family:Arial,Helvetica,sans-serif}
-    .tax-mini{margin:6px 0;font-size:.82em;border:1px dashed #000}
+    .items{margin:2px 0 4px;border-top:1.5px solid #000}
+    .items th{font-weight:700;font-size:.9em;padding:5px 0;border-bottom:1.5px solid #000;text-align:left}
+    .items td{padding:5px 0;vertical-align:top}
+    .items tbody tr:last-child td{border-bottom:1.5px solid #000}
+    .items tfoot td{padding:6px 0;font-weight:700;border-bottom:1.5px solid #000}
+    .items{font-size:.95em}
+    .c-no{width:1.4em}
+    .c-name{padding-right:4px !important;overflow-wrap:break-word;word-break:normal;hyphens:none}
+    .c-qty{text-align:center !important;white-space:nowrap;padding:5px 2px !important}
+    .c-num{text-align:right !important;white-space:nowrap;padding-left:3px !important}
+    .item-sub{font-size:.88em}
+    .summary-head{text-align:center;font-weight:700;letter-spacing:1px;margin:4px 0 2px}
+    .totals{padding:2px 0 4px;border-bottom:1.5px solid #000}
+    .totals div,.pay div{display:flex;justify-content:flex-end;gap:10px;margin:2px 0}
+    .totals div span:last-child,.pay div span:last-child{min-width:5.5em;text-align:right}
+    .grand{text-align:right;font-weight:700;font-size:1.55em;font-family:"Times New Roman",Times,serif;margin:6px 0 2px}
+    .words{font-size:.95em;margin:2px 0 6px}
+    .stars{height:0;border-top:1.5px dashed #000;margin:4px 0}
+    .pay div{justify-content:space-between}
+    .tax-mini{margin:6px 0;font-size:.85em;border:1.5px solid #000}
     .tax-mini th,.tax-mini td{padding:2px 3px}
-    .tax-mini th{border-bottom:1px dashed #000;text-align:left}
-    .words{font-size:.82em;font-style:italic;margin:6px 0;border-bottom:1px dashed #000;padding-bottom:6px}
-    footer{text-align:center;margin-top:8px;padding-top:6px;border-top:1px dashed #000}
-    .thanks{font-weight:700;font-family:Arial,Helvetica,sans-serif}
-    .page-break{page-break-after:always;break-after:page;margin-bottom:14px;padding-bottom:10px;border-bottom:2px dashed #999}
+    .tax-mini th{border-bottom:1.5px solid #000;text-align:left}
+    footer{text-align:center;margin-top:10px}
+    .thanks{font-weight:700;font-size:1.05em}
+    .powered{margin-top:8px;font-size:.78em;font-weight:600}
+    .page-break{page-break-after:always;break-after:page;margin-bottom:14px;padding-bottom:10px;border-bottom:2px dashed #000}
     /* KOT */
     .kot{font-family:Arial,Helvetica,sans-serif}
     .kot-head{text-align:center;border-bottom:2px solid #000;padding-bottom:5px}
@@ -566,18 +621,18 @@ function getThermalBaseCss(paperWidth: ThermalPaperWidth) {
     .kot-token span{display:block;font-size:.72em;letter-spacing:1px}
     .kot-token b{font-size:1.9em;line-height:1.05}
     .kot-token b.sm{font-size:1.05em;line-height:1.9}
-    .kot-meta{border-bottom:1px dashed #000;padding-bottom:5px}
+    .kot-meta{border-bottom:1.5px dashed #000;padding-bottom:5px}
     .kot-meta div{display:flex;justify-content:space-between;gap:6px;font-size:.9em}
     .kot-items{margin:5px 0}
-    .kot-items th{text-align:left;font-size:.75em;border-bottom:1px solid #000;padding:3px 0}
-    .kot-items td{padding:5px 0;border-bottom:1px dotted #555;vertical-align:top}
+    .kot-items th{text-align:left;font-size:.75em;border-bottom:2px solid #000;padding:3px 0}
+    .kot-items td{padding:5px 0;border-bottom:1px dashed #000;vertical-align:top}
     .kq{width:38px;font-size:1.5em;font-weight:900}
     .kn{font-size:1.15em;font-weight:700}
-    .kn small{display:block;font-size:.72em;font-weight:400}
+    .kn small{display:block;font-size:.72em;font-weight:600}
     .kot-count{text-align:right;font-weight:700;font-size:.9em}
     .kot-note{margin-top:6px;border:1.5px solid #000;padding:5px;font-size:.95em}
     .kot-note b{display:block;font-size:.72em;letter-spacing:1px}
-    .kot-foot{margin-top:8px;text-align:center;font-size:.75em;border-top:1px dashed #000;padding-top:4px}
+    .kot-foot{margin-top:8px;text-align:center;font-size:.75em;border-top:1.5px dashed #000;padding-top:4px}
     @media screen{body{padding:10px 0}}
   `;
 }
