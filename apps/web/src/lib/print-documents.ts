@@ -986,20 +986,28 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
   const raw = (order?.rawPayload && typeof order.rawPayload === 'object' ? order.rawPayload : {}) as Record<string, any>;
   const sentCustomer = (raw.customer && typeof raw.customer === 'object' ? raw.customer : {}) as Record<string, any>;
   const rawPayloadItems = Array.isArray(raw.items) ? raw.items : [];
+  const gst = Number(order?.taxTotal ?? order?.gst ?? 0);
+  const isTaxInclusive = Boolean(gst > 0 && (raw.taxInclusive || rawPayloadItems.some((it: any) => it?.taxInclusive)));
   const items = Array.isArray(order?.items)
-    ? order.items.map((item: any, idx: number) => ({
-        productId: item.productId || item.id,
-        name: String(item.name || 'Item'),
-        quantity: Number(item.quantity || 1),
-        price: Number(item.unitPrice ?? item.price ?? 0),
-        hsn: item.hsn || item.hsnCode || item.product?.hsnCode || rawPayloadItems[idx]?.hsnCode || '',
-        unit: item.unit || 'pcs',
-        note: item.note,
-      }))
+    ? order.items.map((item: any, idx: number) => {
+        const qty = Math.max(1, Number(item.quantity || 1));
+        const preTaxUnit = Number(item.unitPrice ?? item.price ?? 0);
+        const inclusiveLineTotal = item.total !== undefined && Number(item.total) > 0
+          ? Number(item.total)
+          : round2(preTaxUnit * qty + Number(item.taxAmount ?? 0));
+        return {
+          productId: item.productId || item.id,
+          name: String(item.name || 'Item'),
+          quantity: Number(item.quantity || 1),
+          price: isTaxInclusive ? round2(inclusiveLineTotal / qty) : preTaxUnit,
+          hsn: item.hsn || item.hsnCode || item.product?.hsnCode || rawPayloadItems[idx]?.hsnCode || '',
+          unit: item.unit || 'pcs',
+          note: item.note,
+        };
+      })
     : [];
   const subtotal = Number(order?.subtotal ?? items.reduce((s: number, i: any) => s + i.price * i.quantity, 0));
   const discount = Number(order?.discountTotal ?? order?.discount ?? 0);
-  const gst = Number(order?.taxTotal ?? order?.gst ?? 0);
   const totalShipping = Number(order?.shippingTotal ?? raw.shippingTotal ?? 0);
   const convenienceFee = round2(Number(raw.convenienceFee ?? raw.platformFee ?? raw.handlingFee ?? 0));
   const explicitDelivery = raw.shipping !== undefined && raw.shipping !== null ? Number(raw.shipping) : (raw.deliveryCharge !== undefined ? Number(raw.deliveryCharge) : NaN);
@@ -1034,6 +1042,7 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
     discount,
     taxRate: inferredRate,
     gst,
+    taxInclusive: isTaxInclusive,
     deliveryCharge,
     convenienceFee,
     total,
@@ -1065,7 +1074,9 @@ export function buildInvoiceShareText(sale: PrintableSale, shop: PrintableShop):
     ...lines,
     '',
     sale.discount > 0 ? `Discount: -${formatInr(sale.discount)}` : '',
-    sale.gst > 0 ? `Tax (GST): ${formatInr(sale.gst)}` : '',
+    sale.gst > 0 ? `Tax (GST${sale.taxInclusive ? ' incl.' : ''}): ${formatInr(sale.gst)}` : '',
+    Number(sale.deliveryCharge || 0) > 0 ? `Delivery Charge: ${formatInr(Number(sale.deliveryCharge || 0))}` : '',
+    Number(sale.convenienceFee || 0) > 0 ? `Convenience Fee: ${formatInr(Number(sale.convenienceFee || 0))}` : '',
     `*Total: ${formatInr(sale.total)}*`,
     preorder ? `Advance Paid (${sale.method}): ${formatInr(sale.paid)}` : `Payment: ${sale.method}`,
     preorder ? `*Balance Due: ${formatInr(balance)}*` : '',
