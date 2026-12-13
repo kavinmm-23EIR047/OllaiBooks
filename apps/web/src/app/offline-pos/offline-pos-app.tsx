@@ -167,6 +167,8 @@ export interface Sale {
   tableNumber?: string;
   placeOfSupply?: string;
   isInterstate?: boolean;
+  /** Prices on this bill included GST. */
+  taxInclusive?: boolean;
   customerGstin?: string;
   customerAddress?: string;
   customisationDescription?: string;
@@ -242,6 +244,8 @@ export interface Shop {
   footerNote?: string;
   fssai?: string;
   gstRegistration?: GstRegistrationType;
+  /** Item prices already include GST (MRP-style); GST is taken out of the price instead of added on top. */
+  taxInclusive?: boolean;
   brandColor?: string;
   secondaryColor?: string;
   /** Authorised signatory signature (data:image PNG), printed on A4 invoices */
@@ -1249,8 +1253,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     ? Math.min(grossSubtotal, roundMoney((grossSubtotal * Math.min(100, Math.max(0, discount))) / 100))
     : Math.min(grossSubtotal, roundMoney(Math.max(0, discount)));
   const taxable = roundMoney(grossSubtotal - discountAmount);
-  const gst = taxEnabled ? roundMoney(taxable * taxRate / 100) : 0;
-  const total = roundMoney(taxable + gst);
+  // GST-inclusive prices: the tax is the part of the price above its base
+  // value (price × rate / (100 + rate)); exclusive prices add it on top.
+  const taxInclusive = taxEnabled && Boolean(shop.taxInclusive);
+  const gst = taxEnabled
+    ? roundMoney(taxInclusive ? (taxable * taxRate) / (100 + taxRate) : (taxable * taxRate) / 100)
+    : 0;
+  const exactTotal = roundMoney(taxInclusive ? taxable : taxable + gst);
+  // Bill amount is rounded to the nearest rupee (0.50 and above goes up);
+  // the difference prints as "Round Off".
+  const total = Math.round(exactTotal);
+  const roundOffAmount = roundMoney(total - exactTotal);
+  const taxableValue = roundMoney(exactTotal - gst);
   const hasBillableItems = cart.length > 0 || (isPreorder && customisationChargeAmount > 0);
   const effectiveAdvance = isPreorder
     ? roundMoney(Math.min(total, Math.max(0, Number(advanceAmount || 0))))
@@ -1958,7 +1972,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const openCheckout = (step?: 'customer' | 'delivery' | 'payment') => {
     const phoneOk = phone.replace(/\D/g, '').length >= 10;
     const first = step
-      || ((isPreorder && (!customer.trim() || !phoneOk)) || !customerGstinValid ? 'customer'
+      || (!customer.trim() || !phoneOk || !customerGstinValid ? 'customer'
         : isPreorder && !deliveryDate ? 'delivery'
         : 'payment');
     setCheckoutStep(first);
@@ -2007,6 +2021,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       discount: discountAmount,
       taxRate: taxEnabled ? taxRate : 0,
       gst,
+      ...(taxInclusive ? { taxInclusive: true } : {}),
       total,
       paid: amountCollectedNow,
       ...(isPreorder ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
@@ -4257,14 +4272,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </div>
                       <div>
                         <span>Taxable amount</span>
-                        <b>{money(taxable)}</b>
+                        <b>{money(taxableValue)}</b>
                       </div>
                     </>
                   )}
                   {taxEnabled && (
                   <div>
-                    <span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% on {money(taxable)}</small></span>
-                    <b>+{money(gst)}</b>
+                    <span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% {taxInclusive ? `included · on ${money(taxableValue)}` : `on ${money(taxable)}`}</small></span>
+                    <b>{taxInclusive ? '' : '+'}{money(gst)}</b>
+                  </div>
+                  )}
+                  {roundOffAmount !== 0 && (
+                  <div>
+                    <span>Round off</span>
+                    <b>{roundOffAmount > 0 ? '+' : '−'}{money(Math.abs(roundOffAmount))}</b>
                   </div>
                   )}
                   <div className="pos-grand-total">
@@ -5660,6 +5681,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <i />
                     </button>
                   </div>
+                  <div className="pos-setting-toggle">
+                    <span>
+                      <b>Prices include GST</b>
+                      <small>{shop.taxInclusive ? 'On: item price already has GST in it (₹105 item = ₹100 + ₹5 GST at 5%).' : 'Off: GST is added on top of the item price (₹100 item + ₹5 GST = ₹105).'}</small>
+                    </span>
+                    <button
+                      className={`pos-switch ${shop.taxInclusive ? 'on' : ''}`}
+                      onClick={() => setShop({ ...shop, taxInclusive: !shop.taxInclusive })}
+                      aria-label="Toggle prices include GST"
+                    >
+                      <i />
+                    </button>
+                  </div>
                   <label>
                     Default GST Rate (%)
                     <input
@@ -6037,13 +6071,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         const phoneDigits = phone.replace(/\D/g, '');
         const phoneOk = phoneDigits.length >= 10;
         const splitOk = !(method === 'Split' && amountCollectedNow > 0 && (splitParts.length < 1 || Math.abs(splitRemaining(amountCollectedNow, splitParts)) >= 0.01));
-        const customerDone = (!isPreorder || (Boolean(customer.trim()) && phoneOk)) && customerGstinValid;
+        // Customer name + mobile are required on every bill.
+        const nameOk = Boolean(customer.trim());
+        const customerDone = nameOk && phoneOk && customerGstinValid;
         const deliveryDone = !isPreorder || Boolean(deliveryDate);
         const paymentDone = splitOk;
         const missing: string[] = [];
         if (!hasBillableItems) missing.push('an item or customisation charge');
-        if (isPreorder && !customer.trim()) missing.push('customer name');
-        if (isPreorder && !phoneOk) missing.push('10-digit phone');
+        if (!nameOk) missing.push('customer name');
+        if (!phoneOk) missing.push('10-digit phone');
         if (!customerGstinValid) missing.push('valid GSTIN');
         if (isPreorder && !deliveryDate) missing.push('delivery date');
         if (!splitOk) missing.push(`split total of ${money(amountCollectedNow)}`);
@@ -6053,9 +6089,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           {
             id: 'customer',
             title: 'Customer',
-            required: isPreorder,
+            required: true,
             done: customerDone,
-            summary: customer.trim() ? `${customer.trim()}${phoneDigits ? ` · ${phone}` : ''}` : isPreorder ? 'Name & phone required' : 'Walk-in (optional)',
+            summary: customerDone
+              ? `${customer.trim()} · ${phone}`
+              : [!nameOk && 'Name', !phoneOk && 'phone', !customerGstinValid && 'valid GSTIN'].filter(Boolean).join(' & ') + ' required',
           },
           ...(isPreorder ? [{
             id: 'delivery' as const,
@@ -6115,7 +6153,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                           <div className="pos-step-body space-y-2.5">
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                               <label className="pos-field-label">
-                                <span>{industry.customerLabel} name {isPreorder && <span className="text-rose-600">*</span>}</span>
+                                <span>{industry.customerLabel} name <span className="text-rose-600">*</span></span>
                                 <input
                                   autoFocus
                                   list="pos-checkout-customers"
@@ -6127,30 +6165,33 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                     if (match?.phone && !phone) setPhone(match.phone);
                                     if (match?.state && !customerState) setCustomerState(match.state);
                                   }}
-                                  placeholder={isPreorder ? 'Required' : 'Walk-in customer'}
-                                  className={isPreorder && !customer.trim() ? 'pos-input-required' : ''}
+                                  placeholder="Required"
+                                  aria-invalid={!nameOk}
+                                  className={!nameOk ? 'pos-input-required' : ''}
                                 />
+                                {!nameOk && <small className="pos-field-error">Enter the customer name.</small>}
                                 <datalist id="pos-checkout-customers">
                                   {recentCustomers.map(c => <option key={c.name} value={c.name}>{c.phone ? `${c.name} (${c.phone})` : c.name}</option>)}
                                 </datalist>
                               </label>
                               <label className="pos-field-label">
-                                <span>Phone {isPreorder && <span className="text-rose-600">*</span>}</span>
+                                <span>Phone <span className="text-rose-600">*</span></span>
                                 <input
                                   inputMode="tel"
                                   maxLength={15}
                                   value={phone}
                                   onChange={e => setPhone(e.target.value.replace(/[^\d+ ]/g, ''))}
-                                  placeholder={isPreorder ? '10-digit mobile (required)' : 'For WhatsApp bill'}
-                                  className={isPreorder && !phoneOk ? 'pos-input-required' : ''}
+                                  placeholder="10-digit mobile (required)"
+                                  aria-invalid={!phoneOk}
+                                  className={!phoneOk ? 'pos-input-required' : ''}
                                 />
-                                {isPreorder && phoneDigits.length > 0 && !phoneOk && <small className="text-rose-600">Enter a 10-digit mobile number.</small>}
+                                {!phoneOk && <small className="pos-field-error">{phoneDigits.length ? 'Enter a 10-digit mobile number.' : 'Enter the mobile number.'}</small>}
                               </label>
                             </div>
                             <label className="pos-field-label">
                               <span>Customer GSTIN <span className="font-normal text-slate-500">(only for business customers)</span></span>
-                              <input value={customerGstin} onChange={e => setCustomerGstin(e.target.value.toUpperCase())} maxLength={15} placeholder="33ABCDE1234F1Z5" />
-                              {!customerGstinValid && <small className="text-rose-600">A GSTIN has 15 characters. Fix it or leave it empty.</small>}
+                              <input value={customerGstin} onChange={e => setCustomerGstin(e.target.value.toUpperCase())} maxLength={15} placeholder="33ABCDE1234F1Z5" aria-invalid={!customerGstinValid} className={!customerGstinValid ? 'pos-input-required' : ''} />
+                              {!customerGstinValid && <small className="pos-field-error">A GSTIN has 15 characters. Fix it or leave it empty.</small>}
                             </label>
                             <button type="button" className="pos-primary-action" disabled={!customerDone} onClick={() => goNext('customer')}>Continue</button>
                           </div>
@@ -6373,8 +6414,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <div className="pos-checkout-totals">
                     <div><span>Subtotal</span><b>{money(grossSubtotal)}</b></div>
                     {discountAmount > 0 && <div><span>Less discount</span><b>−{money(discountAmount)}</b></div>}
-                    {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxable)}</b></div>}
-                    {taxEnabled && <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%</span><b>+{money(gst)}</b></div>}
+                    {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxableValue)}</b></div>}
+                    {taxEnabled && <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>}
+                    {roundOffAmount !== 0 && <div><span>Round off</span><b>{roundOffAmount > 0 ? '+' : '−'}{money(Math.abs(roundOffAmount))}</b></div>}
                     <div className="grand"><span>Total</span><b>{money(total)}</b></div>
                     {isPreorder && <div><span>Advance now</span><b>{money(effectiveAdvance)}</b></div>}
                     {isPreorder && <div className="due"><span>Balance on delivery</span><b>{money(preorderBalance)}</b></div>}
