@@ -10,6 +10,8 @@ import { PageTabs } from './page-tabs';
 import {
   buildPurchasesCsv,
   extractPurchaseFromFile,
+  verifyAgainstPrinted,
+  type PrintedBillSummary,
   type PurchaseEntryMethod,
   type PurchaseItem,
   type PurchasePaymentMethod,
@@ -80,6 +82,8 @@ export function PurchasesPanel({
   const [items, setItems] = React.useState<PurchaseItem[]>(() => [makeDraftItem(0)]);
   const [totalAmountInput, setTotalAmountInput] = React.useState<string>('');
   const [totalManuallyEdited, setTotalManuallyEdited] = React.useState(false);
+  // Totals printed on the uploaded bill. PASS is only ever checked against these.
+  const [printedSummary, setPrintedSummary] = React.useState<PrintedBillSummary | null>(null);
   const [notes, setNotes] = React.useState('');
   const [billFileName, setBillFileName] = React.useState('');
   const [billPreviewUrl, setBillPreviewUrl] = React.useState('');
@@ -167,7 +171,13 @@ export function PurchasesPanel({
     [items],
   );
   const parsedBillTotal = Number(totalAmountInput) || 0;
-  const totalMatchesBill = parsedBillTotal > 0 && Math.abs(itemsSum - parsedBillTotal) <= 0.5;
+  // Reference = the printed bill summary, or a total the user typed in. A total
+  // that was auto-filled from the rows is never a reference (it would always match).
+  const referenceSummary: PrintedBillSummary | null = printedSummary
+    ? { ...printedSummary, total: totalManuallyEdited && parsedBillTotal > 0 ? parsedBillTotal : printedSummary.total }
+    : (totalManuallyEdited && parsedBillTotal > 0 ? { total: parsedBillTotal, source: 'ocr' } : null);
+  const verification = verifyAgainstPrinted(items, referenceSummary);
+  const totalMatchesBill = verification.status === 'pass';
 
   React.useEffect(() => {
     if (!totalManuallyEdited) {
@@ -189,6 +199,7 @@ export function PurchasesPanel({
     setItems([makeDraftItem(0)]);
     setTotalAmountInput('');
     setTotalManuallyEdited(false);
+    setPrintedSummary(null);
     setNotes('');
     setBillFileName('');
     setBillPreviewUrl('');
@@ -221,6 +232,7 @@ export function PurchasesPanel({
     setItems([makeDraftItem(0)]);
     setTotalAmountInput('');
     setTotalManuallyEdited(false);
+    setPrintedSummary(null);
     setNotes('');
     setBillFileName('');
     setBillPreviewUrl('');
@@ -243,10 +255,12 @@ export function PurchasesPanel({
       const nextItems = extracted.items.length ? extracted.items : [makeDraftItem(0)];
       setItems(nextItems);
 
-      if (extracted.totalAmount > 0) {
-        setTotalAmountInput(String(extracted.totalAmount));
-        const extractedItemsSum = roundMoney(nextItems.reduce((s, it) => s + (Number(it.amount) || 0), 0));
-        setTotalManuallyEdited(Math.abs(extracted.totalAmount - extractedItemsSum) > 0.01);
+      setPrintedSummary(extracted.printed);
+      if (extracted.paymentMethod) setPaymentMethod(extracted.paymentMethod);
+      if (extracted.printed && extracted.printed.total > 0) {
+        // Keep the bill's printed total fixed; editing rows must not move it.
+        setTotalAmountInput(String(extracted.printed.total));
+        setTotalManuallyEdited(true);
       } else {
         setTotalManuallyEdited(false);
       }
@@ -319,6 +333,15 @@ export function PurchasesPanel({
     if (!validItems.length && parsedTotal <= 0) {
       onNotify('warning', 'Add purchased products or bill amount', 'Enter at least one product or the total bill amount.');
       return;
+    }
+
+    if (entryMethod === 'upload' && verification.status !== 'pass') {
+      const ok = window.confirm(
+        `${verification.status === 'fail' ? 'These rows do not match the bill:' : 'This bill could not be verified:'}\n\n`
+        + `${verification.reasons.map((r) => `• ${r}`).join('\n')}\n\n`
+        + 'Saving now will put wrong quantities and costs into stock. Save anyway?',
+      );
+      if (!ok) return;
     }
 
     setSaving(true);
@@ -612,7 +635,7 @@ export function PurchasesPanel({
                   <span className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
                     Purchased Products ({namedItemsCount || items.length})
                   </span>
-                  {parsedBillTotal > 0 && itemsSum > 0 && (
+                  {(referenceSummary || entryMethod === 'upload') && itemsSum > 0 && (
                     <span
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                         totalMatchesBill
@@ -621,8 +644,10 @@ export function PurchasesPanel({
                       }`}
                     >
                       {totalMatchesBill
-                        ? 'PASS · Total Matched'
-                        : `Diff: ${money(Math.abs(parsedBillTotal - itemsSum))}`}
+                        ? `PASS · Matches bill${referenceSummary?.itemCount ? ` (${referenceSummary.itemCount} items)` : ''}`
+                        : verification.status === 'unverified'
+                          ? 'Not verified · no printed total'
+                          : `Check · ${verification.reasons[0]}`}
                     </span>
                   )}
                 </div>

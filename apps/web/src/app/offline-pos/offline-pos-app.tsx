@@ -11,7 +11,7 @@ import {
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
   QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
   Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
-  ExternalLink, Copy, Monitor, Share2, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
+  ExternalLink, Copy, Monitor, Share2, Database, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import {
@@ -61,6 +61,7 @@ import type { ImportedWebsiteOrder } from '@/lib/website-order-import';
 import { applyPurchaseToInventory, reversePurchaseFromInventory, type InventoryItem } from '@/lib/inventory';
 import { AuditBillReport, type AuditBillRow } from '@/components/pos/audit-bill-report';
 import { createLocalBackupArchive, restoreJsonFromLocalArchive } from '@/lib/local-backup';
+import { buildLocalDataFiles } from '@/lib/local-data-files';
 import {
   printKitchenOrderTicket,
   printInvoiceDocument,
@@ -83,7 +84,7 @@ import { useToasts, ToastStack } from '@/components/ui/pos-toast';
 import {
   getDesktopBridge, isAndroidApp, nativePlatformLabel,
   saveMobileDocumentFile, listMobileDocumentFiles, shareMobileDocumentOrText,
-  SUPPORT, safeSegment, type DesktopPaths, type MobileSavedFile,
+  SUPPORT, safeSegment, type DesktopPaths, type CloudDbStatus, type MobileSavedFile,
 } from '@/lib/native-app';
 import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
 import {
@@ -686,6 +687,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [localBackupError, setLocalBackupError] = React.useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = React.useState<'idle' | 'backup' | 'restore'>('idle');
   const [desktopPaths, setDesktopPaths] = React.useState<DesktopPaths | null>(null);
+  // Optional cloud copy in the shop's own Postgres (Neon etc.). Desktop only.
+  const [cloudDb, setCloudDb] = React.useState<CloudDbStatus | null>(null);
+  const [cloudDbInput, setCloudDbInput] = React.useState('');
+  const [cloudDbBusy, setCloudDbBusy] = React.useState<'idle' | 'connect' | 'sync' | 'restore'>('idle');
   const currentAppVersion = useCurrentAppVersion();
   const [checkingForUpdate, setCheckingForUpdate] = React.useState(false);
   const [account, setAccount] = React.useState<{ email?: string; name?: string; mode?: string } | null>(null);
@@ -2637,6 +2642,27 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   };
   const backupFileName = () => `olaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
 
+  const cloudDbWorkspaceId = activeTenantId || safeSegment(shop.name, 'My Business');
+  const pushToOwnDatabase = async (manual = false) => {
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api) return;
+    if (manual) setCloudDbBusy('sync');
+    try {
+      const result = await api.push({
+        workspaceId: cloudDbWorkspaceId,
+        settings: { shop, taxEnabled, taxRate, reminders, auditLog, pendingWebsiteUpdates, deletedProductIds },
+        sales, products, purchases, stock: inventory, deletedProductIds,
+      });
+      setCloudDb((prev) => prev ? { ...prev, lastSyncAt: result.lastSyncAt ?? prev.lastSyncAt, lastError: result.ok ? null : (result.error || 'Sync failed') } : prev);
+      if (manual) {
+        if (result.ok) notify('success', 'Synced to your database', result.sent ? `${result.sent} changed record${result.sent === 1 ? '' : 's'} sent.` : 'Everything was already up to date.');
+        else notify('error', 'Database sync failed', `${result.error || 'Unknown error'} Your data is safe on this computer.`);
+      }
+    } finally {
+      if (manual) setCloudDbBusy('idle');
+    }
+  };
+
   const exportBackup = async (options?: { silent?: boolean }) => {
     const bridge = getDesktopBridge();
     const at = new Date().toISOString();
@@ -2656,6 +2682,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       }
       setLastBackupAt(at);
       setLocalBackupError(null);
+      // Refresh the readable Excel copies in Documents/ollaiBooks/<Business>/Data.
+      if (bridge.saveDataFiles) {
+        try {
+          const dataResult = await bridge.saveDataFiles({ business: shop.name, files: buildLocalDataFiles({ sales, products, purchases, inventory }) });
+          if (dataResult.locked?.length && !options?.silent) {
+            notify('warning', 'Close the file in Excel', `${dataResult.locked.join(', ')} is open in another program, so it was not refreshed.`);
+          }
+        } catch { /* the ZIP backup above is the source of truth */ }
+      }
+      if (cloudDb?.configured) void pushToOwnDatabase();
       if (!options?.silent) {
         recordAudit('backup.exported', `Local ZIP backup saved (${sales.length} bills, ${products.length} products)`);
         notify('success', 'Backup saved', result.path, { duration: 8000, action: { label: 'Open folder', onClick: () => { void bridge.openFolder('backups', shop.name); } } });
@@ -2878,20 +2914,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
    * bills/products/reminders are added by ID; settings fill only empty fields
    * (or everything, when this device has no data yet).
    */
-  const restoreFromCloud = React.useCallback(async (automatic = false) => {
-    if (!cloudReady || cloudBusy !== 'idle') return;
-    setCloudBusy('restore');
-    try {
-      const snapshot = await ApiClient.get<{ data: any; billCount: number }>('/offline-pos/snapshot');
-      const cloudSales: Sale[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: { items: Sale[]; nextCursor: string | null } = await ApiClient.get(`/offline-pos/sales${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
-        cloudSales.push(...(page.items || []).map(sale => ({ ...sale, sync: 'synced' as const })));
-        cursor = page.nextCursor;
-      } while (cursor);
-      const data = snapshot?.data || {};
-      cloudChecked.current = activeTenantId;
+  /** Adds a cloud copy (account or own database) to this device; never deletes here. */
+  const mergeRemoteCopy = React.useCallback((data: any, cloudSales: Sale[], automatic: boolean, sourceLabel: string) => {
       const cloudProducts: Product[] = Array.isArray(data.products) ? data.products : [];
       const cloudDeletedProductIds: string[] = Array.isArray(data.deletedProductIds)
         ? data.deletedProductIds.filter((id: unknown): id is string => typeof id === 'string')
@@ -2905,7 +2929,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const cloudPendingWebsiteUpdates: PendingWebsiteUpdate[] = Array.isArray(data.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates : [];
       const cloudAudit: AuditEntry[] = Array.isArray(data.auditLog) ? data.auditLog : [];
       if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
-        if (!automatic) notify('info', 'Nothing in the cloud yet', 'Use “Sync & back up now” to make the first cloud copy.');
+        if (!automatic) notify('info', `Nothing in ${sourceLabel} yet`, 'Sync once to make the first copy.');
         return;
       }
       const deviceWasEmpty = !products.length && !sales.length;
@@ -2935,14 +2959,90 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       }
       if (deviceWasEmpty && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
       if (deviceWasEmpty && typeof data.taxRate === 'number') setTaxRate(data.taxRate);
-      recordAudit('backup.restored', `Cloud copy merged: ${newBills} new bill(s), ${newProducts} new product(s)`);
-      notify('success', automatic ? 'Your data is back on this device' : 'Cloud copy restored', `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
+      recordAudit('backup.restored', `${sourceLabel} merged: ${newBills} new bill(s), ${newProducts} new product(s)`);
+      notify('success', automatic ? 'Your data is back on this device' : `Restored from ${sourceLabel}`, `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
+  }, [products, deletedProductIds, sales, notify, recordAudit]);
+
+  const restoreFromCloud = React.useCallback(async (automatic = false) => {
+    if (!cloudReady || cloudBusy !== 'idle') return;
+    setCloudBusy('restore');
+    try {
+      const snapshot = await ApiClient.get<{ data: any; billCount: number }>('/offline-pos/snapshot');
+      const cloudSales: Sale[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { items: Sale[]; nextCursor: string | null } = await ApiClient.get(`/offline-pos/sales${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+        cloudSales.push(...(page.items || []).map(sale => ({ ...sale, sync: 'synced' as const })));
+        cursor = page.nextCursor;
+      } while (cursor);
+      const data = snapshot?.data || {};
+      cloudChecked.current = activeTenantId;
+      mergeRemoteCopy(data, cloudSales, automatic, 'the cloud');
     } catch {
       if (!automatic) notify('error', 'Couldn’t restore from the cloud', 'Check your internet and try again. Nothing on this device was changed.');
     } finally {
       setCloudBusy('idle');
     }
-  }, [cloudReady, cloudBusy, products, deletedProductIds, sales, activeTenantId, notify, recordAudit]);
+  }, [cloudReady, cloudBusy, activeTenantId, notify, mergeRemoteCopy]);
+
+  React.useEffect(() => {
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api) return;
+    void api.status().then((st) => { if (st.ok) setCloudDb(st); });
+  }, []);
+
+  // Internet back after a failed sync: retry, even if nothing changed since.
+  const pushRef = React.useRef<() => void>(() => {});
+  pushRef.current = () => { if (cloudDb?.configured && cloudDb.lastError) void pushToOwnDatabase(); };
+  React.useEffect(() => {
+    const onOnline = () => pushRef.current();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
+
+  const connectOwnDatabase = async () => {
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api || !cloudDbInput.trim()) return;
+    setCloudDbBusy('connect');
+    try {
+      const result = await api.connect(cloudDbInput.trim());
+      if (!result.ok) { notify('error', 'Could not connect', result.error || 'Check the connection string.'); return; }
+      setCloudDb(result);
+      setCloudDbInput('');
+      recordAudit('settings.updated', `Cloud database connected (${result.host})`);
+      notify('success', 'Database connected', `${result.host} · sending your data now…`);
+      await pushToOwnDatabase(true);
+    } finally {
+      setCloudDbBusy('idle');
+    }
+  };
+
+  const disconnectOwnDatabase = async () => {
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api || !window.confirm('Stop syncing to this database? Data already in the database stays there; this computer keeps everything.')) return;
+    await api.disconnect();
+    setCloudDb({ configured: false });
+    recordAudit('settings.updated', 'Cloud database disconnected');
+  };
+
+  const restoreFromOwnDatabase = async () => {
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api || !window.confirm('Bring the copy in your database onto this computer? Missing bills, products and purchases are added; nothing here is deleted.')) return;
+    setCloudDbBusy('restore');
+    try {
+      const result = await api.pull(cloudDbWorkspaceId);
+      if (!result.ok || !result.data) { notify('error', 'Could not restore', result.error || 'Unknown error'); return; }
+      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = result.data;
+      mergeRemoteCopy(
+        { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+        (dbSales as Sale[]).map((sale) => ({ ...sale })),
+        false,
+        'your database',
+      );
+    } finally {
+      setCloudDbBusy('idle');
+    }
+  };
 
   // New or reset device: if this workspace is empty here, bring the cloud copy back automatically.
   const autoRestoreTried = React.useRef<string | null>(null);
@@ -4768,6 +4868,12 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <div><b>Invoice PDFs</b><code title={desktopPaths.invoices}>{desktopPaths.invoices}</code><small>Sorted into Year \ Month folders · {savedPdfs} of {sales.length} bills saved as PDF.</small></div>
                       <button type="button" className="pos-secondary-action" onClick={() => void getDesktopBridge()?.openFolder('invoices', shop.name)}><ExternalLink size={14} /> Open</button>
                     </div>
+                    {desktopPaths.data && (
+                      <div className="pos-path-row">
+                        <div><b>Data in Excel (CSV)</b><code title={desktopPaths.data}>{desktopPaths.data}</code><small>Sales Bills, Sales Items, Customers, Products, Purchases, Purchase Items and Stock. Open them in Excel. Updated automatically after every change.</small></div>
+                        <button type="button" className="pos-secondary-action" onClick={() => void getDesktopBridge()?.openFolder('data', shop.name)}><ExternalLink size={14} /> Open</button>
+                      </div>
+                    )}
                     {sales.some(s => !s.filePath) && (
                       <button
                         type="button"
@@ -4954,6 +5060,62 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <ArrowDownToLine size={14} /> {cloudBusy === 'restore' ? 'Restoring…' : 'Restore from cloud'}
                   </button>
                 </div>
+              </div>
+
+              {/* Optional: the shop's own Postgres database (Neon or any Postgres) */}
+              <div className="pos-data-card pos-help-card">
+                <div className="pos-data-heading"><div><h2>Your own cloud database</h2><span>Optional · Neon, Supabase or any Postgres</span></div><Database size={20} /></div>
+                {!getDesktopBridge()?.cloudDb ? (
+                  <p className="pos-help-note">Available in the OlaiBooks Windows / Mac app. Billing here stays on this device.</p>
+                ) : cloudDb?.configured ? (
+                  <>
+                    <div className={`pos-backup-status ${cloudDb.lastError ? 'warn' : 'ok'}`}>
+                      {cloudDb.lastError ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+                      <div>
+                        <b>Connected · {cloudDb.host} / {cloudDb.database}</b>
+                        <span>{cloudDb.lastError ? `Last sync failed: ${cloudDb.lastError}` : cloudDb.lastSyncAt ? `Last synced ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · syncs a few seconds after every change` : 'Not synced yet'}</span>
+                      </div>
+                    </div>
+                    <ul className="pos-help-list">
+                      <li>Tables are in the <b>olaibooks</b> schema: sales, products, purchases, stock and workspaces. View them in your database console.</li>
+                      <li>This computer stays the main copy. Billing works without internet; changes sync when you are back online.</li>
+                    </ul>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="button" className="pos-primary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void pushToOwnDatabase(true)}>
+                        <RefreshCw size={14} className={cloudDbBusy === 'sync' ? 'animate-spin' : ''} /> {cloudDbBusy === 'sync' ? 'Syncing…' : 'Sync now'}
+                      </button>
+                      <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void restoreFromOwnDatabase()}>
+                        <ArrowDownToLine size={14} /> {cloudDbBusy === 'restore' ? 'Restoring…' : 'Restore from database'}
+                      </button>
+                      <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void disconnectOwnDatabase()}>
+                        <X size={14} /> Disconnect
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="pos-help-note">Not connected · your data stays on this computer only. To keep a cloud copy in your own database, paste its connection string.</p>
+                    <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void connectOwnDatabase(); }}>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={cloudDbInput}
+                        onChange={(e) => setCloudDbInput(e.target.value)}
+                        placeholder="postgresql://user:password@host/dbname?sslmode=require"
+                        aria-label="Postgres connection string"
+                        className="h-10 min-w-[260px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                      />
+                      <button type="submit" className="pos-primary-action" disabled={cloudDbBusy !== 'idle' || !cloudDbInput.trim()}>
+                        <Database size={14} /> {cloudDbBusy === 'connect' ? 'Connecting…' : 'Connect'}
+                      </button>
+                    </form>
+                    <ul className="pos-help-list">
+                      <li>Neon: Dashboard → Connect → copy the connection string.</li>
+                      <li>Saved encrypted on this computer. It is never shown again or sent anywhere except your database.</li>
+                    </ul>
+                  </>
+                )}
               </div>
               </>)}
 

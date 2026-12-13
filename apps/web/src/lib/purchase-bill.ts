@@ -30,11 +30,68 @@ export interface PurchaseRecord {
   addedToStock?: boolean;
 }
 
+/**
+ * Figures PRINTED on the bill (never derived from the extracted rows). The
+ * PASS check compares the rows against these, so a misread can't verify itself.
+ */
+export interface PrintedBillSummary {
+  total: number;
+  itemCount?: number;
+  qtyTotal?: number;
+  source: 'ocr' | 'ai' | 'spreadsheet';
+}
+
+export type BillVerification =
+  | { status: 'pass'; reasons: string[] }
+  | { status: 'fail'; reasons: string[] }
+  | { status: 'unverified'; reasons: string[] };
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Checks extracted rows against the totals printed on the bill. */
+export function verifyAgainstPrinted(
+  items: Array<Pick<PurchaseItem, 'name' | 'qty' | 'amount'>>,
+  printed: PrintedBillSummary | null | undefined,
+): BillVerification {
+  const rows = items.filter((it) => it.name.trim());
+  if (!printed || !(printed.total > 0)) {
+    return { status: 'unverified', reasons: ['No printed bill total was found, so the rows cannot be checked. Compare them with the bill yourself.'] };
+  }
+  const reasons: string[] = [];
+  const sum = round2(rows.reduce((s, it) => s + (Number(it.amount) || 0), 0));
+  const qty = round2(rows.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  if (printed.itemCount && rows.length !== printed.itemCount) {
+    reasons.push(`Bill lists ${printed.itemCount} items, ${rows.length} were read.`);
+  }
+  if (printed.qtyTotal && Math.abs(qty - printed.qtyTotal) > 0.001) {
+    reasons.push(`Bill quantity is ${printed.qtyTotal}, rows add up to ${qty}.`);
+  }
+  if (Math.abs(sum - printed.total) >= 0.01) {
+    reasons.push(`Rows add up to ₹${sum.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`);
+  }
+  return reasons.length ? { status: 'fail', reasons } : { status: 'pass', reasons: [] };
+}
+
+/**
+ * A size in the product name ("Figaro Olive Oil 200ml") is the PACK size, not
+ * the unit: one bottle bought is 1 pcs, not 1 ml. Only loose goods sold by a
+ * fractional weight keep a weight/volume unit.
+ */
+export function normalizePackUnit(name: string, qty: number, unit: string): string {
+  const u = (unit || '').trim() || 'pcs';
+  const hasPackSize = /(?:^|[\s\-(])\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|ml|ltrs?|l)\b/i.test(name);
+  if (hasPackSize && Number.isInteger(Number(qty)) && /^(?:kgs?|gms?|g|ml|ltrs?|l)$/i.test(u)) return 'pcs';
+  return u;
+}
+
 export interface ExtractedPurchaseBill {
   shopName: string;
   billNumber: string;
   purchaseDate: string;
   totalAmount: number;
+  /** Totals printed on the bill; null when none could be read. */
+  printed: PrintedBillSummary | null;
+  paymentMethod?: PurchasePaymentMethod;
   items: PurchaseItem[];
   sourceLabel: string;
   billFileName: string;
@@ -89,7 +146,20 @@ function extractNumbers(text: string): number[] {
     .filter((n) => Number.isFinite(n) && n >= 0);
 }
 
+/** Large chains whose printed header is often a logo OCR can't read. */
+const KNOWN_CHAINS: Array<{ pattern: RegExp; name: string }> = [
+  { pattern: /\bavenue\s*super\s*marts?\b|\bd[\s-]?mart\b/i, name: 'DMart (Avenue Supermarts Ltd)' },
+  { pattern: /\breliance\s*(?:smart|fresh|retail)\b/i, name: 'Reliance Retail' },
+  { pattern: /\bspencer'?s\s*retail\b/i, name: "Spencer's Retail" },
+  { pattern: /\bmore\s*retail\b/i, name: 'More Retail' },
+  { pattern: /\bstar\s*bazaar\b|\btrent\s*hypermarket\b/i, name: 'Star Bazaar (Trent Hypermarket)' },
+];
+
 function detectShopName(lines: string[], fileName: string): string {
+  const joined = lines.join('\n');
+  for (const chain of KNOWN_CHAINS) {
+    if (chain.pattern.test(joined)) return chain.name;
+  }
   const tableIdx = lines.findIndex((line) => ITEM_HEADER_PATTERN.test(line) && TABLE_HEADER_RIGHT.test(line));
   const headerSlice = lines.slice(0, tableIdx > 0 ? Math.min(tableIdx, 20) : 16);
 
@@ -108,15 +178,56 @@ function detectShopName(lines: string[], fileName: string): string {
     if (/^\d[\d\s\-+/().]{4,}$/.test(clean)) continue;
     if (/\b\d{6}\b/.test(clean)) continue;
     if ((clean.match(/[a-zA-Z]/g) || []).length < 4) continue;
-    if (ADDRESS_LINE_WORD.test(clean) && (clean.split(',').length >= 2 || /\d/.test(clean))) continue;
+    // Address lines ("City Gold Multiplex Compound") are never the supplier.
+    if (ADDRESS_LINE_WORD.test(clean) && !PREFERRED_SHOP_WORD.test(clean)) continue;
     candidates.push(clean);
   }
 
   const preferred = candidates.find((c) => PREFERRED_SHOP_WORD.test(c));
   if (preferred) return preferred;
+  // The registered company name (… Ltd / Pvt Ltd) is often printed in the footer.
+  const legalName = lines.find((l) => /\b(?:pvt\.?\s*)?ltd\.?\b|\blimited\b|\bllp\b/i.test(l)
+    && !TAX_ID_LINE.test(l) && l.length <= 75 && (l.match(/[a-zA-Z]/g) || []).length >= 6);
+  if (legalName) return legalName.replace(/^(?:regd\.?\s*office|registered\s*office)\s*[:\-]?\s*/i, '').trim();
   if (candidates.length) return candidates[0];
 
   return '';
+}
+
+function detectPaymentMethod(lines: string[]): PurchasePaymentMethod | undefined {
+  const text = lines.join('\n');
+  if (/\b(?:card\s*(?:payment|paid|no)|credit\s*card|debit\s*card|visa|master\s*card|rupay|\bpos\s*txn)\b/i.test(text)) return 'Card';
+  if (/\b(?:upi|gpay|google\s*pay|phone\s*pe|phonepe|paytm|bhim)\b/i.test(text)) return 'UPI';
+  if (/\b(?:neft|rtgs|imps|bank\s*transfer)\b/i.test(text)) return 'Bank';
+  if (/\bcredit\s*(?:bill|sale|a\/c)\b/i.test(text)) return 'Credit';
+  if (/\bcash\s*(?:paid|payment|received|tendered|amount)\b|^cash\s*[:\-]?\s*\d/im.test(text)) return 'Cash';
+  return undefined;
+}
+
+/**
+ * Reads the summary the bill PRINTS (e.g. DMart "Items: 12 Qty: 13 1095.85").
+ * Returns null when it isn't there — never falls back to summing the rows.
+ */
+function detectPrintedSummary(lines: string[]): PrintedBillSummary | null {
+  let itemCount: number | undefined;
+  let qtyTotal: number | undefined;
+  let total = 0;
+  for (const line of lines) {
+    const combined = line.match(/\bitems?\s*[:\-]?\s*(\d{1,3})\b[^\d]{0,12}?\bqty\s*[:\-]?\s*(\d{1,4}(?:\.\d{1,3})?)\b(?:[^\d]{0,12}(\d[\d,]*\.\d{2})\b)?/i);
+    if (combined) {
+      itemCount = Number(combined[1]);
+      qtyTotal = Number(combined[2]);
+      if (combined[3]) total = Number(combined[3].replace(/,/g, ''));
+      continue;
+    }
+    const count = line.match(/\b(?:no\.?\s*of\s*items|total\s*items|item\s*count)\s*[:\-]?\s*(\d{1,3})\b/i);
+    if (count) itemCount = Number(count[1]);
+    const qty = line.match(/\b(?:total\s*qty|total\s*quantity|qty\s*total)\s*[:\-]?\s*(\d{1,4}(?:\.\d{1,3})?)\b/i);
+    if (qty) qtyTotal = Number(qty[1]);
+  }
+  if (!(total > 0)) total = detectTotalAmount(lines);
+  if (!(total > 0)) return null;
+  return { total: round2(total), ...(itemCount ? { itemCount } : {}), ...(qtyTotal ? { qtyTotal } : {}), source: 'ocr' };
 }
 
 function cleanBillLine(raw: string): string {
@@ -130,7 +241,8 @@ function cleanBillLine(raw: string): string {
     .trim();
 }
 
-function detectTotalAmount(lines: string[], items: PurchaseItem[]): number {
+/** The printed bill total, or 0 when none is printed (never the rows' sum). */
+function detectTotalAmount(lines: string[]): number {
   let candidate = 0;
   let altCandidate = 0;
   for (let i = 0; i < lines.length; i++) {
@@ -157,8 +269,7 @@ function detectTotalAmount(lines: string[], items: PurchaseItem[]): number {
     }
   }
   const best = candidate > 0 ? candidate : altCandidate;
-  if (best > 0) return Math.round(best * 100) / 100;
-  return Math.round(items.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
+  return best > 0 ? round2(best) : 0;
 }
 
 const KNOWN_UNIT_TOKEN = /^(kg|g|gm|gms|l|ltr|ml|pcs|pc|nos|box|pack|pkt|tin|bag|dozen|doz|btl)$/i;
@@ -226,19 +337,25 @@ function resolveTailColumns(tailValues: TailNumToken[], inTable: boolean): {
   return { qty: 1, rate: single, amount: single, consumedCount: 1 };
 }
 
-function inferUnitFromProductName(name: string, fallbackUnit: string): string {
-  const match = name.match(/(?:-|\b)\d+(?:\.\d+)?\s*(kgs?|kilos?|gms?|gm|g|ml|ltrs?|ltr|l)\b/i);
-  if (match) {
-    const token = match[1].toLowerCase();
-    if (token.startsWith('k')) return 'kg';
-    if (token.startsWith('g')) return 'g';
-    if (token === 'ml') return 'ml';
-    if (token.startsWith('l')) return 'L';
-  }
-  return fallbackUnit;
+/** Strict "code name qty rate value" row, e.g. "0713 Safal Green Peas 1kg 1 155.00 155.00". */
+const STRICT_ROW = /^(?:\d{1,3}[.)]?\s+)?(?:(\d{4,8})\s+)?(.*?[A-Za-z]{2,}.*?)\s+(\d{1,4}(?:\.\d{1,3})?)\s+(?:₹)?(\d[\d,]*\.\d{2})\s+(?:₹)?(\d[\d,]*\.\d{2})$/;
+
+function parseStrictRow(line: string, index: number): PurchaseItem | null {
+  const m = line.match(STRICT_ROW);
+  if (!m) return null;
+  const name = m[2].replace(/^\d{4,8}\s+/, '').trim();
+  const qty = Number(m[3]);
+  const rate = Number(m[4].replace(/,/g, ''));
+  const amount = Number(m[5].replace(/,/g, ''));
+  if (!(qty > 0) || !(amount > 0) || NOISE_ITEM_PATTERN.test(name)) return null;
+  // qty × rate must equal value (allow ±1 for per-unit rounding/discounts).
+  if (Math.abs(qty * rate - amount) > Math.max(1, amount * 0.02)) return null;
+  return { id: makeItemId(index), name, qty, unit: normalizePackUnit(name, qty, 'pcs'), rate, amount };
 }
 
 function parseTabularPurchaseLine(line: string, index: number, inTable = false): PurchaseItem | null {
+  const strict = parseStrictRow(line.trim(), index);
+  if (strict) return strict;
   const trimmed = line.trim();
   if (!trimmed || NOISE_ITEM_PATTERN.test(trimmed) || TAX_GROUP_LINE.test(trimmed) || TAX_ID_LINE.test(trimmed)) {
     return null;
@@ -289,16 +406,54 @@ function parseTabularPurchaseLine(line: string, index: number, inTable = false):
 
   const firstUsedIdx = tailRaw[tailRaw.length - resolved.consumedCount].tokenIdx;
   const nameTokens = tokens.slice(0, firstUsedIdx);
-  const name = nameTokens.join(' ').replace(/\b\d{4,8}$/, '').trim() || nameTokens.join(' ').trim();
+  const rawName = nameTokens.join(' ').trim();
+  const name = rawName.replace(/^\d{4,8}\s+/, '').replace(/\b\d{4,8}$/, '').trim() || rawName;
   if (name.length < 2 || !/[a-zA-Z]{2,}/.test(name) || NOISE_ITEM_PATTERN.test(name)) return null;
+
+  // Inside a product table a lone whole number with no decimals is the QTY
+  // column; the rate/value columns were split off by OCR. Never treat it as
+  // a price ("Uttam Maida 1kg 2" is qty 2, not ₹2).
+  if (inTable && resolved.consumedCount === 1 && !tailRaw[tailRaw.length - 1].hasDecimal && tailRaw[tailRaw.length - 1].value <= 99) {
+    return null;
+  }
 
   let { qty, rate, amount } = resolved;
   if (amount <= 0 && rate <= 0) return null;
   if (amount <= 0) amount = Math.round(qty * rate * 100) / 100;
   if (rate <= 0 && qty > 0) rate = Math.round((amount / qty) * 100) / 100;
-  if (unit === 'pcs') unit = inferUnitFromProductName(name, unit);
+  unit = normalizePackUnit(name, qty, unit);
 
   return { id: makeItemId(index), name, qty, unit, rate, amount };
+}
+
+/**
+ * A table row whose prices were split onto a later line by OCR: returns the
+ * name and qty ("Uttam Maida 1kg 2" → qty 2), or qty undefined for a bare name.
+ */
+function parsePricelessRow(line: string): { name: string; qty?: number } | null {
+  const trimmed = line.trim().replace(/^\d{1,3}[.)]\s+/, '');
+  if (!trimmed || NOISE_ITEM_PATTERN.test(trimmed) || TAX_GROUP_LINE.test(trimmed) || TAX_ID_LINE.test(trimmed)) return null;
+  const m = trimmed.match(/^(?:\d{4,8}\s+)?(.*?[A-Za-z]{3,}.*?)(?:\s+(\d{1,3}))?$/);
+  if (!m) return null;
+  const name = m[1].trim();
+  if (name.length < 3 || NOISE_ITEM_PATTERN.test(name) || ITEM_JUNK_NAME.test(name)) return null;
+  if (/\d+\.\d{2}\b/.test(name)) return null;
+  return { name, ...(m[2] ? { qty: Number(m[2]) } : {}) };
+}
+
+/** A numbers-only line: "155.00 155.00", "2 42.00 84.00" or "1 99.00 99.00". */
+function parsePriceOnlyLine(line: string): { qty?: number; rate?: number; amount: number } | null {
+  const t = line.trim().replace(/₹/g, '');
+  if (!/^[\d.,\s]+$/.test(t)) return null;
+  const nums = t.split(/\s+/).filter(Boolean).map((s) => ({ v: Number(s.replace(/,/g, '')), dec: s.includes('.') }));
+  if (!nums.length || nums.some((n) => !Number.isFinite(n.v))) return null;
+  const decimals = nums.filter((n) => n.dec);
+  if (!decimals.length) return null;
+  const amount = decimals[decimals.length - 1].v;
+  const rate = decimals.length >= 2 ? decimals[decimals.length - 2].v : undefined;
+  const lead = nums[0];
+  const qty = !lead.dec && nums.length >= 3 ? lead.v : undefined;
+  return { amount, ...(rate !== undefined ? { rate } : {}), ...(qty !== undefined ? { qty } : {}) };
 }
 
 export function cleanShopName(raw: string): string {
@@ -361,9 +516,13 @@ export function parsePurchaseTextHeuristic(rawLines: string[], fileName: string)
   billNumber: string;
   purchaseDate: string;
   totalAmount: number;
+  printed: PrintedBillSummary | null;
+  paymentMethod?: PurchasePaymentMethod;
   items: PurchaseItem[];
 } {
   const lines = rawLines.map(cleanBillLine).filter(Boolean);
+  // Rows whose rate/value OCR put on a later numbers-only line, oldest first.
+  const priceless: Array<{ name: string; qty?: number; index: number }> = [];
   const joined = lines.join('\n');
   const billNoMatch = joined.match(/(?:invoice\s*no|bill\s*no|inv\s*no|receipt\s*no|ref\s*no)\.?\s*[:#\-]?\s*([A-Z0-9\-\/]{2,30})/i);
   const labelledDate = joined.match(/(?:bill\s*dt|bill\s*date|inv(?:oice)?\s*date|date|fecha|data)\s*[:\-]?\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{4}-\d{2}-\d{2})/i)
@@ -443,7 +602,26 @@ export function parsePurchaseTextHeuristic(rawLines: string[], fileName: string)
       }
     }
 
+    // Prices split off by OCR: give them to the oldest row still waiting.
+    if (inTable && priceless.length) {
+      const prices = parsePriceOnlyLine(line);
+      if (prices) {
+        const row = priceless.shift()!;
+        const qty = prices.qty ?? row.qty ?? (prices.rate ? Math.round(prices.amount / prices.rate) || 1 : 1);
+        const rate = prices.rate ?? round2(prices.amount / qty);
+        items.push({ id: makeItemId(row.index), name: row.name, qty, unit: normalizePackUnit(row.name, qty, 'pcs'), rate, amount: prices.amount });
+        continue;
+      }
+    }
+
     const parsed = parseTabularPurchaseLine(line, i, inTable);
+    if (!parsed && inTable) {
+      const waiting = parsePricelessRow(line);
+      if (waiting) {
+        priceless.push({ ...waiting, index: i });
+        continue;
+      }
+    }
     if (parsed && pendingMulti && Math.abs(pendingMulti.qty * pendingMulti.rate - parsed.amount) <= 0.02) {
       parsed.qty = pendingMulti.qty;
       parsed.rate = pendingMulti.rate;
@@ -457,13 +635,16 @@ export function parsePurchaseTextHeuristic(rawLines: string[], fileName: string)
   }
 
   const shopName = cleanShopName(detectShopName(lines, fileName));
-  const totalAmount = detectTotalAmount(lines, items);
+  const printed = detectPrintedSummary(lines);
+  const paymentMethod = detectPaymentMethod(lines);
 
   return {
     shopName,
     billNumber: billNoMatch?.[1]?.trim() || '',
     purchaseDate: normalizeBillDate(dateMatch?.[1]),
-    totalAmount,
+    totalAmount: printed?.total ?? 0,
+    printed,
+    ...(paymentMethod ? { paymentMethod } : {}),
     items,
   };
 }
@@ -584,7 +765,12 @@ function buildEnhancedOcrCanvas(sourceCanvas: HTMLCanvasElement): HTMLCanvasElem
       const inY = y >= yStart && y < yEnd;
       for (let x = 0; x < canvas.width; x++, p++) {
         const i = p * 4;
-        const gray = Math.min(255, Math.max(0, Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])));
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        // Bill print is black/grey. Strongly coloured ink (red "PAID" /
+        // seal stamps, blue pen) is dropped to paper white so OCR doesn't
+        // read it as, or over, the printed digits.
+        const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+        const gray = chroma > 70 ? 255 : Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
         lum[p] = gray;
         if (inY && x >= xStart && x < xEnd) {
           hist[gray]++;
@@ -673,6 +859,40 @@ function buildThresholdOcrCanvas(sourceCanvas: HTMLCanvasElement): HTMLCanvasEle
   return canvas;
 }
 
+interface OcrWordLike { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }
+
+/** Groups OCR words into printed rows by vertical position, left to right. */
+function rebuildRowsFromWords(blocks: unknown): string[] {
+  const words: OcrWordLike[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    const n = node as Record<string, unknown>;
+    if (Array.isArray(n.words)) {
+      for (const w of n.words as OcrWordLike[]) if (w?.text?.trim() && w.bbox) words.push(w);
+      return;
+    }
+    for (const key of ['paragraphs', 'lines']) if (Array.isArray(n[key])) (n[key] as unknown[]).forEach(walk);
+  };
+  if (Array.isArray(blocks)) blocks.forEach(walk);
+  if (!words.length) return [];
+
+  const heights = words.map((w) => w.bbox.y1 - w.bbox.y0).sort((a, b) => a - b);
+  const medianH = Math.max(4, heights[Math.floor(heights.length / 2)]);
+  const sorted = [...words].sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1));
+  const rows: Array<{ cy: number; words: OcrWordLike[] }> = [];
+  for (const w of sorted) {
+    const cy = (w.bbox.y0 + w.bbox.y1) / 2;
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(row.cy - cy) <= medianH * 0.55) {
+      row.words.push(w);
+      row.cy = (row.cy * (row.words.length - 1) + cy) / row.words.length;
+    } else {
+      rows.push({ cy, words: [w] });
+    }
+  }
+  return rows.map((r) => r.words.sort((a, b) => a.bbox.x0 - b.bbox.x0).map((w) => w.text.trim()).join(' '));
+}
+
 async function runOfflineBillOcr(
   sourceCanvas: HTMLCanvasElement,
   onProgress?: (status: string, progress?: number) => void,
@@ -713,16 +933,20 @@ async function runOfflineBillOcr(
       // Pass 2 reads the page as one block so each bill row stays on one line
       // (sparse-text mode scattered qty / name / amount onto separate lines).
       await worker.setParameters({ tessedit_pageseg_mode: index === 0 ? tesseract.PSM.AUTO : tesseract.PSM.SINGLE_BLOCK });
-      const result = await worker.recognize(image, { rotateAuto: true });
-      const text = String(result?.data?.text || '').split(/\r?\n/).map(cleanBillLine).filter(Boolean).join('\n');
+      const result = await worker.recognize(image, { rotateAuto: true }, { text: true, blocks: true });
+      // Rebuild rows from word positions: Tesseract reads table columns as
+      // separate blocks, which split "name qty" from "rate value".
+      const rowLines = rebuildRowsFromWords(result?.data?.blocks);
+      const sourceLines = rowLines.length >= 3 ? rowLines : String(result?.data?.text || '').split(/\r?\n/);
+      const text = sourceLines.map(cleanBillLine).filter(Boolean).join('\n');
       const lines = text.split('\n');
       const markers = (text.match(/\b(?:qty|quantity|rate|amount|total|invoice|bill|gst|date)\b/gi) || []).length;
       const digits = (text.match(/\d/g) || []).length;
       const confidence = Number(result?.data?.confidence || 0);
       // Prefer the pass that yields more clean item rows whose sum matches the total.
       const parsed = parsePurchaseTextHeuristic(lines, 'bill');
-      const itemSum = parsed.items.reduce((acc, item) => acc + item.amount, 0);
-      const totalMatches = parsed.items.length > 1 && parsed.totalAmount > 0 && Math.abs(itemSum - parsed.totalAmount) <= Math.max(1, parsed.totalAmount * 0.015);
+      // Only a match against the PRINTED total/count earns the bonus.
+      const totalMatches = verifyAgainstPrinted(parsed.items, parsed.printed).status === 'pass';
       const score = confidence + Math.min(lines.length, 45) * 0.45 + Math.min(markers, 8) * 1.5 + Math.min(digits, 80) * 0.08
         + Math.min(parsed.items.length, 40) * 2.5 + (totalMatches ? 25 : 0);
       candidates.push({ text, score });
@@ -866,15 +1090,15 @@ function mapSpreadsheetRecordsToPurchase(records: Record<string, string>[], file
     const amountInput = parseNumberValue(firstCol(rec, AMOUNT_COLS), 0);
     const amount = amountInput > 0 ? amountInput : Math.round(qty * rateInput * 100) / 100;
     const rate = rateInput > 0 ? rateInput : (qty > 0 ? Math.round((amount / qty) * 100) / 100 : 0);
-    items.push({ id: makeItemId(idx), name, qty, unit, rate, amount });
+    items.push({ id: makeItemId(idx), name, qty, unit: normalizePackUnit(name, qty, unit), rate, amount });
   });
 
-  const sum = Math.round(items.reduce((acc, item) => acc + item.amount, 0) * 100) / 100;
   return {
     shopName: shopName || fileName.replace(/\.[^.]+$/, ''),
     billNumber,
     purchaseDate: purchaseDate || todayIso(),
-    totalAmount: explicitTotal || sum,
+    totalAmount: explicitTotal,
+    printed: explicitTotal > 0 ? { total: round2(explicitTotal), source: 'spreadsheet' } : null,
     items,
     sourceLabel: 'Spreadsheet parser',
     billFileName: fileName,
@@ -895,7 +1119,7 @@ async function finalizeBillWithOptionalAi(input: {
   const rawText = input.lines.join('\n');
   const heuristic = input.lines.length
     ? parsePurchaseTextHeuristic(input.lines, input.fileName)
-    : { shopName: '', billNumber: '', purchaseDate: todayIso(), totalAmount: 0, items: [] as PurchaseItem[] };
+    : { shopName: '', billNumber: '', purchaseDate: todayIso(), totalAmount: 0, printed: null, items: [] as PurchaseItem[] } as ReturnType<typeof parsePurchaseTextHeuristic>;
 
   let aiSkipReason = typeof navigator !== 'undefined' && !navigator.onLine ? 'device is offline' : '';
   if (typeof navigator !== 'undefined' && navigator.onLine) {
@@ -908,60 +1132,68 @@ async function finalizeBillWithOptionalAi(input: {
     aiSkipReason = aiResult.reason || '';
     const ai = aiResult.data;
     if (ai) {
-      const aiItems: PurchaseItem[] = (ai.items || []).map((item, idx) => ({
-        id: makeItemId(idx),
-        name: item.name,
-        qty: item.qty || 1,
-        unit: item.unit || 'pcs',
-        rate: item.rate || 0,
-        amount: item.amount || 0,
-      }));
-      const aiTotal = ai.totalAmount && ai.totalAmount > 0 ? ai.totalAmount : heuristic.totalAmount;
-      const items = reconcilePurchaseItems(aiItems.length ? aiItems : heuristic.items, aiTotal).items;
+      const aiItems: PurchaseItem[] = (ai.items || []).map((item, idx) => {
+        const qty = item.qty || 1;
+        return {
+          id: makeItemId(idx),
+          name: item.name,
+          qty,
+          unit: normalizePackUnit(item.name, qty, item.unit || 'pcs'),
+          rate: item.rate || 0,
+          amount: item.amount || 0,
+        };
+      });
+      // The OCR'd printed summary wins (it also has item count / qty); the
+      // AI's reading of the printed total is the fallback.
+      const printed: PrintedBillSummary | null = heuristic.printed
+        ?? (ai.totalAmount && ai.totalAmount > 0 ? { total: round2(ai.totalAmount), source: 'ai' } : null);
+      const items = reconcilePurchaseItems(aiItems.length ? aiItems : heuristic.items, printed?.total ?? 0).items;
+      const check = verifyAgainstPrinted(items, printed);
       return {
         shopName: cleanShopName(ai.shopName || '') || heuristic.shopName,
         billNumber: ai.billNumber || heuristic.billNumber,
         purchaseDate: ai.purchaseDate ? normalizeBillDate(ai.purchaseDate) : heuristic.purchaseDate,
-        totalAmount: (ai.totalAmount && ai.totalAmount > 0 ? ai.totalAmount : heuristic.totalAmount)
-          || Math.round(items.reduce((s, it) => s + it.amount, 0) * 100) / 100,
+        totalAmount: printed?.total ?? 0,
+        printed,
+        ...(heuristic.paymentMethod ? { paymentMethod: heuristic.paymentMethod } : {}),
         items,
         sourceLabel: `${input.aiLabelPrefix} (${ai.provider || 'NVIDIA NIM'})`,
         billFileName: input.fileName,
         ...(input.previewUrl ? { billPreviewUrl: input.previewUrl } : {}),
         ...(rawText ? { extractedText: rawText } : {}),
-        warnings: extractionWarnings(ai.shopName || heuristic.shopName, items, ai.totalAmount || heuristic.totalAmount, ai.purchaseDate || heuristic.purchaseDate, [], rawText),
+        warnings: extractionWarnings(ai.shopName || heuristic.shopName, items, ai.purchaseDate || heuristic.purchaseDate, check.reasons, rawText),
       };
     }
   }
 
-  const offlineItems = reconcilePurchaseItems(heuristic.items, heuristic.totalAmount).items;
+  const offlineItems = reconcilePurchaseItems(heuristic.items, heuristic.printed?.total ?? 0).items;
+  const check = verifyAgainstPrinted(offlineItems, heuristic.printed);
   return {
     shopName: heuristic.shopName,
     billNumber: heuristic.billNumber,
     purchaseDate: heuristic.purchaseDate,
-    totalAmount: heuristic.totalAmount,
+    totalAmount: heuristic.printed?.total ?? 0,
+    printed: heuristic.printed,
+    ...(heuristic.paymentMethod ? { paymentMethod: heuristic.paymentMethod } : {}),
     items: offlineItems,
     sourceLabel: input.offlineLabel,
     billFileName: input.fileName,
     ...(input.previewUrl ? { billPreviewUrl: input.previewUrl } : {}),
     ...(rawText ? { extractedText: rawText } : {}),
-    warnings: extractionWarnings(heuristic.shopName, offlineItems, heuristic.totalAmount, heuristic.purchaseDate, [
+    warnings: extractionWarnings(heuristic.shopName, offlineItems, heuristic.purchaseDate, [
+      ...check.reasons,
       ...input.offlineWarnings,
       ...(aiSkipReason ? [`AI double-check not used (${aiSkipReason}) — results are from offline OCR only, so review every row.`] : []),
     ], rawText),
   };
 }
 
-function extractionWarnings(shopName: string, items: PurchaseItem[], total: number, date: string, fallback: string[] = [], rawText = ''): string[] {
+function extractionWarnings(shopName: string, items: PurchaseItem[], date: string, fallback: string[] = [], rawText = ''): string[] {
   const warnings = [...fallback];
   if (!shopName) warnings.push('Supplier name was not detected. Check it against the bill.');
   const hasBillDateText = /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/i.test(rawText);
   if (!date || (date === todayIso() && !hasBillDateText)) warnings.push('Bill date was not clearly detected. Confirm the purchase date.');
   if (!items.length) warnings.push('No product rows were detected. Add the items manually before saving.');
-  const sum = Math.round(items.reduce((value, item) => value + item.amount, 0) * 100) / 100;
-  if (items.length && total > 0 && Math.abs(sum - total) > Math.max(1, total * 0.015)) {
-    warnings.push(`Item total (${sum.toFixed(2)}) differs from bill total (${total.toFixed(2)}). Check tax, discount, and missed rows.`);
-  }
   return Array.from(new Set(warnings));
 }
 

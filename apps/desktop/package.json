@@ -2,6 +2,7 @@
   "name": "ollaibooks-desktop",
   "version": "1.3.0",
   "description": "OlaiBooks desktop app for Windows, macOS & Linux",
+  "author": "OlaiBooks",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -10,7 +11,8 @@
     "build:linux": "node ../../scripts/prepare-desktop-app.js && electron-builder --linux --publish never"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "electron": "30.5.1",
@@ -25,6 +27,7 @@
     },
     "files": [
       "main.js",
+      "cloud-db.js",
       "preload.js",
       "package.json"
     ],
@@ -55,6 +58,10 @@
       "artifactName": "OlaiBooks-Setup-${version}.${ext}",
       "icon": "icon.png",
       "signAndEditExecutable": true,
+      "sign": "./sign-windows.js",
+      "signingHashAlgorithms": [
+        "sha256"
+      ],
       "verifyUpdateCodeSignature": false,
       "requestedExecutionLevel": "asInvoker"
     },

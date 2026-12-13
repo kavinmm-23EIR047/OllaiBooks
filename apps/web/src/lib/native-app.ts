@@ -11,8 +11,37 @@ export interface DesktopPaths {
   root: string;
   invoices: string;
   backups: string;
+  /** Readable CSV copies (Data folder); absent on older desktop builds. */
+  data?: string;
   appData: string;
   appVersion: string;
+}
+
+export interface CloudDbStatus {
+  configured: boolean;
+  host?: string;
+  database?: string;
+  connectedAt?: string;
+  lastSyncAt?: string | null;
+  lastError?: string | null;
+}
+
+export interface CloudDbData {
+  settings: Record<string, any> | null;
+  sales: any[];
+  products: any[];
+  purchases: any[];
+  stock: any[];
+}
+
+export interface CloudDbPayload {
+  workspaceId: string;
+  settings: Record<string, unknown>;
+  sales: unknown[];
+  products: unknown[];
+  purchases: unknown[];
+  stock: unknown[];
+  deletedProductIds: string[];
 }
 
 export interface DesktopUpdateState {
@@ -30,7 +59,16 @@ export interface DesktopBridge {
   getPaths: (business?: string) => Promise<DesktopPaths>;
   saveInvoiceFile: (input: { html: string; fileName: string; business?: string; date?: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
   saveBackupFile: (input: { archiveBase64: string; fileName: string; business?: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
-  openFolder: (target: 'invoices' | 'backups' | 'root', business?: string) => Promise<{ ok: boolean }>;
+  openFolder: (target: 'invoices' | 'backups' | 'data' | 'root', business?: string) => Promise<{ ok: boolean }>;
+  saveDataFiles?: (input: { business?: string; files: Record<string, string> }) => Promise<{ ok: boolean; path?: string; written?: string[]; locked?: string[]; error?: string }>;
+  /** Optional cloud copy in the shop's own Postgres (desktop only). */
+  cloudDb?: {
+    status: () => Promise<CloudDbStatus & { ok: boolean; error?: string }>;
+    connect: (connectionString: string) => Promise<CloudDbStatus & { ok: boolean; error?: string }>;
+    disconnect: () => Promise<{ ok: boolean; configured: false; error?: string }>;
+    push: (payload: CloudDbPayload) => Promise<{ ok: boolean; sent?: number; lastSyncAt?: string | null; error?: string }>;
+    pull: (workspaceId: string) => Promise<{ ok: boolean; data?: CloudDbData; error?: string }>;
+  };
   listBackups?: (business?: string) => Promise<Array<{ name: string; size: number; modifiedAt: string }>>;
   getUpdateStatus?: () => Promise<DesktopUpdateState>;
   checkForUpdates?: () => Promise<DesktopUpdateState>;
