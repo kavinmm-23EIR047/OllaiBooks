@@ -14,6 +14,8 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      HAS_WIN_SIGNING: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,10 +23,26 @@ jobs:
           node-version: '20'
       - name: Install Workspace & Desktop Dependencies
         run: npm install --legacy-peer-deps && npm --prefix apps/desktop install --legacy-peer-deps
+      # Code signing stops the "unsafe download" / SmartScreen warnings.
+      # Add the AZURE_* secrets (see apps/desktop/sign-windows.js) to turn it on.
+      - name: Install Azure Trusted Signing client
+        if: env.HAS_WIN_SIGNING == 'true'
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Trusted.Signing.Client -Version 1.0.86 -OutputDirectory "$env:RUNNER_TEMP\ts"
+          $dlib = Get-ChildItem "$env:RUNNER_TEMP\ts" -Recurse -Filter Azure.CodeSigning.Dlib.dll | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          "TRUSTED_SIGNING_DLIB=$($dlib.FullName)" >> $env:GITHUB_ENV
+          "REQUIRE_WINDOWS_SIGNING=1" >> $env:GITHUB_ENV
       - name: Build Windows EXE Installer
         env:
           POS_API_URL: https://ollaibooks.onrender.com/api/v1
           NEXT_PUBLIC_API_URL: https://ollaibooks.onrender.com/api/v1
+          AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          AZURE_TRUSTED_SIGNING_ACCOUNT: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          AZURE_TRUSTED_SIGNING_PROFILE: ${{ secrets.AZURE_TRUSTED_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           node scripts/release-version.js --apply-desktop
           npm --prefix apps/desktop run build:win

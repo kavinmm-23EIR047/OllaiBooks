@@ -79,19 +79,15 @@ const AI_NON_ITEM_PATTERN = /^(?:\d+\)\s*)?(?:cgst|sgst|igst|utgst|cess|cgs\s*@|
 const TAX_HEADING_INLINE = /(?:\bcgst\b|\bsgst\b|\bigst\b|\butgst\b|\bcgs\s*@|\bsgs\s*@|\bigs\s*@|\bcost\s*@|\bgst\s*breakup\b)|^\d+\)\s*[a-z]{2,5}\s*[@¢§&]\s*\d/i;
 const CIN_OR_TAX_ID_PATTERN = /^(?:cin|gstin|fssai|pan)\b|^[LU]\d{4,}[A-Z]{2,3}\d+/i;
 
-function inferUnitFromName(name: string, rawUnit: unknown): string {
-  const unitStr = String(rawUnit || '').trim();
-  const specificProvided = unitStr && !/^(?:pcs?|nos?|unit)$/i.test(unitStr) ? unitStr : '';
-  const match = name.match(/(?:-|\b)\d+(?:\.\d+)?\s*(kgs?|kilos?|gms?|gm|g|ml|ltrs?|ltr|l)\b/i);
-  if (match) {
-    const token = match[1].toLowerCase();
-    if (token.startsWith('k')) return 'kg';
-    if (token.startsWith('g')) return 'g';
-    if (token === 'ml') return 'ml';
-    if (token.startsWith('l')) return 'L';
-  }
-  if (specificProvided) return specificProvided.slice(0, 16);
-  return 'pcs';
+/**
+ * A size in the name ("Figaro Olive Oil 200ml") is the pack size: one bottle is
+ * 1 pcs, not 1 ml. Only loose goods bought in a fractional weight keep kg/g/L.
+ */
+function inferUnitFromName(name: string, rawUnit: unknown, qty: number): string {
+  const unitStr = String(rawUnit || '').trim().slice(0, 16) || 'pcs';
+  const hasPackSize = /(?:^|[\s\-(])\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|ml|ltrs?|l)\b/i.test(name);
+  if (hasPackSize && Number.isInteger(qty) && /^(?:kgs?|gms?|g|ml|ltrs?|l)$/i.test(unitStr)) return 'pcs';
+  return unitStr;
 }
 
 function isTaxHeadingRow(name: string): boolean {
@@ -138,7 +134,7 @@ function parseJsonResponse(content: string): ExtractedBillPayload | null {
         const amountInput = safeNum(row.amount ?? row.total ?? row.lineTotal, 0);
         const amount = amountInput > 0 ? amountInput : Math.round(qty * rateInput * 100) / 100;
         const rate = rateInput > 0 ? rateInput : (qty > 0 ? Math.round((amount / qty) * 100) / 100 : 0);
-        const unit = inferUnitFromName(name, row.unit);
+        const unit = inferUnitFromName(name, row.unit, qty);
         return { item: { name, qty, unit, rate, amount }, isTax: isTaxHeadingRow(name) };
       })
       .filter((x): x is { item: ExtractedItem; isTax: boolean } => x !== null);
@@ -192,6 +188,8 @@ const EXTRACTION_PROMPT = [
   '- Use plain numbers only (no ₹/Rs symbols).',
   '- Tax sub-headers like "1) CGST @ 0.00%, SGST @ 0.00%" or "3) CGST @ 6.00%, SGST @ 6.00%" are NOT products and have NO numbers on the right; SKIP them completely, NEVER copy the next product\'s price onto a tax header, and DO NOT skip the product printed right below a tax sub-header.',
   '- Read each product row horizontally so qty, unit rate (N/Rate), and line value (Amount) stay on the exact same row and satisfy qty * rate = amount.',
+  '- A size inside the product name (200ml, 1kg) is the pack size: keep it in the name and use unit "pcs" with the number of packs as qty.',
+  '- totalAmount must be the total PRINTED on the bill (e.g. the "Items: 12 Qty: 13 1095.85" line or Grand Total), never your own sum of the rows.',
   '- Check any printed item count (e.g. "Items: 12") and verify sum(items.amount) matches the final grand totalAmount.',
   '- Thermal/supermarket receipts often print rows as "QTY  NAME  AMOUNT" (no rate column). Read every row from the first item to the TOTAL line; do not stop early and do not merge rows. Use the store name printed at the top (ignore symbols like * # » around it).',
   '- If OCR text is also supplied, use it to locate faint or small text, but verify names and numbers against the bill image. Do not invent missing values.',

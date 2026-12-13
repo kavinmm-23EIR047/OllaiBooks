@@ -249,6 +249,7 @@ export function OrdersPage() {
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50/80 font-bold uppercase tracking-wider text-slate-500">
             <tr>
+              <th className="px-4 py-3.5">S.No</th>
               <th className="px-6 py-3.5">Order #</th>
               <th className="px-4 py-3.5">Customer</th>
               <th className="px-4 py-3.5">Source</th>
@@ -262,6 +263,7 @@ export function OrdersPage() {
           <tbody className="divide-y divide-slate-100 font-medium">
             {pageOrders.map((entry) => (
               <tr key={`${entry.source}:${entry.id}`} className="hover:bg-blue-50/30 transition">
+                <td className="px-4 py-4 tabular-nums font-bold text-slate-500">{entry.serialNo}</td>
                 <td className="px-6 py-4 font-mono font-bold text-blue-600">
                   {entry.orderNumber}
                 </td>

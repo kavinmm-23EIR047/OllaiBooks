@@ -37,7 +37,11 @@ function resolveReleaseVersion() {
     minor = parseInt(tagMatch[2], 10) || 0;
     patch = parseInt(tagMatch[3], 10) || 0;
   } else {
-    const base = parseBaseVersion(desktopPkg.version);
+    // Base comes from the root package.json, which CI never stamps. Reading the
+    // desktop package.json here counted the build number twice once
+    // --apply-desktop had stamped it (installer 1.3.11 but manifest 1.3.22).
+    const rootPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+    const base = parseBaseVersion(rootPkg.version);
     major = base.major;
     minor = base.minor;
     // The first run of the release workflow builds exactly the base version (1.0.0),

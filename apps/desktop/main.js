@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, shell, utilityProcess, ipcMain, dialog, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, shell, utilityProcess, ipcMain, dialog, session, systemPreferences, safeStorage } = require('electron');
+const { createCloudDb } = require('./cloud-db');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -36,6 +37,35 @@ const MONTHS = ['01-Jan', '02-Feb', '03-Mar', '04-Apr', '05-May', '06-Jun', '07-
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
 const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 const KEEP_BACKUPS = 30;
+// The only files the page may write into Data/ (readable CSV copies for Excel).
+const DATA_FILE_NAMES = new Set(['Sales Bills.csv', 'Sales Items.csv', 'Customers.csv', 'Products.csv', 'Purchases.csv', 'Purchase Items.csv', 'Stock.csv']);
+const MAX_DATA_FILE_BYTES = 50 * 1024 * 1024;
+const FOLDER_README = [
+  'OlaiBooks - your shop data on this computer',
+  '',
+  'Data\\      Readable copies of your data. Open the .csv files in Excel.',
+  '             Updated automatically a few seconds after every change.',
+  '             Editing these files does NOT change the app.',
+  'Invoices\\  Every bill as a PDF, by Year\\Month.',
+  'Backups\\   Full restorable backups (.zip), newest 30 kept.',
+  '             To restore: OlaiBooks > Settings > Backup > Restore.',
+  '',
+  'Copy this whole folder to a pen drive or Google Drive for an extra safe copy.',
+  '',
+].join('\r\n');
+
+/** Writes atomically (temp file + rename) so a crash never leaves a half file. */
+function writeFileAtomic(file, contents) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, contents);
+  try {
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    // Excel locks a CSV that is open; keep the old copy and report it.
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
+}
 
 function safeSegment(value, fallback) {
   const cleaned = String(value || '').replace(/[^a-zA-Z0-9 _.()-]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 60);
@@ -48,6 +78,7 @@ function dataPaths(business) {
     root,
     invoices: path.join(root, 'Invoices'),
     backups: path.join(root, 'Backups'),
+    data: path.join(root, 'Data'),
     appData: app.getPath('userData'),
     appVersion: app.getVersion(),
   };
@@ -72,7 +103,41 @@ async function htmlToPdf(html, outFile) {
   }
 }
 
+/* Optional cloud copy in the shop's own Postgres (Neon / any Postgres). */
+let cloudDb;
+function getCloudDb() {
+  if (!cloudDb) {
+    cloudDb = createCloudDb({
+      dir: app.getPath('userData'),
+      encrypt: (text) => {
+        if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer cannot encrypt the database password, so it was not saved.');
+        return safeStorage.encryptString(text).toString('base64');
+      },
+      decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
+    });
+  }
+  return cloudDb;
+}
+
+function registerCloudDbHandlers() {
+  const wrap = (fn) => async (...args) => {
+    try { return { ok: true, ...(await fn(...args)) }; } catch (error) { return { ok: false, error: error.message }; }
+  };
+  ipcMain.handle('ob:cloud-db-status', wrap(() => getCloudDb().status()));
+  ipcMain.handle('ob:cloud-db-connect', wrap((_e, connectionString) => {
+    if (typeof connectionString !== 'string' || connectionString.length > 2000) throw new Error('Invalid connection string');
+    return getCloudDb().connect(connectionString);
+  }));
+  ipcMain.handle('ob:cloud-db-disconnect', wrap(() => getCloudDb().disconnect()));
+  ipcMain.handle('ob:cloud-db-push', wrap((_e, payload) => {
+    if (!payload || typeof payload !== 'object') throw new Error('Invalid sync data');
+    return getCloudDb().push(payload);
+  }));
+  ipcMain.handle('ob:cloud-db-pull', wrap(async (_e, workspaceId) => ({ data: await getCloudDb().pull(String(workspaceId || '')) })));
+}
+
 function registerFileHandlers() {
+  registerCloudDbHandlers();
   ipcMain.handle('ob:get-paths', (_e, business) => dataPaths(business));
 
   ipcMain.handle('ob:save-invoice', async (_e, input) => {
@@ -114,6 +179,29 @@ function registerFileHandlers() {
     }
   });
 
+  ipcMain.handle('ob:save-data-files', (_e, input) => {
+    const paths = dataPaths(input && input.business);
+    const files = input && typeof input.files === 'object' && input.files ? input.files : {};
+    const written = [];
+    const locked = [];
+    fs.mkdirSync(paths.data, { recursive: true });
+    const readme = path.join(paths.root, 'READ ME.txt');
+    if (!fs.existsSync(readme)) fs.writeFileSync(readme, FOLDER_README, 'utf8');
+    for (const [name, contents] of Object.entries(files)) {
+      if (!DATA_FILE_NAMES.has(name) || typeof contents !== 'string' || Buffer.byteLength(contents) > MAX_DATA_FILE_BYTES) continue;
+      const file = path.join(paths.data, name);
+      ensureInside(paths.data, file);
+      try {
+        writeFileAtomic(file, contents);
+        written.push(name);
+      } catch (error) {
+        if (error && (error.code === 'EBUSY' || error.code === 'EPERM')) locked.push(name);
+        else return { ok: false, error: error.message, written, locked };
+      }
+    }
+    return { ok: true, path: paths.data, written, locked };
+  });
+
   ipcMain.handle('ob:list-backups', (_e, business) => {
     const { backups } = dataPaths(business);
     if (!fs.existsSync(backups)) return [];
@@ -125,7 +213,7 @@ function registerFileHandlers() {
 
   ipcMain.handle('ob:open-folder', async (_e, target, business) => {
     const paths = dataPaths(business);
-    const dir = target === 'invoices' ? paths.invoices : target === 'backups' ? paths.backups : paths.root;
+    const dir = target === 'invoices' ? paths.invoices : target === 'backups' ? paths.backups : target === 'data' ? paths.data : paths.root;
     fs.mkdirSync(dir, { recursive: true });
     const err = await shell.openPath(dir);
     return { ok: !err };
