@@ -1,4 +1,5 @@
 import { createHmac } from 'crypto';
+import { Prisma } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import { json } from 'express';
 import { PrismaService } from '../../database/prisma.service';
@@ -321,6 +322,107 @@ describe('website order webhook', () => {
     expect(captured.order.paymentStatus).toBe('PAID');
     expect(captured.invoice.status).toBe('PAID');
     expect(Number(captured.invoice.paidAmount)).toBe(719);
+    expect(Number(captured.invoice.balanceDue)).toBe(0);
+  });
+
+  it('handles multiple products (matched & unmatched) with inclusive GST, delivery, convenience fee, and PAID status', async () => {
+    const secretKey = 'ab'.repeat(32);
+    const secret = 'whsec-multi-secret';
+    const captured: any = {};
+    const tx: any = {
+      tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
+      businessProfile: {
+        findUnique: jest.fn().mockResolvedValue({
+          legalName: 'The Chocolate Mine',
+          email: 'thechocolateminetcm@gmail.com',
+          phone: '9150670077',
+          streetAddress: 'Race Course Rd',
+          city: 'Coimbatore',
+          state: 'Tamil Nadu',
+          postalCode: '641602',
+          gstin: '33ABCDE1234F1Z5',
+        }),
+        update: jest.fn().mockResolvedValue({ invoicePrefix: 'INV-', invoiceNextNumber: 1003 }),
+      },
+      product: {
+        findFirst: jest.fn().mockImplementation(({ where }: any) => {
+          if (where.sku === 'CM-XMAS-PLUM-CAKE-TIN-250G') {
+            return Promise.resolve({
+              id: 'prod-plum',
+              name: 'Plum cake tin (250g)',
+              sku: 'CM-XMAS-PLUM-CAKE-TIN-250G',
+              unitPrice: new Prisma.Decimal(360),
+              taxRate: new Prisma.Decimal(0),
+              isTaxInclusive: false,
+            });
+          }
+          return Promise.resolve(null);
+        }),
+      },
+      customer: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'cust-multi', ...data })),
+      },
+      order: {
+        create: jest.fn().mockImplementation(({ data }: any) => {
+          captured.order = data;
+          return { id: 'order-multi-1', orderNumber: data.orderNumber, items: data.items.create };
+        }),
+        update: jest.fn(),
+      },
+      invoice: {
+        create: jest.fn().mockImplementation(({ data }: any) => {
+          captured.invoice = data;
+          return { id: 'inv-1002', invoiceNumber: data.invoiceNumber };
+        }),
+      },
+      webhookEvent: { create: jest.fn() },
+      connectedWebsite: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma: any = {
+      connectedWebsite: { findFirst: jest.fn(), update: jest.fn() },
+      webhookEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? secretKey : undefined) };
+    const service = new IntegrationsService(prisma, config);
+    prisma.connectedWebsite.findFirst.mockResolvedValue({
+      id: 'website-multi',
+      tenantId: 'tenant-a',
+      name: 'The Chocolate Mine',
+      domain: 'thechocolatemine.in',
+      status: 'ACTIVE',
+      webhookSecretEncrypted: (service as any).encryptSecret(secret),
+    });
+
+    const payload = WebsiteOrderSchema.parse({
+      externalOrderId: 'TCM-2026-0051',
+      orderNumber: 'TCM-2026-0051',
+      paymentMethod: 'Razorpay',
+      paymentStatus: 'PAID',
+      taxInclusive: true,
+      customer: { name: 'Priya', phone: '9876543210', state: 'Tamil Nadu', pincode: '641001' },
+      items: [
+        { sku: 'CM-XMAS-PLUM-CAKE-TIN-250G', name: 'Plum cake tin (250g)', quantity: 1, unitPrice: 360, taxRate: 5, taxInclusive: true, hsnCode: '1905' },
+        { sku: 'CM-CAKE-CHOCO-TRUFFLE-CHOCOLATE-500G', name: 'Choco truffle (500g)', quantity: 2, unitPrice: 670, taxRate: 5, taxInclusive: true, hsnCode: '1905' },
+      ],
+      shipping: 35,
+      convenienceFee: 43,
+    });
+    const rawBody = Buffer.from(JSON.stringify(payload));
+    const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const result = await service.processWebhookOrder('website-multi', signature, rawBody, payload);
+
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-multi-1', invoiceId: 'inv-1002' });
+    // 360 + 2*670 = 1700 product gross; 1700 @ 5% inclusive => taxable 1619.05 + tax 80.95; + 35 delivery + 43 convenienceFee = 1778
+    expect(Number(captured.order.subtotal)).toBe(1619.05);
+    expect(Number(captured.order.taxTotal)).toBe(80.95);
+    expect(Number(captured.order.shippingTotal)).toBe(78);
+    expect(Number(captured.order.total)).toBe(1778);
+    expect(captured.order.orderNumber).toBe('WEB-TCM-2026-0051');
+    expect(captured.order.paymentStatus).toBe('PAID');
+    expect(captured.invoice.status).toBe('PAID');
     expect(Number(captured.invoice.balanceDue)).toBe(0);
   });
 });
