@@ -793,6 +793,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [addProductModalOpen, setAddProductModalOpen] = React.useState(false);
   const [importExcelModalOpen, setImportExcelModalOpen] = React.useState(false);
   const [importPreview, setImportPreview] = React.useState<CatalogImportParseResult | null>(null);
+  /** Import option: remove every product that is not in the file (catalogue = file). */
+  const [importReplaceAll, setImportReplaceAll] = React.useState(false);
   const [importParsing, setImportParsing] = React.useState(false);
   const [importError, setImportError] = React.useState('');
   const [exportingOrdersPdf, setExportingOrdersPdf] = React.useState(false);
@@ -2638,6 +2640,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   const closeImportModal = () => {
     setImportExcelModalOpen(false);
     setImportPreview(null);
+    setImportReplaceAll(false);
     setImportError('');
     setImportParsing(false);
   };
@@ -2736,11 +2739,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       setToast('Nothing to import; every row was a repeat of another row in the file.');
       return;
     }
-    setProducts(prev => [...newProducts, ...prev.map(p => updates.get(p.id) ?? p)]);
+    // "Replace all": products not in the file are deleted (and kept deleted on cloud sync).
+    const removed = importReplaceAll ? products.filter(p => !updates.has(p.id)) : [];
+    if (removed.length && !window.confirm(`Remove ${removed.length} product${removed.length === 1 ? '' : 's'} that ${removed.length === 1 ? 'is' : 'are'} not in this file? Past bills stay unchanged.`)) return;
+    const removedIds = new Set(removed.map(p => p.id));
+    setProducts(prev => [...newProducts, ...prev.filter(p => !removedIds.has(p.id)).map(p => updates.get(p.id) ?? p)]);
+    if (removed.length) {
+      setDeletedProductIds(prev => Array.from(new Set([...prev, ...Array.from(removedIds)])).slice(-5000));
+      setCart(prev => prev.filter(item => !removedIds.has(item.productId)));
+    }
     const sourceLabel = importPreview.sourceType.toUpperCase();
     closeImportModal();
-    setToast(`Added ${newProducts.length} and updated ${updates.size} products from ${sourceLabel}${skipped ? ` · skipped ${skipped} repeated rows` : ''}.`);
-    recordAudit('product.imported', `Imported ${newProducts.length} new, updated ${updates.size} (${sourceLabel})${skipped ? `, skipped ${skipped}` : ''}`);
+    setToast(`Added ${newProducts.length}, updated ${updates.size}${removed.length ? `, removed ${removed.length}` : ''} products from ${sourceLabel}${skipped ? ` · skipped ${skipped} repeated rows` : ''}.`);
+    recordAudit('product.imported', `Imported ${newProducts.length} new, updated ${updates.size}${removed.length ? `, removed ${removed.length}` : ''} (${sourceLabel})${skipped ? `, skipped ${skipped}` : ''}`);
   };
 
   // Save & Delete Supplier Purchases
@@ -7669,20 +7680,27 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       {importExcelModalOpen && (() => {
         const existingKeys = new Set(products.map(p => productImportKey(p.name, p.category)));
         const batchKeys = new Set<string>();
+        // New = not in the catalogue · Update = same name + category exists (gets the file's price/options) · Repeat = earlier row in this file.
         const duplicateIds = new Set<string>();
+        const updateIds = new Set<string>();
+        const fileKeys = new Set<string>();
         if (importPreview) {
           for (const row of importPreview.rows) {
             const key = productImportKey(row.name, row.category);
-            if (existingKeys.has(key) || batchKeys.has(key)) {
+            if (batchKeys.has(key)) {
               duplicateIds.add(row.tempId);
             } else if (row.selected && row.name.trim()) {
               batchKeys.add(key);
+              fileKeys.add(key);
+              if (existingKeys.has(key)) updateIds.add(row.tempId);
             }
           }
         }
-        const newImportCount = importPreview
+        const importCount = importPreview
           ? importPreview.rows.filter(r => r.selected && r.name.trim() && !duplicateIds.has(r.tempId)).length
           : 0;
+        const newImportCount = importCount - updateIds.size;
+        const removeCount = importReplaceAll ? products.filter(p => !fileKeys.has(productImportKey(p.name, p.category))).length : 0;
         const allSelected = Boolean(importPreview && importPreview.rows.length > 0 && importPreview.rows.every(r => r.selected));
 
         return (
@@ -7883,7 +7901,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 </td>
                                 <td className="p-2">
                                   {isDup ? (
-                                    <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Duplicate</span>
+                                    <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Repeat</span>
+                                  ) : updateIds.has(row.tempId) ? (
+                                    <span className="inline-block rounded-full bg-[var(--brand-blue-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--brand-blue-hover)]">Update</span>
                                   ) : (
                                     <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">New</span>
                                   )}
@@ -7905,9 +7925,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <span className="text-[11px] text-slate-500">
-                    {importPreview ? `${newImportCount} new product${newImportCount === 1 ? '' : 's'} ready to import` : ''}
-                  </span>
+                  <div className="flex flex-col gap-1.5 text-[11px] text-slate-500">
+                    {importPreview && <span>{newImportCount} new · {updateIds.size} update{updateIds.size === 1 ? '' : 's'}{removeCount ? <b className="text-rose-700"> · {removeCount} will be removed</b> : null}</span>}
+                    {importPreview && products.length > 0 && (
+                      <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+                        <input type="checkbox" checked={importReplaceAll} onChange={e => setImportReplaceAll(e.target.checked)} />
+                        Remove old products not in this file <span className="font-normal text-slate-400">(past bills stay)</span>
+                      </label>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={closeImportModal}
@@ -7918,12 +7944,12 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     {importPreview && (
                       <button
                         type="button"
-                        disabled={newImportCount === 0}
+                        disabled={importCount === 0}
                         onClick={confirmImportProducts}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white shadow-xs hover:bg-[var(--brand-blue-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Check size={14} />
-                        <span>Import {newImportCount} Product{newImportCount === 1 ? '' : 's'}</span>
+                        <span>Import {importCount} Product{importCount === 1 ? '' : 's'}</span>
                       </button>
                     )}
                   </div>
