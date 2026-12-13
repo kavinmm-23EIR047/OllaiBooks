@@ -3772,3 +3772,105 @@ button.pos-import-method:hover { border-color: var(--brand-blue-border, #93c5fd)
 .pos-order-buttons > button { white-space: nowrap; }
 .pos-order-buttons > button:disabled { opacity: .55; cursor: wait; }
 .pos-orders-table .pos-method-pill { white-space: nowrap; max-width: none; }
+
+/* ========================================================
+   Orders list (Zoho-style): fits the screen, no sideways
+   scroll, compact rows, actions in a ⋯ menu
+   ======================================================== */
+.pos-orders-wrap { width: 100%; overflow: hidden; }
+.pos-orders-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.pos-orders-grid th {
+  padding: 11px 14px; background: var(--brand-blue-soft); border-bottom: 1px solid var(--brand-blue-border);
+  text-align: left; font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--brand-blue-hover);
+  white-space: nowrap;
+}
+.pos-orders-grid td {
+  padding: 10px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle;
+  font-size: 13px; color: #334155; overflow: hidden;
+}
+.pos-orders-grid tbody tr { transition: background .12s; }
+.pos-orders-grid tbody tr:nth-child(even) { background: color-mix(in srgb, var(--brand-blue-soft) 35%, #ffffff); }
+.pos-orders-grid tbody tr:hover { background: var(--brand-blue-soft); box-shadow: inset 3px 0 0 var(--brand-blue); }
+.pos-orders-grid tbody tr.is-void .cell-main { color: #94a3b8; text-decoration: line-through; }
+.pos-orders-grid .num { text-align: right; }
+.pos-orders-grid .muted { color: #94a3b8; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pos-orders-grid .cell-main { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-orders-grid td > .cell-main:not(:has(button)) { display: block; }
+.pos-orders-grid .cell-sub { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
+.pos-orders-grid .num .cell-sub { justify-content: flex-end; }
+.pos-orders-grid .cell-sub.due { color: #b45309; font-weight: 700; }
+.pos-orders-grid .amount { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.pos-orders-grid .num .cell-main { display: block; }
+.pos-orders-grid .sync { display: inline-grid; place-items: center; }
+.pos-orders-grid .sync.ok { color: #16a34a; }
+.pos-orders-grid .sync.wait { color: #d97706; }
+.pos-order-link { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--brand-blue); text-align: left; }
+.pos-order-link.web { color: var(--brand-blue-hover); }
+.pos-order-link:hover { text-decoration: underline; }
+.pos-order-thumb { width: 22px; height: 22px; flex: none; border-radius: 5px; object-fit: cover; border: 1px solid #e2e8f0; }
+.pos-orders-grid td.actions { padding-left: 4px; padding-right: 10px; text-align: right; white-space: nowrap; }
+.pos-icon-btn {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
+  border: 1px solid transparent; background: transparent; color: #64748b; cursor: pointer;
+}
+.pos-icon-btn:hover, .pos-icon-btn.active { background: var(--brand-blue-soft); border-color: var(--brand-blue-border); color: var(--brand-blue); }
+.pos-icon-btn:disabled { opacity: .4; cursor: not-allowed; background: transparent; border-color: transparent; }
+@media (pointer: coarse) { .pos-icon-btn { width: 40px; height: 40px; } }
+
+.pos-row-menu {
+  position: fixed; z-index: 71; width: 220px; padding: 6px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+  max-height: min(70vh, 420px); overflow-y: auto;
+}
+.pos-row-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #334155; text-align: left; white-space: nowrap;
+}
+.pos-row-menu button svg { flex: none; color: #64748b; }
+.pos-row-menu button:hover { background: var(--brand-blue-soft); color: var(--brand-blue-hover); }
+.pos-row-menu button:hover svg { color: var(--brand-blue); }
+.pos-row-menu button.divider { margin-top: 5px; position: relative; }
+.pos-row-menu button.divider::before { content: ""; position: absolute; left: 6px; right: 6px; top: -3px; border-top: 1px solid #f1f5f9; }
+.pos-row-menu button.danger, .pos-row-menu button.danger svg { color: #dc2626; }
+.pos-row-menu button.danger:hover { background: #fef2f2; }
+
+.pos-orders-pager {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; border-top: 1px solid #f1f5f9; font-size: 12.5px; color: #64748b;
+}
+.pos-orders-pager > div { display: flex; align-items: center; gap: 8px; }
+.pos-orders-pager b { color: var(--ink); font-weight: 700; white-space: nowrap; }
+
+.pos-orders-wrap { border-top: 1px solid var(--brand-blue-border); }
+
+/* Themed scrollbars (Settings → Theme → Scrollbar) */
+html[data-pos-scroll="theme"], html[data-pos-scroll="theme"] * { scrollbar-width: thin; scrollbar-color: var(--pos-scroll-thumb) var(--pos-scroll-track); }
+html[data-pos-scroll="grey"], html[data-pos-scroll="grey"] * { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+html[data-pos-scroll="hidden"], html[data-pos-scroll="hidden"] * { scrollbar-width: none; }
+html[data-pos-scroll="hidden"] ::-webkit-scrollbar { display: none; }
+html[data-pos-scroll="theme"] ::-webkit-scrollbar, html[data-pos-scroll="grey"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-pos-scroll="theme"] ::-webkit-scrollbar-track { background: var(--pos-scroll-track); }
+html[data-pos-scroll="theme"] ::-webkit-scrollbar-thumb { background: var(--pos-scroll-thumb); border-radius: 999px; border: 2px solid var(--pos-scroll-track); }
+html[data-pos-scroll="theme"] ::-webkit-scrollbar-thumb:hover { background: var(--pos-scroll-thumb-hover); }
+html[data-pos-scroll="grey"] ::-webkit-scrollbar-track { background: transparent; }
+html[data-pos-scroll="grey"] ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; border: 2px solid #fff; }
+html[data-pos-scroll="grey"] ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
+@media (prefers-reduced-motion: reduce) { html[data-pos-scroll] { scroll-behavior: auto; } }
+
+.pos-scroll-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pos-scroll-options button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: #fff; text-align: left; cursor: pointer; }
+.pos-scroll-options button b { font-size: 12.5px; color: var(--ink); }
+.pos-scroll-options button small { font-size: 11px; color: var(--muted); }
+.pos-scroll-options button.on { border-color: var(--brand-blue); box-shadow: 0 0 0 3px var(--brand-blue-soft); }
+.pos-scroll-swatch { display: block; width: 100%; height: 6px; margin-bottom: 6px; border-radius: 999px; background: var(--pos-scroll-thumb, var(--brand-blue)); }
+.pos-scroll-swatch.grey { background: #cbd5e1; }
+.pos-scroll-swatch.hidden { background: repeating-linear-gradient(90deg, #e2e8f0 0 6px, transparent 6px 10px); }
+@media (max-width: 480px) { .pos-scroll-options { grid-template-columns: 1fr; } }
+
+/* Cards that hold wide tables must scroll sideways. `.pos-data-card` clips
+   its content (rounded corners), which used to override Tailwind's
+   overflow-x-auto and cut off the last columns (e.g. Reports → Mode/Status). */
+.pos-data-card.overflow-x-auto { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.pos-data-card.overflow-auto { overflow: auto; }

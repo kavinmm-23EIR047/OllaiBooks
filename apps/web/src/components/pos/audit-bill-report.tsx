@@ -71,7 +71,7 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
     <div className="pos-data-card mt-4 overflow-x-auto">
       <table className="pos-card-table w-full min-w-[980px] border-collapse text-left text-[13px]">
         <thead className="bg-slate-100 text-[11px] uppercase tracking-wide text-slate-600">
-          <tr>{['S.No', 'Date', 'Bill no.', kind === 'sales' ? 'Customer' : 'Supplier', 'Items', 'Taxable (₹)', 'GST (₹)', 'Amount (₹)', `${paidLabel} (₹)`, 'Balance (₹)', 'Mode', 'Status'].map((label, i) => <th className={`border-b border-slate-200 px-3 py-2.5 font-bold ${i >= 5 && i <= 9 ? 'text-right' : ''}`} key={label}>{label}</th>)}</tr>
+          <tr>{['S.No', 'Date', 'Bill no.', kind === 'sales' ? 'Customer' : 'Supplier', 'Items', 'Taxable (₹)', 'GST (₹)', 'Amount (₹)', `${paidLabel} (₹)`, 'Balance (₹)', 'Mode', 'Status'].map((label, i) => <th className={`whitespace-nowrap border-b border-slate-200 px-3 py-2.5 font-bold ${i >= 5 && i <= 9 ? 'text-right' : ''}`} key={label}>{label}</th>)}</tr>
         </thead>
         <tbody>
           {filtered.map((row, index) => {
@@ -82,14 +82,14 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
               <td className="px-3 py-2.5 text-slate-500">{index + 1}</td>
               <td className="whitespace-nowrap px-3 py-2.5">{indianDate(row.date)}</td>
               <td className="whitespace-nowrap px-3 py-2.5 font-semibold">{row.number}</td>
-              <td className="px-3 py-2.5">{row.party || '—'}</td>
-              <td className="max-w-[280px] truncate px-3 py-2.5 text-slate-600" title={row.description}>{row.description || '—'}</td>
+              <td className="max-w-[160px] truncate whitespace-nowrap px-3 py-2.5" title={row.party}>{row.party || '—'}</td>
+              <td className="max-w-[240px] truncate px-3 py-2.5 text-slate-600" title={row.description}>{row.description || '—'}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{money(taxable)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{money(row.gst || 0)}</td>
               <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{money(row.amount)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{money(row.paid)}</td>
               <td className={`px-3 py-2.5 text-right tabular-nums ${balance > 0 ? 'font-semibold text-amber-700' : 'text-slate-400'}`}>{balance > 0 ? money(balance) : '—'}</td>
-              <td className="whitespace-nowrap px-3 py-2.5">{row.method}</td>
+              <td className="max-w-[130px] truncate whitespace-nowrap px-3 py-2.5" title={row.method}>{row.method}</td>
               <td className={`whitespace-nowrap px-3 py-2.5 ${voided ? 'font-semibold text-rose-600 no-underline' : ''}`}>{voided ? 'Cancelled' : row.status}</td>
             </tr>;
           })}

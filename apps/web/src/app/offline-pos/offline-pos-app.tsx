@@ -95,7 +95,7 @@ import {
   playNewOrderChime,
   type ConfiguredItem, type ItemOption, type PaymentPart, type RunningTable,
 } from './restaurant-tools';
-import { Ban, LayoutGrid, Palette, PenLine, Plug } from 'lucide-react';
+import { Ban, LayoutGrid, MoreHorizontal, Palette, PenLine, Plug } from 'lucide-react';
 import {
   OfflineCounterIllustration, SyncCloudIllustration, EmptyCartIllustration,
   AuditShieldIllustration, LogoUploadIllustration,
@@ -186,6 +186,8 @@ export interface Sale {
   status?: 'void';
   voidReason?: string;
   voidedAt?: string;
+  /** Deleted by the user: hidden from order lists; kept (as cancelled) for the audit trail and the bill number. */
+  deletedAt?: string;
 }
 
 interface HeldOrder {
@@ -259,6 +261,8 @@ export interface Shop {
   appAccentColor?: string;
   appSurfaceColor?: string;
   appSidebarColor?: string;
+  /** Scrollbar look: theme colour (default), grey, or hidden. */
+  appScrollbar?: 'theme' | 'grey' | 'hidden';
   /** Number of tables on the floor (restaurant mode). */
   tableCount?: number;
   /** 'auto': bills + workspace copy sync whenever online. 'manual': device only until "Sync & back up now". */
@@ -711,6 +715,21 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [calculatorReplaceDisplay, setCalculatorReplaceDisplay] = React.useState(false);
   const [calculatorHistory, setCalculatorHistory] = React.useState('');
   const saleInProgress = React.useRef(false);
+  // Scrollbars follow the theme. The page scrollbar belongs to <html>, so the
+  // setting is put there (and removed when the POS closes).
+  React.useEffect(() => {
+    const root = document.documentElement;
+    const accent = safeHex(shop.appAccentColor || '', BRAND_ACCENT);
+    const ink = luminance(accent) > 0.45 ? mixHex(accent, '#000000', 0.35) : accent;
+    root.dataset.posScroll = shop.appScrollbar || 'theme';
+    root.style.setProperty('--pos-scroll-thumb', mixHex(ink, '#ffffff', 0.35));
+    root.style.setProperty('--pos-scroll-thumb-hover', ink);
+    root.style.setProperty('--pos-scroll-track', mixHex(ink, '#ffffff', 0.93));
+    return () => {
+      delete root.dataset.posScroll;
+      ['--pos-scroll-thumb', '--pos-scroll-thumb-hover', '--pos-scroll-track'].forEach(v => root.style.removeProperty(v));
+    };
+  }, [shop.appAccentColor, shop.appScrollbar]);
   // Bill-number queue: every bill (counter, website, imported order) takes the
   // next number from the latest bills plus numbers already handed out, so two
   // bills saved at the same moment can never share a number.
@@ -819,7 +838,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       if (!req.sale) return;
       setInvoiceViewer({
         sale: req.sale,
-        mode: req.kind === 'kot' ? 'kot' : req.kind === 'kot-and-bill' ? 'kot-and-bill' : invoiceTemplate,
+        mode: req.kind === 'kot' ? 'kot' : req.kind === 'kot-and-bill' ? 'kot-and-bill' : 'thermal',
         title: req.title,
       });
     });
@@ -1534,7 +1553,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     catch (error) { setToast(error instanceof Error ? error.message : 'Allow pop-ups to print the report.'); }
   };
   const auditShop = { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstin };
-  const visibleOrderBook = React.useMemo(() => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch }), [orderBook, orderBookTab, orderSearch]);
+  const visibleOrderBook = React.useMemo(
+    () => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
+    [orderBook, orderBookTab, orderSearch],
+  );
+  const ORDERS_PAGE_SIZE = 50;
+  const [orderPage, setOrderPage] = React.useState(0);
+  React.useEffect(() => { setOrderPage(0); }, [orderBookTab, orderSearch]);
+  const orderPageCount = Math.max(1, Math.ceil(visibleOrderBook.length / ORDERS_PAGE_SIZE));
+  const safeOrderPage = Math.min(orderPage, orderPageCount - 1);
+  const pagedOrderBook = visibleOrderBook.slice(safeOrderPage * ORDERS_PAGE_SIZE, (safeOrderPage + 1) * ORDERS_PAGE_SIZE);
+  /** Open "⋯" menu of the orders table: row key + screen position. */
+  const [orderMenu, setOrderMenu] = React.useState<{ key: string; x: number; y: number; up: boolean } | null>(null);
   const todayWebsiteOrders = websiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today);
   const dashWebsiteOrders = websiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0));
   const lowStockProducts = React.useMemo(() => inventory
@@ -1861,6 +1891,40 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   };
 
   /** Cancel (void) a bill with a reason: stock comes back, the bill stays in history, totals skip it. */
+  /**
+   * Deletes a shop bill: removed from the order list and sales totals, stock
+   * returned. It is kept as a cancelled record (audit trail) so its bill
+   * number is never given to another bill.
+   */
+  const deleteSale = (saleId: string) => {
+    const target = sales.find(s => s.id === saleId);
+    if (!target) return;
+    if (!window.confirm(`Delete bill ${target.number} (${money(target.total)})?\n\nIt will be removed from Orders and sales totals${target.status === 'void' ? '' : ', and its stock returned'}. The bill number will not be used again.`)) return;
+    const at = new Date().toISOString();
+    if (target.status !== 'void') {
+      const returned = new Map<string, number>();
+      target.items.forEach(item => returned.set(item.productId, (returned.get(item.productId) || 0) + item.quantity));
+      setProducts(current => current.map(p => {
+        const qty = returned.get(p.id);
+        return qty && p.tracksStock !== false ? {
+          ...p,
+          stock: p.stock + qty,
+          stockMovements: [...(p.stockMovements || []), { id: makeId(), date: at, direction: 'IN' as const, quantity: qty, reason: `Deleted bill ${target.number}` }],
+        } : p;
+      }));
+    }
+    setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: s.voidReason || 'Deleted', voidedAt: s.voidedAt || at, deletedAt: at, sync: 'pending' } : s));
+    recordAudit('sale.voided', `${target.number} deleted`, { ref: target.number, amount: target.total });
+    notify('success', `Bill ${target.number} deleted`, target.status === 'void' ? 'Removed from Orders.' : 'Removed from Orders and sales totals. Stock returned.');
+  };
+
+  /** Removes an imported website order (only imported ones live on this device). */
+  const deleteImportedOrder = (orderId: string, label: string) => {
+    if (!window.confirm(`Delete imported order ${label}?\n\nIt will be removed from this device.`)) return;
+    setImportedWebsiteOrders(current => current.filter(o => o.id !== orderId));
+    notify('success', `Order ${label} deleted`, 'Removed from the imported orders on this device.');
+  };
+
   const voidSale = (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
     if (!target || target.status === 'void') return;
@@ -2001,7 +2065,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       setSales(current => [newBill, ...current.filter(s => s.id !== newBill.id)]);
       void saveInvoiceToLaptop(newBill);
     }
-    setInvoiceViewer({ sale: bill, mode: invoiceTemplate, title: `Bill · ${bill.number}` });
+    setInvoiceViewer({ sale: bill, mode: 'thermal', title: `Bill · ${bill.number}` });
     if (isImportedOrderId(orderId)) return;
 
     // Cloud copy of the invoice, with the same bill number.
@@ -2222,7 +2286,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     );
     if (autoPrintOnComplete === 'bill') {
       try {
-        printInvoiceDocument(sale, shop, { template: invoiceTemplate, paperWidth });
+        printInvoiceDocument(sale, shop, { template: 'thermal', paperWidth });
       } catch (err) {
         setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
       }
@@ -3972,7 +4036,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       const sale = source === 'shop'
                         ? sales.find(item => item.id === id)
                         : (() => { const order = websiteOrders.find(item => String(item.id) === id); return order ? websiteOrderToPrintableSale(order) : undefined; })();
-                      if (sale) setInvoiceViewer({ sale, mode: invoiceTemplate, title: `Bill · ${sale.number}` });
+                      if (sale) setInvoiceViewer({ sale, mode: 'thermal', title: `Bill · ${sale.number}` });
                       else notify('warning', 'Bill not found', 'This order is no longer on this device.');
                     }}
                     onTogglePin={id => setReminders(current => current.map(item => item.id === id
@@ -4559,182 +4623,103 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
               {visibleOrderBook.length ? (
                 <>
-                  {/* Desktop Table */}
-                  <div className="pos-table-scroll hidden lg:block">
-                    <table className="pos-table pos-orders-table">
+                  {/* Desktop table: fixed columns that fit the screen (no sideways scroll); all actions in the ⋯ menu */}
+                  <div className="pos-orders-wrap hidden md:block">
+                    <table className="pos-orders-grid">
+                      <colgroup>
+                        <col style={{ width: '64px' }} />
+                        <col />
+                        <col style={{ width: '20%' }} />
+                        <col style={{ width: '120px' }} />
+                        <col style={{ width: '170px' }} />
+                        <col style={{ width: '130px' }} />
+                        <col style={{ width: '92px' }} />
+                      </colgroup>
                       <thead>
                         <tr>
-                          <th className="w-12">S.NO</th>
-                          <th>ORDER</th>
-                          <th>SOURCE</th>
-                          <th>CUSTOMER</th>
-                          <th>DATE</th>
-                          <th>PAYMENT / STATUS</th>
-                          <th className="right">TOTAL</th>
-                          <th>BILL &amp; ACTIONS</th>
+                          <th>#</th>
+                          <th>Order</th>
+                          <th>Customer</th>
+                          <th>Date</th>
+                          <th>Status</th>
+                          <th className="num">Amount</th>
+                          <th aria-label="Actions" />
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleOrderBook.map(order => {
-                          const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
+                        {pagedOrderBook.map(order => {
+                          const key = `${order.source}:${order.id}`;
+                          const sale = order.source === 'shop' ? (order.raw as Sale) : null;
+                          const printable = sale ? sale : websiteOrderToPrintableSale(order.raw);
                           const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
-                          const isBusy = workingWebsiteOrderId === order.id;
+                          const balance = sale ? Math.max(0, sale.balanceDue ?? order.total - sale.paid) : 0;
+                          const status = sale
+                            ? sale.status === 'void' ? { label: 'Cancelled', cls: 'bad' }
+                              : balance > 0.01 ? { label: 'Balance due', cls: 'wait' }
+                              : { label: 'Paid', cls: 'done' }
+                            : { label: webStatus.charAt(0) + webStatus.slice(1).toLowerCase(), cls: webStatusClass(webStatus).replace('pos-status-chip ', '') };
+                          const subtitle = [
+                            order.source === 'website' ? (order.sourceLabel || 'Website') : sale?.websiteOrderId ? 'Website bill' : 'Shop',
+                            `${order.items.length} item${order.items.length === 1 ? '' : 's'}`,
+                            sale?.orderType ? `${sale.orderType}${sale.tableNumber ? ` · T${sale.tableNumber}` : ''}` : '',
+                          ].filter(Boolean).join(' · ');
                           return (
-                            <tr key={`${order.source}:${order.id}`}>
-                              <td className="tabular-nums font-bold text-slate-500">{order.serialNo}</td>
+                            <tr key={key} className={sale?.status === 'void' ? 'is-void' : ''} onDoubleClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
+                              <td className="muted num-left">{order.serialNo}</td>
                               <td>
-                                {order.source === 'shop' ? (
-                                  <button type="button" className="pos-order-no text-[var(--brand-blue)]" onClick={() => openOrderDetails(order.raw as Sale)} title={`Open order details · ${order.orderNumber}`}>
+                                <div className="cell-main">
+                                  <button
+                                    type="button"
+                                    className={`pos-order-link ${order.source === 'website' ? 'web' : ''}`}
+                                    onClick={() => (sale ? openOrderDetails(sale) : setWebsiteOrderDetails(order.raw))}
+                                    title={`Open details · ${order.orderNumber}`}
+                                  >
                                     {shortOrderNumber(order.orderNumber)}
                                   </button>
-                                ) : (
-                                  <button type="button" className="pos-order-no text-violet-700" onClick={() => setWebsiteOrderDetails(order.raw)} title={`Open all order details · ${order.orderNumber}`}>
-                                    {shortOrderNumber(order.orderNumber)}
-                                  </button>
-                                )}
-                                {order.source === 'website' && billNumberByWebsiteOrder.get(String(order.id)) && (
-                                  <span className="pos-billed-chip">Bill {billNumberByWebsiteOrder.get(String(order.id))}</span>
-                                )}
-                                <small>{order.items.length} item{order.items.length === 1 ? '' : 's'}</small>
-                                {order.source === 'shop' && (order.raw as Sale).customisationImage && (
-                                  <button type="button" onClick={() => openOrderDetails(order.raw as Sale)} className="mt-1 flex items-center gap-1.5 rounded-md border border-slate-200 bg-white p-0.5 pr-2 text-[10px] font-bold text-slate-700 hover:border-[var(--brand-blue)]" title="View customisation design">
-                                    <img src={(order.raw as Sale).customisationImage} alt="" className="h-7 w-7 rounded object-cover" />
-                                    Design
-                                  </button>
-                                )}
+                                  {sale?.customisationImage && <img src={sale.customisationImage} alt="Design" className="pos-order-thumb" />}
+                                </div>
+                                <div className="cell-sub" title={subtitle}>{subtitle}</div>
                               </td>
                               <td>
-                                <span title={order.source === 'website' ? order.sourceLabel : 'Shop / POS'} className={`pos-method-pill pos-source-pill ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>{order.source === 'website' ? 'Website' : 'Shop / POS'}</span>
-                                {order.source === 'website' && order.sourceLabel && <small className="pos-source-name" title={order.sourceLabel}>{order.sourceLabel}</small>}
+                                <div className="cell-main" title={order.customerName}>{order.customerName}</div>
+                                <div className="cell-sub">{order.customerPhone || '—'}{sale?.deliveryDate ? ` · Delivery ${new Date(sale.deliveryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}` : ''}</div>
                               </td>
                               <td>
-                                <b>{order.customerName}</b>
-                                <small>{order.customerPhone || 'No phone'}</small>
-                                {order.source === 'shop' && (order.raw as Sale).deliveryDate && (
-                                  <small className="block text-blue-700 font-semibold">
-                                    Delivery: {new Date((order.raw as Sale).deliveryDate!).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
-                                  </small>
-                                )}
-                                {order.source === 'shop' && ((order.raw as Sale).deliveryAddress || (order.raw as Sale).customisationDescription) && (
-                                  <small className="block text-slate-500 truncate max-w-[200px]" title={(order.raw as Sale).customisationDescription || (order.raw as Sale).deliveryAddress}>
-                                    {(order.raw as Sale).customisationDescription || (order.raw as Sale).deliveryAddress}
-                                  </small>
-                                )}
+                                <div className="cell-main">{order.date ? new Date(order.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</div>
+                                <div className="cell-sub">{order.date ? new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</div>
                               </td>
                               <td>
-                                {order.date ? dateLabel(order.date) : '—'}
-                                {order.date && <small>{new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>}
-                              </td>
-                              <td>
-                                <div className="pos-status-stack">
-                                <span className="pos-method-pill">{order.paymentMethod} · {order.paymentStatus}</span>
-                                {order.source === 'website' && (
-                                  <span className={webStatusClass(webStatus)}>{webStatus}</span>
-                                )}
-                                {order.source === 'shop' && (
-                                  (order.raw as Sale).sync === 'synced'
-                                    ? <span className="pos-sync-chip synced" title={(order.raw as Sale).syncedAt ? `Synced ${new Date((order.raw as Sale).syncedAt!).toLocaleString('en-IN')}` : 'Synced'}><Cloud size={11} /> Synced</span>
-                                    : <span className="pos-sync-chip pending" title="Saved on this device; waiting to sync"><CloudOff size={11} /> On device</span>
-                                )}
-                                {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
-                                {order.source === 'shop' && (order.raw as Sale).orderType && <small className="text-slate-500">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}
+                                <span className={`pos-status-chip ${status.cls}`}>{status.label}</span>
+                                <div className="cell-sub">
+                                  {order.paymentMethod}
+                                  {sale && sale.status !== 'void' && (sale.sync === 'synced'
+                                    ? <span className="sync ok" title="Synced to cloud"><Cloud size={11} /></span>
+                                    : <span className="sync wait" title="Saved on this device; waiting to sync"><CloudOff size={11} /></span>)}
+                                  {order.source === 'website' && ` · ${order.paymentStatus.charAt(0) + order.paymentStatus.slice(1).toLowerCase()}`}
                                 </div>
                               </td>
-                              <td className="right">
-                                <b>{money(order.total)}</b>
-                                {order.source === 'shop' && ((order.raw as Sale).advanceAmount !== undefined || Math.max(0, order.total - ((order.raw as Sale).paid ?? order.total)) > 0.01) && (
-                                  <small className="block text-[11px] text-slate-600 tabular-nums">
-                                    Adv {money((order.raw as Sale).paid)} ·{' '}
-                                    <span className={Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 ? 'font-bold text-amber-700' : 'text-emerald-700'}>
-                                      Bal {money(Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid))}
-                                    </span>
-                                  </small>
-                                )}
+                              <td className="num">
+                                <div className="cell-main amount">{money(order.total)}</div>
+                                {balance > 0.01 && <div className="cell-sub due">Bal {money(balance)}</div>}
                               </td>
-                              <td>
-                                <div className="pos-order-actions">
-                                <div className="pos-order-icons">
-                                  {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const s = order.raw as Sale;
-                                        const due = roundMoney(s.balanceDue ?? Math.max(0, s.total - s.paid));
-                                        setCollectBalanceSale(s);
-                                        setCollectBalanceAmount(due);
-                                        setCollectBalanceMethod('UPI');
-                                      }}
-                                      className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
-                                      title="Collect remaining preorder balance"
-                                    >
-                                      Collect Bal
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="pos-row-action"
-                                    title="View / Print Customer Bill"
-                                    onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
-                                  >
-                                    <Eye size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="pos-row-action"
-                                    title="Print KOT"
-                                    onClick={() => {
-                                      try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); }
-                                      catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); }
-                                    }}
-                                  >
-                                    <Printer size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="pos-row-action"
-                                    title="Print Modern GST Invoice"
-                                    onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${shortOrderNumber(order.orderNumber)}` })}
-                                  >
-                                    <FileText size={15} />
-                                  </button>
-                                  {order.source === 'shop' && (order.raw as Sale).status !== 'void' && (
-                                    <button type="button" className="pos-row-action" title="Cancel bill" onClick={() => voidSale((order.raw as Sale).id)}>
-                                      <Ban size={15} />
-                                    </button>
-                                  )}
-                                </div>
-                                  {order.source === 'website' && (
-                                    <div className="pos-order-buttons">
-                                      <button
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() => billWebsiteOrderInPos(order.raw)}
-                                        className="rounded-lg bg-[var(--brand-blue)] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[var(--brand-blue-hover)]"
-                                        title="Load items into Fast Billing to collect payment & issue GST bill"
-                                      >
-                                        Bill in POS
-                                      </button>
-                                      {webStatus !== 'DELIVERED' && (
-                                        <button
-                                          type="button"
-                                          disabled={isBusy}
-                                          onClick={() => void updateWebsiteOrderStatus(order.id, webStatus === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', webStatus === 'PENDING' ? undefined : 'PAID')}
-                                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                                        >
-                                          {webStatus === 'PENDING' ? 'Confirm' : 'Mark Paid'}
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() => void generateWebsiteCloudInvoice(order.raw)}
-                                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                                      >
-                                        {billNumberByWebsiteOrder.get(String(order.id)) || order.raw?.invoice?.invoiceNumber ? 'View Bill' : '1-Click Bill'}
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
+                              <td className="actions">
+                                <button type="button" className="pos-icon-btn" title="View bill" onClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
+                                  <Eye size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`pos-icon-btn ${orderMenu?.key === key ? 'active' : ''}`}
+                                  title="More actions"
+                                  aria-haspopup="menu"
+                                  aria-expanded={orderMenu?.key === key}
+                                  onClick={e => {
+                                    const r = e.currentTarget.getBoundingClientRect();
+                                    const up = window.innerHeight - r.bottom < 300;
+                                    setOrderMenu(orderMenu?.key === key ? null : { key, x: r.right, y: up ? r.top : r.bottom, up });
+                                  }}
+                                >
+                                  <MoreHorizontal size={16} />
+                                </button>
                               </td>
                             </tr>
                           );
@@ -4743,9 +4728,53 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </table>
                   </div>
 
+                  {/* ⋯ row menu (fixed position, so the table never scrolls or clips it) */}
+                  {orderMenu && (() => {
+                    const order = pagedOrderBook.find(o => `${o.source}:${o.id}` === orderMenu.key);
+                    if (!order) return null;
+                    const sale = order.source === 'shop' ? (order.raw as Sale) : null;
+                    const printable = sale ? sale : websiteOrderToPrintableSale(order.raw);
+                    const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
+                    const balance = sale ? Math.max(0, sale.balanceDue ?? order.total - sale.paid) : 0;
+                    const label = shortOrderNumber(order.orderNumber);
+                    const close = () => setOrderMenu(null);
+                    const run = (fn: () => void) => () => { close(); fn(); };
+                    const items: Array<{ label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; divider?: boolean } | null> = [
+                      { label: 'View bill', icon: <Eye size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${label}` })) },
+                      { label: 'GST invoice (A4)', icon: <FileText size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${label}` })) },
+                      { label: 'Print KOT', icon: <Printer size={14} />, onClick: run(() => { try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }) },
+                      { label: 'Order details', icon: <Receipt size={14} />, onClick: run(() => (sale ? openOrderDetails(sale) : setWebsiteOrderDetails(order.raw))) },
+                      sale && sale.status !== 'void' && balance > 0.01 ? { label: `Collect balance (${money(balance)})`, icon: <BadgeIndianRupee size={14} />, divider: true, onClick: run(() => { setCollectBalanceSale(sale); setCollectBalanceAmount(roundMoney(balance)); setCollectBalanceMethod('UPI'); }) } : null,
+                      order.source === 'website' ? { label: 'Bill in POS', icon: <ShoppingCart size={14} />, divider: true, onClick: run(() => billWebsiteOrderInPos(order.raw)) } : null,
+                      order.source === 'website' ? { label: '1-Click bill', icon: <Receipt size={14} />, onClick: run(() => void generateWebsiteCloudInvoice(order.raw)) } : null,
+                      order.source === 'website' && webStatus !== 'DELIVERED' && webStatus !== 'CANCELLED' ? { label: webStatus === 'PENDING' ? 'Confirm order' : 'Mark paid & delivered', icon: <Check size={14} />, onClick: run(() => void updateWebsiteOrderStatus(order.id, webStatus === 'PENDING' ? 'CONFIRMED' : 'DELIVERED', webStatus === 'PENDING' ? undefined : 'PAID')) } : null,
+                      sale && sale.status !== 'void' ? { label: 'Cancel bill', icon: <Ban size={14} />, divider: true, onClick: run(() => voidSale(sale.id)) } : null,
+                      order.source === 'website' && webStatus !== 'CANCELLED' && webStatus !== 'DELIVERED' ? { label: 'Cancel order', icon: <Ban size={14} />, divider: true, onClick: run(() => void updateWebsiteOrderStatus(order.id, 'CANCELLED')) } : null,
+                      sale ? { label: 'Delete bill', icon: <Trash2 size={14} />, danger: true, onClick: run(() => deleteSale(sale.id)) } : null,
+                      order.source === 'website' && isImportedOrderId(order.id) ? { label: 'Delete order', icon: <Trash2 size={14} />, danger: true, onClick: run(() => deleteImportedOrder(order.id, label)) } : null,
+                    ];
+                    return (
+                      <>
+                        <div className="fixed inset-0 z-[70]" onClick={close} onContextMenu={e => { e.preventDefault(); close(); }} />
+                        <div
+                          role="menu"
+                          className="pos-row-menu"
+                          style={{ left: Math.max(8, orderMenu.x - 220), ...(orderMenu.up ? { bottom: window.innerHeight - orderMenu.y + 4 } : { top: orderMenu.y + 4 }) }}
+                          onKeyDown={e => { if (e.key === 'Escape') close(); }}
+                        >
+                          {items.filter((item): item is NonNullable<typeof item> => Boolean(item)).map(item => (
+                            <button key={item.label} type="button" role="menuitem" className={`${item.danger ? 'danger' : ''} ${item.divider ? 'divider' : ''}`} onClick={item.onClick}>
+                              {item.icon}<span>{item.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    );
+                  })()}
+
                   {/* Mobile Cards (clean touch layout with all buttons visible) */}
-                  <div className="pos-order-cards divide-y divide-slate-100 lg:hidden">
-                    {visibleOrderBook.map(order => {
+                  <div className="pos-order-cards divide-y divide-slate-100 md:hidden">
+                    {pagedOrderBook.map(order => {
                       const printable = order.source === 'shop' ? (order.raw as Sale) : websiteOrderToPrintableSale(order.raw);
                       const webStatus = String(order.raw?.orderStatus || 'PENDING').toUpperCase();
                       const isBusy = workingWebsiteOrderId === order.id;
@@ -4822,7 +4851,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             )}
                             <button
                               type="button"
-                              onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-2 text-xs font-bold text-white"
                             >
                               <Eye size={14} /> View Bill
@@ -4877,6 +4906,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       );
                     })}
                   </div>
+                  {visibleOrderBook.length > ORDERS_PAGE_SIZE && (
+                    <div className="pos-orders-pager">
+                      <span>{safeOrderPage * ORDERS_PAGE_SIZE + 1}–{Math.min(visibleOrderBook.length, (safeOrderPage + 1) * ORDERS_PAGE_SIZE)} of {visibleOrderBook.length}</span>
+                      <div>
+                        <button type="button" className="pos-icon-btn" disabled={safeOrderPage === 0} onClick={() => setOrderPage(safeOrderPage - 1)} aria-label="Previous page"><ChevronLeft size={16} /></button>
+                        <b>Page {safeOrderPage + 1} / {orderPageCount}</b>
+                        <button type="button" className="pos-icon-btn" disabled={safeOrderPage >= orderPageCount - 1} onClick={() => setOrderPage(safeOrderPage + 1)} aria-label="Next page"><ChevronRight size={16} /></button>
+                      </div>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="pos-empty pos-empty-large">
@@ -5753,7 +5792,26 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <input type="color" className="pos-color-input" value={shop.appSidebarColor || BRAND_SIDEBAR} onChange={e => setShop({ ...shop, appSidebarColor: e.target.value })} />
                     </label>
                   </div>
-                  <button type="button" className="pos-secondary-action" onClick={() => setShop({ ...shop, appAccentColor: undefined, appSidebarColor: undefined })}>
+                  <div>
+                    <span className="mb-1.5 block text-xs font-bold text-slate-700">Scrollbar</span>
+                    <div className="pos-scroll-options" role="radiogroup" aria-label="Scrollbar style">
+                      {([
+                        { id: 'theme', label: 'Theme colour', hint: 'Matches the main colour' },
+                        { id: 'grey', label: 'Grey', hint: 'Quiet, neutral' },
+                        { id: 'hidden', label: 'Hidden', hint: 'Scroll with mouse / touch' },
+                      ] as const).map(opt => {
+                        const on = (shop.appScrollbar || 'theme') === opt.id;
+                        return (
+                          <button key={opt.id} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setShop({ ...shop, appScrollbar: opt.id })}>
+                            <i className={`pos-scroll-swatch ${opt.id}`} />
+                            <b>{opt.label}</b>
+                            <small>{opt.hint}</small>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <button type="button" className="pos-secondary-action" onClick={() => setShop({ ...shop, appAccentColor: undefined, appSidebarColor: undefined, appScrollbar: undefined })}>
                     Reset to OlaiBooks blue
                   </button>
                 </div>
@@ -6766,7 +6824,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="mt-2.5 grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setInvoiceViewer({ sale: completedSale, mode: invoiceTemplate, title: `Bill · ${completedSale.number}` })}
+                    onClick={() => setInvoiceViewer({ sale: completedSale, mode: 'thermal', title: `Bill · ${completedSale.number}` })}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-3 py-2.5 text-xs font-bold text-[var(--brand-blue-hover)] hover:bg-blue-100 transition"
                   >
                     <Eye size={14} /> View Bill
@@ -6872,7 +6930,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
                 <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-slate-900">{invoiceViewer.title}</h2>
+                  <h2 className="truncate text-sm font-extrabold text-slate-900">
+                    {/* Heading follows the selected tab: "Bill · 904" ↔ "GST Invoice · 904" */}
+                    {({ thermal: 'Bill', 'classic-gst': 'GST Invoice', 'modern-gst': 'GST Invoice', kot: 'KOT', 'kot-and-bill': 'KOT + Bill' } as Record<string, string>)[invoiceViewer.mode] || 'Bill'}
+                    {' · '}{invoiceViewer.title.includes(' · ') ? invoiceViewer.title.slice(invoiceViewer.title.indexOf(' · ') + 3) : invoiceViewer.title}
+                  </h2>
                   <p className="text-[11px] text-slate-500">{customerLabel(invoiceViewer.sale.customer)} · {money(invoiceViewer.sale.total)}</p>
                 </div>
                 <button
@@ -7959,7 +8021,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <button type="button" className="pos-secondary-action" onClick={() => { try { printKitchenOrderTicket(o, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }}>
                   <Printer size={14} /> Print KOT
                 </button>
-                <button type="button" className="pos-primary-action" onClick={() => { setInvoiceViewer({ sale: o, mode: invoiceTemplate, title: `Bill · ${o.number}` }); setOrderDetails(null); }}>
+                <button type="button" className="pos-primary-action" onClick={() => { setInvoiceViewer({ sale: o, mode: 'thermal', title: `Bill · ${o.number}` }); setOrderDetails(null); }}>
                   <Eye size={14} /> View bill
                 </button>
               </div>

@@ -6,10 +6,30 @@ on:
       - main
     tags:
       - 'v*'
+    # Only rebuild the apps when something that goes into them changed
+    # (API-only or docs changes deploy on Render and need no new installers).
+    paths:
+      - 'apps/web/**'
+      - 'apps/desktop/**'
+      - 'apk/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/release-apps.yml'
   workflow_dispatch:
+    inputs:
+      build_ios:
+        description: 'Also build the (unsigned) iOS IPA'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+# A newer push replaces a build that is still running for an older one.
+concurrency:
+  group: release-apps-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-windows:
@@ -21,8 +41,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/web/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/web/src/**', 'apps/web/public/**') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            nextjs-${{ runner.os }}-
       - name: Install Workspace & Desktop Dependencies
-        run: npm install --legacy-peer-deps && npm --prefix apps/desktop install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --no-audit --no-fund --prefer-offline && npm --prefix apps/desktop install --legacy-peer-deps --no-audit --no-fund --prefer-offline
       # Code signing stops the "unsafe download" / SmartScreen warnings.
       # Add the AZURE_* secrets (see apps/desktop/sign-windows.js) to turn it on.
       - name: Install Azure Trusted Signing client
@@ -56,6 +88,7 @@ jobs:
             apps/desktop/dist/latest.yml
             apps/desktop/dist/*.blockmap
             apps/desktop/dist/release-version.json
+          retention-days: 1
 
   build-macos:
     runs-on: macos-latest
@@ -64,8 +97,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/web/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/web/src/**', 'apps/web/public/**') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            nextjs-${{ runner.os }}-
       - name: Install Workspace & Desktop Dependencies
-        run: npm install --legacy-peer-deps && npm --prefix apps/desktop install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --no-audit --no-fund --prefer-offline && npm --prefix apps/desktop install --legacy-peer-deps --no-audit --no-fund --prefer-offline
       - name: Build macOS DMG & Auto-Update ZIP
         env:
           POS_API_URL: https://ollaibooks.onrender.com/api/v1
@@ -82,6 +127,7 @@ jobs:
             apps/desktop/dist/*.zip
             apps/desktop/dist/latest-mac.yml
             apps/desktop/dist/*.blockmap
+          retention-days: 1
 
   build-android:
     runs-on: ubuntu-latest
@@ -156,8 +202,12 @@ jobs:
         with:
           name: android-apk
           path: apk/OlaiBooks.apk
+          retention-days: 1
 
+  # Unsigned IPA (cannot be installed by customers): built only on request,
+  # from Actions → Release Apps → Run workflow → "Also build the iOS IPA".
   build-ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios
     runs-on: macos-latest
     defaults:
       run:
@@ -218,23 +268,39 @@ jobs:
         with:
           name: ios-ipa
           path: apk/OlaiBooks-unsigned.ipa
+          retention-days: 1
 
+  # Publishes when the Windows installer is built (that is what auto-update
+  # uses); macOS / Android / iOS files are added when their builds succeed.
   publish-release:
     needs: [build-windows, build-macos, build-android, build-ios]
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Remove stale assets from previous rolling release
+      - name: Remove replaced assets from previous rolling release
         if: github.ref_name == 'latest' || github.ref_name == 'main'
         uses: actions/github-script@v7
         with:
           script: |
+            // Only remove old files of a kind this run uploads again, so a
+            // platform whose build was skipped or failed keeps its last download.
+            const fs = require('fs');
+            const path = require('path');
+            const walk = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : [e.name]) : [];
+            const kindOf = (name) => {
+              if (['latest.yml', 'latest-mac.yml', 'release-version.json'].includes(name)) return name;
+              const m = name.match(/\.(exe|dmg|zip|apk|ipa)(\.blockmap)?$/i);
+              return m ? m[0].toLowerCase() : null;
+            };
+            const newKinds = new Set(walk('artifacts').map(kindOf).filter(Boolean));
             const tag = context.ref.endsWith('/main') ? 'latest' : context.ref.replace('refs/tags/', '');
             try {
               const rel = await github.rest.repos.getReleaseByTag({ owner: context.repo.owner, repo: context.repo.repo, tag });
               for (const asset of rel.data.assets || []) {
+                if (!newKinds.has(kindOf(asset.name))) continue;
                 await github.rest.repos.deleteReleaseAsset({ owner: context.repo.owner, repo: context.repo.repo, asset_id: asset.id });
               }
             } catch (e) {
