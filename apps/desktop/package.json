@@ -88,6 +88,7 @@
     },
     "nsis": {
       "oneClick": false,
+      "include": "installer.nsh",
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
