@@ -88,6 +88,7 @@ jobs:
             apps/desktop/dist/latest.yml
             apps/desktop/dist/*.blockmap
             apps/desktop/dist/release-version.json
+          retention-days: 1
 
   build-macos:
     runs-on: macos-latest
@@ -126,6 +127,7 @@ jobs:
             apps/desktop/dist/*.zip
             apps/desktop/dist/latest-mac.yml
             apps/desktop/dist/*.blockmap
+          retention-days: 1
 
   build-android:
     runs-on: ubuntu-latest
@@ -200,6 +202,7 @@ jobs:
         with:
           name: android-apk
           path: apk/OlaiBooks.apk
+          retention-days: 1
 
   # Unsigned IPA (cannot be installed by customers): built only on request,
   # from Actions → Release Apps → Run workflow → "Also build the iOS IPA".
@@ -265,6 +268,7 @@ jobs:
         with:
           name: ios-ipa
           path: apk/OlaiBooks-unsigned.ipa
+          retention-days: 1
 
   # Publishes when the Windows installer is built (that is what auto-update
   # uses); macOS / Android / iOS files are added when their builds succeed.
