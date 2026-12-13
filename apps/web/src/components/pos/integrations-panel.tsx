@@ -43,9 +43,19 @@ const SAMPLE_PAYLOAD = `{
     "city": "Coimbatore",
     "state": "Tamil Nadu"
   },
-  "items": [ { "sku": "CAKE-TRUFFLE-1KG", "quantity": 1 } ],
-  "shipping": 50
-}`;
+  "items": [
+    { "sku": "CAKE-TRUFFLE-1KG", "quantity": 1 },
+    { "name": "Birthday Candles", "quantity": 2, "unitPrice": 40 }
+  ],
+  "shipping": 50,
+  "paymentMethod": "Razorpay",
+  "deliveryDate": "2026-12-20",
+  "notes": "Write 'Happy Birthday Anu'"
+}
+// Only externalOrderId and items are required. SKU is optional:
+// items match your products by SKU, then by name; others are kept
+// with the website's price and marked "Not in products".
+// Any extra fields you send are shown in the order details.`;
 
 const NODE_SNIPPET = `// Website backend (Node.js) — call after Razorpay confirms payment
 const crypto = require('crypto');
@@ -56,8 +66,10 @@ async function sendOrderToBillDesk(order) {
     externalOrderId: String(order.id),
     currency: 'INR',
     customer: { name: order.name, phone: order.phone, address: order.address, city: order.city, state: order.state },
-    items: order.items.map(i => ({ sku: i.sku, quantity: i.qty })),
+    items: order.items.map(i => ({ sku: i.sku, name: i.name, quantity: i.qty, unitPrice: i.price })),
     shipping: order.deliveryCharge || 0,
+    paymentMethod: order.paymentMethod,
+    notes: order.notes,
   });
   const signature = crypto.createHmac('sha256', process.env.BILLDESK_WEBHOOK_SECRET).update(body).digest('hex');
   await fetch(process.env.BILLDESK_WEBHOOK_URL, {
@@ -305,7 +317,7 @@ export function IntegrationsPanel({
             <div className="pos-data-heading"><div><h2>3 steps to connect</h2><span>Takes about 10 minutes for your web developer</span></div><Plug size={20} /></div>
             <ol className="pos-int-steps">
               <li><b>Connect website here</b><span>Click “Connect website”, enter your website address and platform. Copy the Webhook URL and secret.</span></li>
-              <li><b>Match product codes</b><span>Each website product must use the same SKU as the product in BillDesk Products. Orders with unknown SKUs are rejected.</span></li>
+              <li><b>Send product names (SKU optional)</b><span>Every order comes in. Items match your Products by SKU, then by name; anything else is kept with the website's price and marked “Not in products”.</span></li>
               <li><b>Send each paid order</b><span>In the website backend, after payment succeeds, POST the order JSON to the Webhook URL with header <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256 of body using the secret&gt;</code>.</span></li>
             </ol>
             <p className="px-4 pb-4 text-xs text-slate-500">Keep the secret only on the website server (environment variable), never in the website’s browser code.</p>

@@ -48,6 +48,7 @@ import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-
 import { buildOrdersCsv, exportOrdersPdfReport, scopeReportTitle } from '@/lib/order-export';
 import { type PurchaseRecord } from '@/lib/purchase-bill';
 import { PurchasesPanel } from '@/components/pos/purchases-panel';
+import { WebsiteOrderDetails } from '@/components/pos/website-order-details';
 import { InventoryPanel } from '@/components/pos/inventory-panel';
 import { PageTabs } from '@/components/pos/page-tabs';
 import { CardTableLabels } from '@/components/pos/card-table-labels';
@@ -621,6 +622,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [collectBalanceSale, setCollectBalanceSale] = React.useState<Sale | null>(null);
   // Order details window (owner view): items, customisation design, payment.
   const [orderDetails, setOrderDetails] = React.useState<Sale | null>(null);
+  const [websiteOrderDetails, setWebsiteOrderDetails] = React.useState<any | null>(null);
   // Billing: customer fields fold away unless needed (opens automatically for preorders).
   const [customerOpen, setCustomerOpen] = React.useState(false);
   const [checkoutOpen, setCheckoutOpen] = React.useState(false);
@@ -1930,7 +1932,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setCart(mappedCart);
     setCustomer(String(order?.customer?.name || 'Website customer'));
     setPhone(String(order?.customer?.phone || order?.customer?.mobile || ''));
-    setNote(`Website Order ${order?.orderNumber || ''}`.trim());
+    const sent = (order?.rawPayload && typeof order.rawPayload === 'object' ? order.rawPayload : {}) as Record<string, any>;
+    setNote([`Website Order ${order?.orderNumber || ''}`.trim(), sent.notes, sent.deliveryDate ? `Deliver ${sent.deliveryDate}${sent.deliverySlot ? ` ${sent.deliverySlot}` : ''}` : ''].filter(Boolean).join(' · '));
+    const sentAddress = sent.shippingAddress || [sent.customer?.address, sent.customer?.city, sent.customer?.pincode].filter(Boolean).join(', ');
+    if (sentAddress) setCustomerAddress(sentAddress);
     setOrderType(industry.orderTypes.find(t => /delivery|takeaway/i.test(t)) || industry.orderTypes[0] || 'Counter sale');
     setDiscount(Number(order?.discountTotal || 0));
     setDiscountMode('flat');
@@ -1978,7 +1983,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const date = new Date().toISOString();
     const effectiveMethodLabel = amountCollectedNow === 0 ? 'Unpaid (On Delivery)' : isSplit ? describePayments(splitParts, money) : method;
     // Unique, consecutive per-day invoice series (GST Rule 46: ≤16 chars, unique per financial year)
-    const datePrefix = `INV-${date.slice(2, 10).replaceAll('-', '')}-`;
+    // Local calendar day (not UTC), so bills after midnight IST start the new day's series.
+    const datePrefix = `INV-${new Date(date).toLocaleDateString('en-CA').slice(2).replaceAll('-', '')}-`;
     const nextSeq = sales.reduce((max, s) => {
       if (!s.number?.startsWith(datePrefix)) return max;
       const seq = Number(s.number.slice(datePrefix.length));
@@ -4308,6 +4314,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <table className="pos-table">
                       <thead>
                         <tr>
+                          <th className="w-12">S.NO</th>
                           <th>ORDER</th>
                           <th>SOURCE</th>
                           <th>CUSTOMER</th>
@@ -4324,12 +4331,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                           const isBusy = workingWebsiteOrderId === order.id;
                           return (
                             <tr key={`${order.source}:${order.id}`}>
+                              <td className="tabular-nums font-bold text-slate-500">{order.serialNo}</td>
                               <td>
                                 {order.source === 'shop' ? (
                                   <button type="button" className="text-left font-bold text-[var(--brand-blue)] hover:underline" onClick={() => openOrderDetails(order.raw as Sale)} title="Open order details">
                                     {order.orderNumber}
                                   </button>
-                                ) : <b>{order.orderNumber}</b>}
+                                ) : (
+                                  <button type="button" className="text-left font-bold text-violet-700 hover:underline" onClick={() => setWebsiteOrderDetails(order.raw)} title="Open all order details">
+                                    {order.orderNumber}
+                                  </button>
+                                )}
                                 <small>{order.items.length} item{order.items.length === 1 ? '' : 's'}</small>
                                 {order.source === 'shop' && (order.raw as Sale).customisationImage && (
                                   <button type="button" onClick={() => openOrderDetails(order.raw as Sale)} className="mt-1 flex items-center gap-1.5 rounded-md border border-slate-200 bg-white p-0.5 pr-2 text-[10px] font-bold text-slate-700 hover:border-[var(--brand-blue)]" title="View customisation design">
@@ -4484,7 +4496,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <b className="text-sm text-slate-900">{order.orderNumber}</b>
+                                <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold tabular-nums text-slate-600">#{order.serialNo}</span>
+                                {order.source === 'website' ? (
+                                  <button type="button" className="text-sm font-bold text-violet-700 underline-offset-2 hover:underline" onClick={() => setWebsiteOrderDetails(order.raw)}>{order.orderNumber}</button>
+                                ) : <b className="text-sm text-slate-900">{order.orderNumber}</b>}
                                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>
                                   {order.source === 'website' ? 'Website' : 'Shop'}
                                 </span>
@@ -7585,6 +7600,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           </div>
         );
       })()}
+
+      {websiteOrderDetails && (
+        <WebsiteOrderDetails
+          order={websiteOrderDetails}
+          money={money}
+          onClose={() => setWebsiteOrderDetails(null)}
+          onBill={() => { const o = websiteOrderDetails; setWebsiteOrderDetails(null); billWebsiteOrderInPos(o); }}
+        />
+      )}
 
       {collectBalanceSale && (
         <div

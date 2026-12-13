@@ -69,6 +69,7 @@ export function scopeReportTitle(scope: OrderBookTab): string {
 
 export function buildOrdersCsv(entries: OrderBookEntry[]): string {
   const header = [
+    'S.No',
     'Order No.',
     'Source',
     'Date (ISO)',
@@ -101,9 +102,10 @@ export function buildOrdersCsv(entries: OrderBookEntry[]): string {
       : (raw.orderType || 'Counter POS');
     const note = isVoidEntry(entry) && raw.voidReason
       ? `Voided: ${raw.voidReason}`
-      : (raw.note || '');
+      : [raw.note, raw.rawPayload?.notes].filter(Boolean).join(' · ');
 
     return [
+      entry.serialNo,
       entry.orderNumber,
       entry.sourceLabel,
       entry.date,

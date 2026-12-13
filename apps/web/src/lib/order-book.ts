@@ -14,6 +14,10 @@ export type OrderBookEntry = {
   paymentMethod: string;
   items: Array<{ name: string; quantity: number; price?: number; sku?: string }>;
   raw: any;
+  /** One running number across shop and website orders, oldest = 1. Stays the same when filtering. */
+  serialNo: number;
+  /** For a shop bill made from a website order: that website order (shown as one row, not two). */
+  linkedWebsiteOrder?: any;
 };
 
 function toDateNumber(value: unknown) {
@@ -21,9 +25,19 @@ function toDateNumber(value: unknown) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-/** Normalize both order sources and deduplicate them by stable, source-scoped IDs. */
+/**
+ * One list of shop and website orders: de-duplicated, numbered in time order
+ * (S.No 1 = oldest) and returned newest first.
+ */
 export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBookEntry[] {
-  const entries = new Map<string, OrderBookEntry>();
+  const entries = new Map<string, Omit<OrderBookEntry, 'serialNo'>>();
+  const websiteById = new Map<string, any>();
+  for (const order of websiteOrders) if (order?.id) websiteById.set(String(order.id), order);
+  // A website order billed in POS is the same order: keep only the bill.
+  const billedWebsiteIds = new Set<string>();
+  for (const order of shopOrders) {
+    if (order?.websiteOrderId && order.status !== 'void') billedWebsiteIds.add(String(order.websiteOrderId));
+  }
 
   for (const order of shopOrders) {
     if (!order?.id) continue;
@@ -36,10 +50,12 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
       ? (order.customer || 'Walk-in customer')
       : String(order.customer?.name || 'Walk-in customer');
     const customerPhone = String(order.phone || (typeof order.customer === 'object' ? order.customer?.phone : '') || '');
+    const linkedWebsiteOrder = order.websiteOrderId ? websiteById.get(String(order.websiteOrderId)) : undefined;
     entries.set(`shop:${id}`, {
       id,
       source: 'shop',
-      sourceLabel: 'Shop / POS',
+      sourceLabel: order.websiteOrderId ? `Website → billed${linkedWebsiteOrder?.website?.name ? ` (${linkedWebsiteOrder.website.name})` : ''}` : 'Shop / POS',
+      ...(linkedWebsiteOrder ? { linkedWebsiteOrder } : {}),
       orderNumber: String(order.number || id),
       date: String(order.date || ''),
       customerName,
@@ -55,6 +71,7 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
   for (const order of websiteOrders) {
     if (!order?.id) continue;
     const id = String(order.id);
+    if (billedWebsiteIds.has(id)) continue;
     entries.set(`website:${id}`, {
       id,
       source: 'website',
@@ -71,7 +88,13 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
     });
   }
 
-  return Array.from(entries.values()).sort((a, b) => toDateNumber(b.date) - toDateNumber(a.date));
+  // Oldest first for numbering; ties keep a fixed order so numbers never jump.
+  const chronological = Array.from(entries.values()).sort((a, b) =>
+    toDateNumber(a.date) - toDateNumber(b.date)
+    || a.source.localeCompare(b.source)
+    || a.orderNumber.localeCompare(b.orderNumber, undefined, { numeric: true })
+    || a.id.localeCompare(b.id));
+  return chronological.map((entry, index) => ({ ...entry, serialNo: index + 1 })).reverse();
 }
 
 export function filterOrderBook(
