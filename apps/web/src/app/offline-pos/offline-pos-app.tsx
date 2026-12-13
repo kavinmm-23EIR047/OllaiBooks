@@ -6728,6 +6728,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       {orderImportOpen && (
         <WebsiteOrderImportModal
           existingIds={new Set(importedWebsiteOrders.map(o => o.id))}
+          existingShopIds={new Set(sales.filter(s => s.id.startsWith('imp-sale-')).map(s => `imp-${s.id.slice('imp-sale-'.length)}`))}
+          defaultTarget={tab === 'shop-orders' ? 'shop' : 'website'}
           importedCount={importedWebsiteOrders.length}
           money={money}
           onConnect={() => { setOrderImportOpen(false); setTab('integrations'); }}
@@ -6738,7 +6740,62 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             recordAudit('settings.updated', `Removed ${count} imported website orders`);
             notify('info', 'Imported orders removed', `${count} order${count === 1 ? '' : 's'} removed from this device.`);
           }}
-          onImport={(orders, mode) => {
+          onImport={(orders, mode, target) => {
+            if (target === 'shop') {
+              const converted: Sale[] = orders.map(order => {
+                const items: LineItem[] = order.items.map((item, idx) => ({
+                  productId: item.sku || `imp-item-${order.orderNumber}-${idx + 1}`,
+                  name: item.name,
+                  quantity: Number(item.quantity) || 1,
+                  price: Number(item.unitPrice) || 0,
+                  ...(item.sku ? { sku: item.sku } : {}),
+                  ...(item.note ? { note: item.note } : {}),
+                }));
+                const itemsTotal = roundMoney(items.reduce((sum, item) => sum + item.price * item.quantity, 0));
+                const deliveryCharge = Number(order.shipping) || 0;
+                const total = Number(order.total) || roundMoney(itemsTotal + deliveryCharge);
+                const paid = order.paymentStatus === 'PAID' ? total : 0;
+                const address = [order.customer.address, order.customer.city, order.customer.state].filter(Boolean).join(', ');
+                return {
+                  id: `imp-sale-${order.id.replace(/^imp-/, '')}`,
+                  number: order.orderNumber,
+                  date: order.orderDate,
+                  orderDate: order.orderDate,
+                  ...(order.deliveryDate ? { deliveryDate: order.deliveryDate } : {}),
+                  ...(address ? { deliveryAddress: address, customerAddress: address } : {}),
+                  customer: order.customer.name === 'Website customer' ? 'Walk-in customer' : order.customer.name,
+                  phone: order.customer.phone || '',
+                  items,
+                  subtotal: itemsTotal || Math.max(0, roundMoney(total - deliveryCharge)),
+                  discount: 0,
+                  taxRate: 0,
+                  gst: 0,
+                  ...(Boolean(shop.taxInclusive || shop.hideGstBreakup) ? { taxInclusive: true } : {}),
+                  ...(deliveryCharge > 0 ? { deliveryCharge } : {}),
+                  total,
+                  paid,
+                  balanceDue: Math.max(0, roundMoney(total - paid)),
+                  method: !order.paymentMethod || /^online$/i.test(order.paymentMethod) ? 'Cash' : order.paymentMethod,
+                  note: order.notes || '',
+                  pickup: '',
+                  orderType: 'Counter sale',
+                  ...(order.orderStatus === 'CANCELLED' ? { status: 'void' as const, voidReason: 'Cancelled in import' } : {}),
+                  sync: 'pending',
+                };
+              });
+              setSales(current => {
+                const byId = new Map(current.map(s => [s.id, s]));
+                for (const bill of converted) {
+                  if (mode === 'replace' || !byId.has(bill.id)) byId.set(bill.id, bill);
+                }
+                return Array.from(byId.values());
+              });
+              recordAudit('settings.updated', `Imported ${converted.length} shop orders from ${orders[0]?.importFile || 'file'}`);
+              notify('success', `${converted.length} shop order${converted.length === 1 ? '' : 's'} imported`, 'They are now in Orders → Shop and included in your shop revenue.');
+              setOrderImportOpen(false);
+              openOrderTab('shop-orders');
+              return;
+            }
             setImportedWebsiteOrders(current => {
               const byId = new Map(current.map(o => [o.id, o]));
               for (const order of orders) {

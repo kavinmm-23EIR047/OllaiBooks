@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, Download, FileSpreadsheet, FileJson, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, Download, FileSpreadsheet, FileJson, Globe, Store, Trash2, Upload, X } from 'lucide-react';
 import { importWebsiteOrdersFromFile, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
 
 const TEMPLATE_CSV = [
@@ -13,6 +13,8 @@ const TEMPLATE_CSV = [
 
 export function WebsiteOrderImportModal({
   existingIds,
+  existingShopIds,
+  defaultTarget = 'website',
   importedCount,
   money,
   onImport,
@@ -21,13 +23,16 @@ export function WebsiteOrderImportModal({
   onClose,
 }: {
   existingIds: Set<string>;
+  existingShopIds?: Set<string>;
+  defaultTarget?: 'shop' | 'website';
   importedCount: number;
   money: (n: number) => string;
-  onImport: (orders: ImportedWebsiteOrder[], mode: 'new' | 'replace') => void;
+  onImport: (orders: ImportedWebsiteOrder[], mode: 'new' | 'replace', target: 'shop' | 'website') => void;
   onClearImported: () => void;
   onConnect: () => void;
   onClose: () => void;
 }) {
+  const [target, setTarget] = React.useState<'shop' | 'website'>(defaultTarget);
   const [result, setResult] = React.useState<ImportResult | null>(null);
   const [fileName, setFileName] = React.useState('');
   const [error, setError] = React.useState('');
@@ -42,7 +47,10 @@ export function WebsiteOrderImportModal({
     setResult(null);
     setFileName(file.name);
     try {
-      setResult(await importWebsiteOrdersFromFile(file));
+      const parsed = await importWebsiteOrdersFromFile(file);
+      setResult(parsed);
+      const shopTagged = parsed.orders.filter((o) => o.orderSource === 'shop').length;
+      if (shopTagged > 0 && shopTagged === parsed.orders.length) setTarget('shop');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'This file could not be read.');
     } finally {
@@ -50,7 +58,8 @@ export function WebsiteOrderImportModal({
     }
   };
 
-  const newOrders = result?.orders.filter((o) => !existingIds.has(o.id)) || [];
+  const activeExisting = target === 'shop' ? (existingShopIds || new Set<string>()) : existingIds;
+  const newOrders = result?.orders.filter((o) => !activeExisting.has(o.id)) || [];
   const duplicates = (result?.orders.length || 0) - newOrders.length;
   const toImport = updateExisting ? result?.orders || [] : newOrders;
 
@@ -68,23 +77,50 @@ export function WebsiteOrderImportModal({
       <div className="pos-preorder-sheet pos-checkout-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="pos-preorder-head">
           <div>
-            <h2>Add website orders</h2>
-            <span>Connect your website for automatic orders, or import a file</span>
+            <h2>Import orders</h2>
+            <span>Choose whether this file contains Shop Orders (bills) or Website Orders</span>
           </div>
           <button type="button" className="pos-row-action" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </div>
 
         <div className="pos-import-body text-xs">
-          <div className="pos-import-methods">
-            <button type="button" className="pos-import-method" onClick={onConnect}>
-              <b>Method 1 · Connect website</b>
-              <span>Orders arrive automatically as customers pay. Needs internet and a one-time setup.</span>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setTarget('shop')}
+              className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${target === 'shop' ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+            >
+              <Store size={16} className={`mt-0.5 shrink-0 ${target === 'shop' ? 'text-[var(--brand-blue)]' : 'text-slate-400'}`} />
+              <span>
+                <b className="block text-xs font-bold text-slate-900">Import as Shop Orders</b>
+                <small className="text-[11px] text-slate-600">Saves into Orders → Shop, counts in Shop Bills &amp; Revenue.</small>
+              </span>
             </button>
-            <div className="pos-import-method active">
-              <b>Method 2 · Import file</b>
-              <span>JSON, Excel (.xlsx) or CSV export from Shopify, WooCommerce or your own website. Works offline.</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => setTarget('website')}
+              className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${target === 'website' ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+            >
+              <Globe size={16} className={`mt-0.5 shrink-0 ${target === 'website' ? 'text-[var(--brand-blue)]' : 'text-slate-400'}`} />
+              <span>
+                <b className="block text-xs font-bold text-slate-900">Import as Website Orders</b>
+                <small className="text-[11px] text-slate-600">Saves into Orders → Website for billing in POS.</small>
+              </span>
+            </button>
           </div>
+
+          {target === 'website' && (
+            <div className="pos-import-methods">
+              <button type="button" className="pos-import-method" onClick={onConnect}>
+                <b>Method 1 · Connect website</b>
+                <span>Orders arrive automatically as customers pay. Needs internet and a one-time setup.</span>
+              </button>
+              <div className="pos-import-method active">
+                <b>Method 2 · Import file</b>
+                <span>JSON, Excel (.xlsx) or CSV export from Shopify, WooCommerce or your own website. Works offline.</span>
+              </div>
+            </div>
+          )}
 
           <label
             className={`pos-import-drop ${dragging ? 'drag' : ''}`}
@@ -139,7 +175,7 @@ export function WebsiteOrderImportModal({
                           <td className="items" title={o.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}>{o.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}</td>
                           <td className="r font-semibold">{money(o.total)}</td>
                           <td>{o.paymentStatus === 'PAID' ? 'Paid' : o.paymentStatus === 'REFUNDED' ? 'Refunded' : 'Pending'}</td>
-                          <td>{existingIds.has(o.id) ? <span className="pos-import-tag dup">Exists</span> : <span className="pos-import-tag new">New</span>}</td>
+                          <td>{activeExisting.has(o.id) ? <span className="pos-import-tag dup">Exists</span> : <span className="pos-import-tag new">New</span>}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -162,14 +198,18 @@ export function WebsiteOrderImportModal({
         </div>
 
         <div className="pos-preorder-foot">
-          <small>Imported orders appear in Orders → Website, with KOT and invoices, and are kept in your backups.</small>
+          <small>
+            {target === 'shop'
+              ? 'Imported shop bills appear in Orders → Shop, Dashboard revenue, and GST reports.'
+              : 'Imported orders appear in Orders → Website, with KOT and invoices, and are kept in your backups.'}
+          </small>
           <button
             type="button"
             className="pos-primary-action"
             disabled={!toImport.length}
-            onClick={() => onImport(toImport, updateExisting ? 'replace' : 'new')}
+            onClick={() => onImport(toImport, updateExisting ? 'replace' : 'new', target)}
           >
-            <Upload size={15} /> Import {toImport.length} order{toImport.length === 1 ? '' : 's'}
+            <Upload size={15} /> Import {toImport.length} {target === 'shop' ? 'shop' : 'website'} order{toImport.length === 1 ? '' : 's'}
           </button>
         </div>
       </div>

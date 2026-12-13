@@ -24,6 +24,7 @@ export interface ImportedWebsiteOrder {
   paymentMethod: string;
   notes?: string;
   source: 'Imported';
+  orderSource?: 'shop' | 'website';
   website: { name: string };
 }
 
@@ -198,6 +199,7 @@ const ALIASES: Record<string, string[]> = {
   shipping: ['shipping', 'shippingcharge', 'deliverycharge', 'deliveryfee', 'shippingtotal'],
   paymentStatus: ['paymentstatus', 'financialstatus', 'paid', 'payment'],
   orderStatus: ['orderstatus', 'fulfillmentstatus', 'status', 'deliverystatus'],
+  orderSource: ['ordersource', 'saleschannel', 'channel', 'source', 'billtype'],
   paymentMethod: ['paymentmethod', 'paymentgateway', 'gateway', 'paymentmode', 'paymenttype', 'paidvia', 'paymode', 'modeofpayment', 'paidby'],
   note: ['notes', 'note', 'message', 'instructions', 'specialinstructions', 'customernote', 'cakemessage', 'remarks'],
 };
@@ -272,6 +274,14 @@ function orderStatusOf(value: string): ImportedWebsiteOrder['orderStatus'] {
   if (/process|prepar|baking|kitchen/i.test(value)) return 'PROCESSING';
   if (/confirm|accept/i.test(value)) return 'CONFIRMED';
   return 'PENDING';
+}
+
+function orderSourceOf(value: string): 'shop' | 'website' | undefined {
+  const v = value.trim();
+  if (!v) return undefined;
+  if (/^(shop|pos|store|counter|offline|walk.?in|in.?store|retail|dine.?in|takeaway)$/i.test(v) || /\b(shop|pos|store|counter|walk.?in)\b/i.test(v)) return 'shop';
+  if (/^(web|website|online|shopify|woo|woocommerce|ecom|ecommerce)$/i.test(v) || /\b(web|website|online|shopify|woo)\b/i.test(v)) return 'website';
+  return undefined;
 }
 
 /** "Truffle cake x2, Brownie × 1" → items */
@@ -367,6 +377,7 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
         paymentMethod: text(get(row, 'paymentMethod')) || 'Online',
         notes: text(get(row, 'note')) || undefined,
         source: 'Imported',
+        orderSource: orderSourceOf(text(get(row, 'orderSource'))),
         website: { name: 'Imported' },
       };
       groups.set(id, order);
