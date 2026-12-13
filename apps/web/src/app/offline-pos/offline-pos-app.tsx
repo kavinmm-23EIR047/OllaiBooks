@@ -254,6 +254,8 @@ export interface Shop {
   gstRegistration?: GstRegistrationType;
   /** Item prices already include GST (MRP-style); GST is taken out of the price instead of added on top. */
   taxInclusive?: boolean;
+  /** Hide CGST/SGST breakup on printed bills and show "(Inclusive of GST)" under the total. */
+  hideGstBreakup?: boolean;
   brandColor?: string;
   secondaryColor?: string;
   /** Authorised signatory signature (data:image PNG), printed on A4 invoices */
@@ -1318,9 +1320,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const taxable = roundMoney(grossSubtotal - discountAmount);
   // GST-inclusive prices: the tax is the part of the price above its base
   // value (price × rate / (100 + rate)); exclusive prices add it on top.
-  const taxInclusive = taxEnabled && Boolean(shop.taxInclusive);
+  const simpleGstOnly = Boolean(shop.hideGstBreakup);
+  const taxInclusive = taxEnabled && (Boolean(shop.taxInclusive) || simpleGstOnly);
+  const effectiveTaxRate = simpleGstOnly ? 0 : taxRate;
   const gst = taxEnabled
-    ? roundMoney(taxInclusive ? (taxable * taxRate) / (100 + taxRate) : (taxable * taxRate) / 100)
+    ? roundMoney(taxInclusive ? (taxable * effectiveTaxRate) / (100 + effectiveTaxRate) : (taxable * effectiveTaxRate) / 100)
     : 0;
   const exactTotal = roundMoney(taxInclusive ? taxable : taxable + gst);
   // Bill amount is rounded to the nearest rupee (0.50 and above goes up);
@@ -4402,14 +4406,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   )}
                   {taxEnabled && (
                   <div>
-                    <span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% {taxInclusive ? `included · on ${money(taxableValue)}` : `on ${money(taxable)}`}</small></span>
-                    <b>{taxInclusive ? '' : '+'}{money(gst)}</b>
-                  </div>
-                  )}
-                  {roundOffAmount !== 0 && (
-                  <div>
-                    <span>Round off</span>
-                    <b>{roundOffAmount > 0 ? '+' : '−'}{money(Math.abs(roundOffAmount))}</b>
+                    {simpleGstOnly ? (
+                      <><span>GST</span><b>Inclusive of GST</b></>
+                    ) : (
+                      <><span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% {taxInclusive ? `included · on ${money(taxableValue)}` : `on ${money(taxable)}`}</small></span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></>
+                    )}
                   </div>
                   )}
                   <div className="pos-grand-total">
@@ -5815,17 +5816,32 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <i />
                     </button>
                   </div>
-                  <label>
-                    Default GST Rate (%)
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                      value={taxRate}
-                      onChange={e => setTaxRate(Math.max(0, Math.min(100, Number(e.target.value))))}
-                    />
-                  </label>
+                  <div className="pos-setting-toggle">
+                    <span>
+                      <b>Show “Inclusive of GST” only on bill</b>
+                      <small>{shop.hideGstBreakup ? 'On: Bill hides CGST/SGST breakup and shows “(Inclusive of GST)” under the total amount.' : 'Off: Bill showcases the full CGST/SGST (or IGST) breakup and GST summary.'}</small>
+                    </span>
+                    <button
+                      className={`pos-switch ${shop.hideGstBreakup ? 'on' : ''}`}
+                      onClick={() => setShop({ ...shop, hideGstBreakup: !shop.hideGstBreakup })}
+                      aria-label="Toggle Inclusive of GST bill display"
+                    >
+                      <i />
+                    </button>
+                  </div>
+                  {!shop.hideGstBreakup && (
+                    <label>
+                      Default GST Rate (%)
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value={taxRate}
+                        onChange={e => setTaxRate(Math.max(0, Math.min(100, Number(e.target.value))))}
+                      />
+                    </label>
+                  )}
 
                   <div className="pos-backup-block">
                     <FileSpreadsheet size={21} />
@@ -6536,8 +6552,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <div><span>Subtotal</span><b>{money(grossSubtotal)}</b></div>
                     {discountAmount > 0 && <div><span>Less discount</span><b>−{money(discountAmount)}</b></div>}
                     {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxableValue)}</b></div>}
-                    {taxEnabled && <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>}
-                    {roundOffAmount !== 0 && <div><span>Round off</span><b>{roundOffAmount > 0 ? '+' : '−'}{money(Math.abs(roundOffAmount))}</b></div>}
+                    {taxEnabled && (
+                      simpleGstOnly
+                        ? <div><span>GST</span><b>Inclusive of GST</b></div>
+                        : <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>
+                    )}
                     <div className="grand"><span>Total</span><b>{money(total)}</b></div>
                     {isPreorder && <div><span>Advance now</span><b>{money(effectiveAdvance)}</b></div>}
                     {isPreorder && <div className="due"><span>Balance on delivery</span><b>{money(preorderBalance)}</b></div>}

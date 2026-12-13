@@ -26,6 +26,8 @@ export interface PrintableShop {
   footerNote?: string;
   fssai?: string;
   gstRegistration?: GstRegistrationType;
+  /** When true, bills hide CGST/SGST breakup and show "(Inclusive of GST)" under the total. */
+  hideGstBreakup?: boolean;
   brandColor?: string;
   secondaryColor?: string;
   /** data:image PNG of the authorised signatory's signature (A4 invoices) */
@@ -455,10 +457,10 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const logo = safeLogo(shop.logo);
   const stateLine = supplierStateLine(shop);
   const title = kind.title === 'CASH MEMO' ? 'CASH BILL' : kind.title;
+  const simpleGst = Boolean(shop.hideGstBreakup);
   const t = breakup.totals;
   const totalQty = breakup.lines.reduce((acc, line) => acc + Number(line.quantity || 0), 0);
-  const extraCharges = round2(Number(sale.deliveryCharge || 0) + Number(sale.convenienceFee || 0));
-  const roundOff = round2(Number(sale.total || 0) - (t.taxable + t.tax + extraCharges));
+  const displayTotal = Math.round(Number(sale.total || 0));
 
   const rows = breakup.lines.map((line, i) => `
     <tr>
@@ -470,7 +472,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
     </tr>
   `).join('');
 
-  const taxTable = kind.taxable && t.tax > 0 ? `
+  const taxTable = !simpleGst && kind.taxable && t.tax > 0 ? `
     <table class="tax-mini">
       <thead><tr><th>GST%</th><th class="right">Taxable</th>${sale.isInterstate ? '<th class="right">IGST</th>' : '<th class="right">CGST</th><th class="right">SGST</th>'}</tr></thead>
       <tbody>${breakup.rateSummary.map((r) => `<tr><td>${formatRate(r.taxRate)}</td><td class="right">${num(r.taxable)}</td>${sale.isInterstate ? `<td class="right">${num(r.igst)}</td>` : `<td class="right">${num(r.cgst)}</td><td class="right">${num(r.sgst)}</td>`}</tr>`).join('')}</tbody>
@@ -478,8 +480,9 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
 
   const halfRate = formatRate(sale.taxRate / 2);
   const address = sale.deliveryAddress || sale.customerAddress || '';
-  const balanceDue = saleBalanceDue(sale);
-  const preorder = isPreorderSale(sale);
+  const roundedSale = { ...sale, total: displayTotal };
+  const balanceDue = saleBalanceDue(roundedSale);
+  const preorder = isPreorderSale(roundedSale);
   const customer = safeCustomerName(sale.customer);
   const billDate = sale.orderDate || sale.date;
   const time = receiptTime(sale.date);
@@ -506,7 +509,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ${sale.phone ? `<div><span>Mobile</span><span>${escapeHtml(sale.phone)}</span></div>` : ''}
         ${address ? `<div><span>Address</span><span>${escapeHtml(address)}</span></div>` : ''}
         ${sale.customerGstin ? `<div><span>Cust. GSTIN</span><span>${escapeHtml(sale.customerGstin)}</span></div>` : ''}
-        ${kind.taxable ? `<div><span>Place of Supply</span><span>${escapeHtml(placeOfSupply)}</span></div>` : ''}
+        ${!simpleGst && kind.taxable ? `<div><span>Place of Supply</span><span>${escapeHtml(placeOfSupply)}</span></div>` : ''}
         ${sale.orderType ? `<div><span>Order</span><b>${escapeHtml(sale.orderType)}${sale.tableNumber ? ` · Table ${escapeHtml(sale.tableNumber)}` : ''}</b></div>` : ''}
       </div>
       <table class="items">
@@ -517,16 +520,16 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
       <div class="summary-head">:::: SUMMARY ::::</div>
       <div class="totals">
         ${t.discount ? `<div><span>Less Discount</span><span>−${num(t.discount)}</span></div>` : ''}
-        ${t.discount || (sale.taxInclusive && t.tax > 0) ? `<div><span>Taxable Value</span><span>${num(t.taxable)}</span></div>` : ''}
-        ${kind.taxable && sale.taxRate > 0 ? (sale.isInterstate
+        ${!simpleGst && (t.discount || (sale.taxInclusive && t.tax > 0)) ? `<div><span>Taxable Value</span><span>${num(t.taxable)}</span></div>` : ''}
+        ${!simpleGst && kind.taxable && sale.taxRate > 0 ? (sale.isInterstate
           ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(t.igst)}</span></div>`
           : `<div><span>CGST @ ${halfRate}</span><span>${num(t.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(t.sgst)}</span></div>`) : ''}
         ${Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${num(Number(sale.deliveryCharge || 0))}</span></div>` : ''}
         ${Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${num(Number(sale.convenienceFee || 0))}</span></div>` : ''}
-        <div><span>Round Off</span><span>${roundOff < 0 ? '−' : ''}${num(Math.abs(roundOff))}</span></div>
       </div>
-      <div class="grand">Bill Amount : ${num(sale.total)}</div>
-      <p class="words">${escapeHtml(numberToIndianWords(sale.total))}</p>
+      <div class="grand">Bill Amount : ${num(displayTotal)}</div>
+      ${simpleGst ? '<div class="inc-gst">(Inclusive of GST)</div>' : ''}
+      <p class="words">${escapeHtml(numberToIndianWords(displayTotal))}</p>
       <div class="stars"></div>
       <div class="pay">
         ${preorder ? `
@@ -544,7 +547,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
           <div>${escapeHtml(sale.customisationDescription)}</div>
         </div>
       ` : ''}
-      ${kind.taxable ? '' : `<p class="small center">${escapeHtml(kind.declaration)}</p>`}
+      ${simpleGst || kind.taxable ? '' : `<p class="small center">${escapeHtml(kind.declaration)}</p>`}
       ${sale.pickup && sale.pickup !== sale.deliveryDate ? `<p class="small">Pickup: ${escapeHtml(sale.pickup)}</p>` : ''}
       ${sale.note ? `<p class="small">Note: ${escapeHtml(sale.note)}</p>` : ''}
       ${shop.upiId ? `<p class="small center">UPI: ${escapeHtml(shop.upiId)}</p>` : ''}
@@ -601,6 +604,7 @@ function getThermalBaseCss(paperWidth: ThermalPaperWidth) {
     .totals div,.pay div{display:flex;justify-content:flex-end;gap:10px;margin:2px 0}
     .totals div span:last-child,.pay div span:last-child{min-width:5.5em;text-align:right}
     .grand{text-align:right;font-weight:700;font-size:1.55em;font-family:"Times New Roman",Times,serif;margin:6px 0 2px}
+    .inc-gst{text-align:right;font-size:.9em;font-weight:700;margin:0 0 4px}
     .words{font-size:.95em;margin:2px 0 6px}
     .stars{height:0;border-top:1.5px dashed #000;margin:4px 0}
     .pay div{justify-content:space-between}
@@ -664,8 +668,9 @@ function buildStandardGstInvoiceHtml(
   const breakup = computeGstBreakup(sale);
   const t = breakup.totals;
   const inter = Boolean(sale.isInterstate);
+  const simpleGst = Boolean(shop.hideGstBreakup);
   // Show the GST split whenever tax was actually charged, so every number on the page adds up.
-  const showTax = t.tax > 0;
+  const showTax = !simpleGst && t.tax > 0;
   const showDiscount = t.discount > 0;
   const logo = safeLogo(shop.logo);
   const signature = safeDataImage(shop.signatureImage);
@@ -673,10 +678,10 @@ function buildStandardGstInvoiceHtml(
   const secondary = safeHexColor(shop.secondaryColor, '#475569');
   const stateLine = supplierStateLine(shop);
   const pos = resolvePlaceOfSupply(sale, shop);
-  const preorder = isPreorderSale(sale);
-  const balance = saleBalanceDue(sale);
-  const extraCharges = round2(Number(sale.deliveryCharge || 0) + Number(sale.convenienceFee || 0));
-  const roundOff = round2(Number(sale.total || 0) - (t.taxable + t.tax + extraCharges));
+  const displayTotal = Math.round(Number(sale.total || 0));
+  const roundedSale = { ...sale, total: displayTotal };
+  const preorder = isPreorderSale(roundedSale);
+  const balance = saleBalanceDue(roundedSale);
   const initial = escapeHtml((shop.name || 'S').trim().charAt(0).toUpperCase());
   const buyerState = sale.customerGstin
     ? detectGstState(sale.customerGstin)
@@ -699,10 +704,10 @@ function buildStandardGstInvoiceHtml(
         <td class="r">${escapeHtml(l.quantity)} <span class="mut">${escapeHtml(l.unit)}</span></td>
         <td class="r">${num(l.rate)}</td>
         ${showDiscount ? `<td class="r">${num(l.discount)}</td>` : ''}
-        <td class="r">${num(l.taxable)}</td>
+        ${!simpleGst ? `<td class="r">${num(l.taxable)}</td>` : ''}
         ${showTax ? `<td class="c">${formatRate(l.taxRate)}</td>` : ''}
         ${showTax ? (inter ? `<td class="r">${num(l.igst)}</td>` : `<td class="r">${num(l.cgst)}</td><td class="r">${num(l.sgst)}</td>`) : ''}
-        <td class="r"><b>${num(l.total)}</b></td>
+        <td class="r"><b>${num(simpleGst ? l.gross : l.total)}</b></td>
       </tr>`).join('');
   const qtyTotal = breakup.lines.reduce((s, l) => s + l.quantity, 0);
   const itemsTable = `
@@ -714,7 +719,7 @@ function buildStandardGstInvoiceHtml(
         <th class="r w-qty">Qty</th>
         <th class="r w-rate">Rate (₹)</th>
         ${showDiscount ? '<th class="r w-rate">Disc. (₹)</th>' : ''}
-        <th class="r w-amt">Taxable Value (₹)</th>
+        ${!simpleGst ? '<th class="r w-amt">Taxable Value (₹)</th>' : ''}
         ${showTax ? '<th class="c w-gst">GST %</th>' : ''}
         ${taxHead}
         <th class="r w-amt">Amount (₹)</th>
@@ -724,10 +729,10 @@ function buildStandardGstInvoiceHtml(
         <td></td><td class="r">Total</td><td></td>
         <td class="r">${qtyTotal}</td><td></td>
         ${showDiscount ? `<td class="r">${num(t.discount)}</td>` : ''}
-        <td class="r">${num(t.taxable)}</td>
+        ${!simpleGst ? `<td class="r">${num(t.taxable)}</td>` : ''}
         ${showTax ? '<td></td>' : ''}
         ${showTax ? (inter ? `<td class="r">${num(t.igst)}</td>` : `<td class="r">${num(t.cgst)}</td><td class="r">${num(t.sgst)}</td>`) : ''}
-        <td class="r">${num(t.taxable + t.tax)}</td>
+        <td class="r">${num(simpleGst ? t.gross - t.discount : t.taxable + t.tax)}</td>
       </tr></tfoot>
     </table>`;
 
@@ -752,14 +757,14 @@ function buildStandardGstInvoiceHtml(
 
   /* ---------- totals ---------- */
   const totalRows = [
-    `<div><span>Taxable Amount</span><span>${formatInr(t.taxable)}</span></div>`,
+    !simpleGst ? `<div><span>Taxable Amount</span><span>${formatInr(t.taxable)}</span></div>` : '',
     showTax ? (inter
       ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${formatInr(t.igst)}</span></div>`
       : `<div><span>CGST @ ${formatRate(sale.taxRate / 2)}</span><span>${formatInr(t.cgst)}</span></div><div><span>SGST @ ${formatRate(sale.taxRate / 2)}</span><span>${formatInr(t.sgst)}</span></div>`) : '',
     Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${formatInr(Number(sale.deliveryCharge || 0))}</span></div>` : '',
     Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${formatInr(Number(sale.convenienceFee || 0))}</span></div>` : '',
-    Math.abs(roundOff) >= 0.005 ? `<div><span>Round Off</span><span>${roundOff > 0 ? '+' : '−'}${num(Math.abs(roundOff))}</span></div>` : '',
-    `<div class="grand"><span>${preorder ? 'Order Total' : 'Grand Total'}</span><span>${formatInr(sale.total)}</span></div>`,
+    `<div class="grand"><span>${preorder ? 'Order Total' : 'Grand Total'}</span><span>${formatInr(displayTotal)}</span></div>`,
+    simpleGst ? `<div class="mut" style="justify-content:flex-end;font-weight:600;margin-top:-2px">(Inclusive of GST)</div>` : '',
     `<div><span>${preorder ? 'Advance Paid' : 'Received'} (${escapeHtml(sale.method)})</span><span>${formatInr(sale.paid)}</span></div>`,
     balance > 0.004 ? `<div class="due"><span>Balance Due</span><span>${formatInr(balance)}</span></div>` : '',
   ].filter(Boolean).join('');
@@ -874,7 +879,7 @@ function buildStandardGstInvoiceHtml(
     <div class="table-scroll">${itemsTable}</div>
     <div class="mid">
       <div>
-        <div class="words"><div class="label">Amount in Words</div><b>INR ${escapeHtml(numberToIndianWords(sale.total))}</b></div>
+        <div class="words"><div class="label">Amount in Words</div><b>INR ${escapeHtml(numberToIndianWords(displayTotal))}</b></div>
         ${shop.bankDetails || shop.upiId ? `<div class="pay"><div class="label">Bank / Payment Details</div>${shop.bankDetails ? `<p>${escapeHtml(shop.bankDetails)}</p>` : ''}${shop.upiId ? `<p>UPI: <b>${escapeHtml(shop.upiId)}</b></p>` : ''}</div>` : ''}
       </div>
       <div class="totals">${totalRows}</div>
@@ -1074,10 +1079,10 @@ export function buildInvoiceShareText(sale: PrintableSale, shop: PrintableShop):
     ...lines,
     '',
     sale.discount > 0 ? `Discount: -${formatInr(sale.discount)}` : '',
-    sale.gst > 0 ? `Tax (GST${sale.taxInclusive ? ' incl.' : ''}): ${formatInr(sale.gst)}` : '',
+    !shop.hideGstBreakup && sale.gst > 0 ? `Tax (GST${sale.taxInclusive ? ' incl.' : ''}): ${formatInr(sale.gst)}` : '',
     Number(sale.deliveryCharge || 0) > 0 ? `Delivery Charge: ${formatInr(Number(sale.deliveryCharge || 0))}` : '',
     Number(sale.convenienceFee || 0) > 0 ? `Convenience Fee: ${formatInr(Number(sale.convenienceFee || 0))}` : '',
-    `*Total: ${formatInr(sale.total)}*`,
+    `*Total: ${formatInr(sale.total)}${shop.hideGstBreakup ? ' (Inclusive of GST)' : ''}*`,
     preorder ? `Advance Paid (${sale.method}): ${formatInr(sale.paid)}` : `Payment: ${sale.method}`,
     preorder ? `*Balance Due: ${formatInr(balance)}*` : '',
     shop.upiId ? `UPI ID: ${shop.upiId}` : '',
