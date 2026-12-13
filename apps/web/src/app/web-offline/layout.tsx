@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import '../offline-pos/offline-pos.css';
 
 export const metadata: Metadata = {
-  title: 'Web Offline POS - OlaiBooks',
+  title: 'Web Offline POS - OolaiBooks',
   description: 'Browser POS counter to preview and run offline billing, preorder sales, stock, and order tabs directly on the web.',
 };
 

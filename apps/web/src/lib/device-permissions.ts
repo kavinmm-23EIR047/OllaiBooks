@@ -1,5 +1,5 @@
 /**
- * One place to read and request the device permissions OlaiBooks uses:
+ * One place to read and request the device permissions OolaiBooks uses:
  *  - storage: the browser/app keeps the encrypted vault even when space is low
  *  - files:   backups and invoices can be written to Documents (apps) or Downloads (browser)
  *  - camera:  photographing supplier bills in Purchases
@@ -42,13 +42,13 @@ export function howToAllow(key: PermissionKey, platform = devicePlatform()): str
   const item = key === 'camera' ? 'Camera' : key === 'files' ? 'Files and media / Storage' : 'Storage';
   switch (platform) {
     case 'android':
-      return `Phone Settings → Apps → OlaiBooks → Permissions → ${item} → Allow.`;
+      return `Phone Settings → Apps → OolaiBooks → Permissions → ${item} → Allow.`;
     case 'ios':
-      return key === 'camera' ? 'iPhone Settings → OlaiBooks → turn on Camera.' : 'iPhone Settings → OlaiBooks → allow Photos and Files.';
+      return key === 'camera' ? 'iPhone Settings → OolaiBooks → turn on Camera.' : 'iPhone Settings → OolaiBooks → allow Photos and Files.';
     case 'mac':
       return key === 'camera'
-        ? 'System Settings → Privacy & Security → Camera → turn on OlaiBooks, then reopen the app.'
-        : 'System Settings → Privacy & Security → Files and Folders → allow OlaiBooks to use Documents.';
+        ? 'System Settings → Privacy & Security → Camera → turn on OolaiBooks, then reopen the app.'
+        : 'System Settings → Privacy & Security → Files and Folders → allow OolaiBooks to use Documents.';
     case 'windows':
       return key === 'camera'
         ? 'Windows Settings → Privacy & security → Camera → turn on “Let desktop apps access your camera”.'

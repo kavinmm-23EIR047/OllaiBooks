@@ -126,7 +126,7 @@ export function PaymentsPage() {
       const amtStr = String(rawAmt);
       const method = (detail.paymentMethod || 'UPI').toUpperCase();
       const custName = detail.customerName || 'Acme Traders Ltd';
-      const notes = detail.notes || `Recorded via OlaiBooks AI Agent (${method})`;
+      const notes = detail.notes || `Recorded via OolaiBooks AI Agent (${method})`;
 
       const defaultInv = {
         id: 'inv-437862',
@@ -222,7 +222,7 @@ export function PaymentsPage() {
           amount: curForm.amount || '25000',
           paymentMethod: curForm.paymentMethod || 'UPI',
           gatewayTransactionId: curForm.gatewayTransactionId || `UPI-${Date.now().toString().slice(-6)}`,
-          notes: curForm.notes || 'Recorded via OlaiBooks AI',
+          notes: curForm.notes || 'Recorded via OolaiBooks AI',
         }),
       });
       await load();

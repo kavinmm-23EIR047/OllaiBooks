@@ -140,7 +140,7 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
     const ssl = isLocalHost(url.hostname) && !/sslmode=require/i.test(url.search) ? false : { rejectUnauthorized: true };
     url.searchParams.delete('sslmode');
     url.searchParams.delete('channel_binding');
-    return new Client({ connectionString: url.toString(), ssl, connectionTimeoutMillis: 10000, statement_timeout: 60000, application_name: 'OlaiBooks POS' });
+    return new Client({ connectionString: url.toString(), ssl, connectionTimeoutMillis: 10000, statement_timeout: 60000, application_name: 'OolaiBooks POS' });
   }
 
   async function withClient(fn) {

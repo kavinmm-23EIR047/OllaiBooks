@@ -1,6 +1,6 @@
 {
   "appId": "com.ollaibooks.pos",
-  "appName": "OlaiBooks",
+  "appName": "OolaiBooks",
   "webDir": "www",
   "bundledWebRuntime": false,
   "server": {

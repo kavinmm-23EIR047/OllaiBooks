@@ -1,5 +1,5 @@
 /**
- * Detects whether OlaiBooks is running inside the installed app
+ * Detects whether OolaiBooks is running inside the installed app
  * (Windows/macOS desktop via Electron, or Android via Capacitor).
  *
  * Product rule: the browser is ONLINE-only (after login). Offline billing is
@@ -130,7 +130,7 @@ export async function saveMobileDocumentFile(input: {
   if (!fs || typeof fs.writeFile !== 'function') {
     return { ok: false, error: 'Capacitor Filesystem plugin not available in this build.' };
   }
-  const relPath = ['OlaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
+  const relPath = ['OolaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
     .filter(Boolean)
     .join('/');
 
@@ -182,7 +182,7 @@ export async function listMobileDocumentFiles(
   if (typeof window === 'undefined' || !isAndroidApp()) return [];
   const fs = window.Capacitor?.Plugins?.Filesystem;
   if (!fs || typeof fs.readdir !== 'function') return [];
-  const basePath = `OlaiBooks/${safeSegment(business, 'My Business')}/${folder}`;
+  const basePath = `OolaiBooks/${safeSegment(business, 'My Business')}/${folder}`;
   const results: MobileSavedFile[] = [];
   for (const directory of ['DOCUMENTS', 'DATA'] as const) {
     try {
@@ -266,7 +266,7 @@ export async function saveMobileVaultSnapshot(tenantId: string, payloadJson: str
   if (!fs || typeof fs.writeFile !== 'function') return;
   try {
     await fs.writeFile({
-      path: `OlaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      path: `OolaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
       data: payloadJson,
       directory: 'DATA',
       encoding: 'utf8',
@@ -283,7 +283,7 @@ export async function loadMobileVaultSnapshot(tenantId: string): Promise<string 
   if (!fs || typeof fs.readFile !== 'function') return null;
   try {
     const res = await fs.readFile({
-      path: `OlaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      path: `OolaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
       directory: 'DATA',
       encoding: 'utf8',
     });

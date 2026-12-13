@@ -2,7 +2,7 @@ import { CustomersPage } from '@/modules/customers';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Customer Directory - OlaiBooks',
+  title: 'Customer Directory - OolaiBooks',
 };
 
 export default function Page() {

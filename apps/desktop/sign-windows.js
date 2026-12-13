@@ -1,5 +1,5 @@
 /**
- * Windows code signing for the OlaiBooks installer.
+ * Windows code signing for the OolaiBooks installer.
  *
  * Why: an UNSIGNED .exe is what makes Edge/Chrome say "not commonly
  * downloaded" and Windows SmartScreen say "Windows protected your PC", and

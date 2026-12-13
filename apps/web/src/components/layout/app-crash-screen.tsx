@@ -12,7 +12,7 @@ export function AppCrashScreen({ error, reset }: { error: Error & { digest?: str
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
-    console.error('OlaiBooks crashed:', error);
+    console.error('OolaiBooks crashed:', error);
   }, [error]);
 
   const details = [
@@ -49,7 +49,7 @@ export function AppCrashScreen({ error, reset }: { error: Error & { digest?: str
       <div style={{ width: '100%', maxWidth: 520, background: '#fff', borderRadius: 16, padding: 24, boxShadow: '0 10px 30px rgba(15,23,42,.12)' }}>
         <h1 style={{ margin: '0 0 6px', fontSize: 20 }}>Something went wrong</h1>
         <p style={{ margin: '0 0 16px', fontSize: 14, color: '#475569' }}>
-          OlaiBooks hit an error. Your saved bills and products are safe. Try reloading; if it happens again,
+          OolaiBooks hit an error. Your saved bills and products are safe. Try reloading; if it happens again,
           use &ldquo;Clear cache &amp; reload&rdquo; and send the details below to support.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>

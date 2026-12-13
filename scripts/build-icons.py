@@ -1,4 +1,4 @@
-"""Regenerate every OlaiBooks icon from one clean master.
+"""Regenerate every OolaiBooks icon from one clean master.
 
     python scripts/build-icons.py
 

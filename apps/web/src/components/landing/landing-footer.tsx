@@ -15,7 +15,7 @@ export function LandingFooter() {
             <Link href="/" className="inline-flex items-center gap-2.5">
               <BrandLogo className="h-9 w-9" />
               <span className="text-xl font-bold tracking-tight text-white">
-                OlaiBooks
+                OolaiBooks
               </span>
             </Link>
             <div className="text-xs text-slate-300 font-semibold italic leading-relaxed">
@@ -72,7 +72,7 @@ export function LandingFooter() {
 
         {/* Bottom Line */}
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <p>© {new Date().getFullYear()} OlaiBooks. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} OolaiBooks. All rights reserved.</p>
           <span className="flex items-center gap-1.5 text-slate-400">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             GST Ready &amp; Auto-Updating SaaS Architecture

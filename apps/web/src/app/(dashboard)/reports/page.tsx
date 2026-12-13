@@ -2,7 +2,7 @@ import { ReportsPage } from '@/modules/reports';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Reports & Audits - OlaiBooks',
+  title: 'Reports & Audits - OolaiBooks',
   description: 'Financial ledger, sales summaries, and tax reports with automated verification.',
 };
 

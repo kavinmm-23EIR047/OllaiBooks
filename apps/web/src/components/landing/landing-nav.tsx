@@ -42,7 +42,7 @@ export function LandingNav() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-lg font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
-                OlaiBooks
+                OolaiBooks
               </span>
             </div>
             <span className="hidden sm:block text-[11px] font-medium text-slate-500 -mt-0.5 whitespace-nowrap">

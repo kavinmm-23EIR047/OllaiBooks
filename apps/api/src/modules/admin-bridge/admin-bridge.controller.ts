@@ -396,7 +396,7 @@ export class AdminBridgeController {
     };
   }
 
-  /* ---------------- Members: who uses OlaiBooks online / offline ---------------- */
+  /* ---------------- Members: who uses OolaiBooks online / offline ---------------- */
 
   @Get('members')
   async members(@Headers('x-ak-admin-key') providedKey?: string, @Headers('authorization') authHeader?: string) {

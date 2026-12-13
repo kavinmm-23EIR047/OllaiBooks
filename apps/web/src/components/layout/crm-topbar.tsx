@@ -190,7 +190,7 @@ export function CrmTopbar() {
           </button>
           <Link href="/dashboard" className="flex flex-shrink-0 items-center gap-2">
             <BrandLogo className="h-9 w-9" />
-            <span className="hidden text-[17px] font-extrabold tracking-tight sm:block">OlaiBooks</span>
+            <span className="hidden text-[17px] font-extrabold tracking-tight sm:block">OolaiBooks</span>
           </Link>
 
           <div className="mx-2 hidden flex-1 justify-center md:flex"><GlobalSearch /></div>
@@ -296,7 +296,7 @@ export function CrmTopbar() {
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-navy-900/50" onClick={() => setDrawerOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col bg-white shadow-2xl">
             <div className="flex h-14 items-center justify-between bg-navy-800 px-4 text-white">
-              <span className="flex items-center gap-2 font-extrabold"><BrandLogo className="h-8 w-8" />OlaiBooks</span>
+              <span className="flex items-center gap-2 font-extrabold"><BrandLogo className="h-8 w-8" />OolaiBooks</span>
               <button type="button" onClick={() => setDrawerOpen(false)} className="grid h-8 w-8 place-items-center rounded hover:bg-white/10" aria-label="Close"><X className="h-5 w-5" /></button>
             </div>
             <div className="p-3 md:hidden"><div className="rounded-md bg-navy-800 p-1"><GlobalSearch /></div></div>

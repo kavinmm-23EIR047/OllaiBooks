@@ -22,12 +22,13 @@ const UPDATE_FOCUS_THROTTLE_MS = 15 * 60 * 1000;
 
 /* ------------------------------------------------------------------ */
 /* Local files: every invoice + backup is saved in a clear, visible     */
-/* folder on the laptop:  Documents/OlaiBooks/<Business>/...          */
+/* folder on the laptop:  Documents/OolaiBooks/<Business>/...          */
 /* ------------------------------------------------------------------ */
 
-// Keep reading older OlaiBooks userData folders if present so saved bills are never lost.
+// Keep reading older userData folders if present so saved bills are never lost.
+// 'OlaiBooks' is the folder from before the app was renamed to OolaiBooks.
 {
-  const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop']
+  const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop', 'OlaiBooks']
     .map((name) => path.join(app.getPath('appData'), name))
     .find((dir) => fs.existsSync(dir));
   if (legacyDataDir) app.setPath('userData', legacyDataDir);
@@ -41,14 +42,14 @@ const KEEP_BACKUPS = 30;
 const DATA_FILE_NAMES = new Set(['Sales Bills.csv', 'Sales Items.csv', 'Customers.csv', 'Products.csv', 'Purchases.csv', 'Purchase Items.csv', 'Stock.csv']);
 const MAX_DATA_FILE_BYTES = 50 * 1024 * 1024;
 const FOLDER_README = [
-  'OlaiBooks - your shop data on this computer',
+  'OolaiBooks - your shop data on this computer',
   '',
   'Data\\      Readable copies of your data. Open the .csv files in Excel.',
   '             Updated automatically a few seconds after every change.',
   '             Editing these files does NOT change the app.',
   'Invoices\\  Every bill as a PDF, by Year\\Month.',
   'Backups\\   Full restorable backups (.zip), newest 30 kept.',
-  '             To restore: OlaiBooks > Settings > Backup > Restore.',
+  '             To restore: OolaiBooks > Settings > Backup > Restore.',
   '',
   'Copy this whole folder to a pen drive or Google Drive for an extra safe copy.',
   '',
@@ -86,7 +87,7 @@ function dataPaths(business) {
 
 function ensureInside(base, target) {
   const rel = path.relative(base, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Refusing to write outside the OlaiBooks folder');
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Refusing to write outside the OolaiBooks folder');
 }
 
 async function htmlToPdf(html, outFile) {
@@ -254,7 +255,7 @@ function fetchHttpsText(url, redirectsLeft = 3) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
-        'User-Agent': `OlaiBooks-Desktop/${app.getVersion()}`,
+        'User-Agent': `OolaiBooks-Desktop/${app.getVersion()}`,
         Accept: 'application/vnd.github+json, text/plain, */*',
       },
     }, (res) => {
@@ -324,13 +325,13 @@ function showUpdateReadyDialog(nextVersion, manualDownloadUrl) {
   const isManual = Boolean(manualDownloadUrl);
   dialog.showMessageBox(mainWindow, {
     type: 'info',
-    title: 'OlaiBooks Update Available',
+    title: 'OolaiBooks Update Available',
     message: isManual
-      ? `OlaiBooks Desktop v${nextVersion} is ready to download.`
-      : `OlaiBooks Desktop v${nextVersion} has been downloaded.`,
+      ? `OolaiBooks Desktop v${nextVersion} is ready to download.`
+      : `OolaiBooks Desktop v${nextVersion} has been downloaded.`,
     detail: isManual
       ? 'Click Download Update to get the latest installer. Your bills and backups remain untouched.'
-      : 'Restart OlaiBooks now to apply the update. Your bills and backups remain untouched.',
+      : 'Restart OolaiBooks now to apply the update. Your bills and backups remain untouched.',
     buttons: [isManual ? 'Download Update' : 'Restart Now', 'Later'],
     defaultId: 0,
     cancelId: 1,
@@ -387,7 +388,7 @@ function configureAutoUpdater() {
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'Up to Date',
-        message: `You are running the latest OlaiBooks Desktop (v${app.getVersion()}).`,
+        message: `You are running the latest OolaiBooks Desktop (v${app.getVersion()}).`,
       }).catch(() => {});
     }
   });
@@ -426,7 +427,7 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'Development Build',
-        message: `OlaiBooks Desktop v${app.getVersion()} is running in development mode.`,
+        message: `OolaiBooks Desktop v${app.getVersion()} is running in development mode.`,
       }).catch(() => {});
     }
     return devState;
@@ -450,7 +451,7 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
           dialog.showMessageBox(mainWindow, {
             type: 'info',
             title: 'Up to Date',
-            message: `You are running the latest OlaiBooks Desktop (v${app.getVersion()}).`,
+            message: `You are running the latest OolaiBooks Desktop (v${app.getVersion()}).`,
           }).catch(() => {});
         }
       }
@@ -549,7 +550,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'OlaiBooks',
+    title: 'OolaiBooks',
     backgroundColor: '#0f172a',
     autoHideMenuBar: false,
     webPreferences: {
@@ -583,12 +584,12 @@ function createWindow() {
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
         <!DOCTYPE html>
         <html>
-        <head><title>OlaiBooks</title>
+        <head><title>OolaiBooks</title>
         <style>body{background:#0f172a;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}a{color:#38bdf8;text-decoration:none}</style>
         </head>
         <body>
           <div>
-            <h1>OlaiBooks</h1>
+            <h1>OolaiBooks</h1>
             <p>The app could not start. Please reinstall the desktop app.</p>
           </div>
         </body>
@@ -642,7 +643,7 @@ function createWindow() {
         },
         { type: 'separator' },
         {
-          label: 'OlaiBooks Support (WhatsApp)',
+          label: 'OolaiBooks Support (WhatsApp)',
           click: async () => shell.openExternal('https://wa.me/919600732162'),
         },
       ],

@@ -22,10 +22,10 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'OlaiBooks',
+  title: 'OolaiBooks',
   description: 'Offline billing, online orders, and AI tools for small businesses.',
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: 'OlaiBooks', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'OolaiBooks', statusBarStyle: 'default' },
 };
 
 export default function RootLayout({
