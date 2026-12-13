@@ -103,8 +103,8 @@ export class OrdersService {
     return updated;
   }
 
-  async generateInvoiceFromOrder(tenantId: string, orderId: string) {
-    const invoice = await generateInvoiceFromOrderTx(this.prisma, tenantId, orderId);
+  async generateInvoiceFromOrder(tenantId: string, orderId: string, options?: { invoiceNumber?: string }) {
+    const invoice = await generateInvoiceFromOrderTx(this.prisma, tenantId, orderId, options);
     if (invoice?.id) {
       await this.automations
         ?.dispatchTrigger(tenantId, 'INVOICE_CREATED', {

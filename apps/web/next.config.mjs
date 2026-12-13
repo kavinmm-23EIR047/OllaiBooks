@@ -1,5 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Monorepo root (two levels up from apps/web). Set explicitly so the
+// standalone server is always at .next/standalone/apps/web/server.js on every
+// OS; left to auto-detection, CI runners (macOS) can lay it out differently.
+const monorepoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** @type {import('next').NextConfig} */
 const apiProxyBase = (process.env.POS_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1').replace(/\/+$/, '');
@@ -18,6 +24,9 @@ try {
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
+  experimental: {
+    outputFileTracingRoot: monorepoRoot,
+  },
   env: {
     NEXT_PUBLIC_APP_BUILD_ID: resolvedBuildId,
     NEXT_PUBLIC_APP_VERSION: pkgVersion,

@@ -21,6 +21,20 @@ describe('order invoice generation', () => {
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'order-a', tenantId: 'tenant-a', invoiceId: null }, data: { invoiceId: 'invoice-a' } });
   });
 
+  it('uses the POS bill number when it is free, without advancing the cloud series', async () => {
+    const order: any = { id: 'order-b', tenantId: 'tenant-a', invoiceId: null, customerId: null, currency: 'INR', subtotal: new Prisma.Decimal('100'), taxTotal: new Prisma.Decimal('0'), shippingTotal: new Prisma.Decimal('0'), discountTotal: new Prisma.Decimal('0'), total: new Prisma.Decimal('100'), paymentStatus: 'PAID', items: [] };
+    const tx: any = {
+      order: { findFirst: jest.fn().mockResolvedValue(order), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      businessProfile: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ legalName: 'Acme', email: 'a@b.c', phone: '1', streetAddress: '1', city: 'C', state: 'TN', postalCode: '6' }) },
+      invoice: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'invoice-b', invoiceNumber: '2050' }) },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new OrdersService({ $transaction: jest.fn((callback) => callback(tx)) } as any);
+    await service.generateInvoiceFromOrder('tenant-a', 'order-b', { invoiceNumber: '2050' });
+    expect(tx.invoice.create.mock.calls[0][0].data.invoiceNumber).toBe('2050');
+    expect(tx.businessProfile.update).not.toHaveBeenCalled();
+  });
+
   it('returns the existing invoice on retries', async () => {
     const linked = { id: 'invoice-a' };
     const tx: any = { order: { findFirst: jest.fn().mockResolvedValue({ id: 'order-a', invoiceId: 'invoice-a', invoice: linked }) } };

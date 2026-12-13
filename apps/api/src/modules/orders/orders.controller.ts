@@ -12,6 +12,11 @@ const UpdateOrderStatusSchema = z.object({
   paymentStatus: z.enum(['PENDING', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'FAILED', 'REFUNDED']).optional(),
 }).strict();
 
+/** Optional: the POS's own bill number, so cloud and shop share one series. */
+const GenerateInvoiceSchema = z.object({
+  invoiceNumber: z.string().trim().min(1).max(40).optional(),
+}).strict();
+
 @Controller('api/v1/orders')
 @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 export class OrdersController {
@@ -40,8 +45,9 @@ export class OrdersController {
   async generateInvoice(
     @CurrentTenantId() tenantId: string,
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(GenerateInvoiceSchema.optional())) body?: z.infer<typeof GenerateInvoiceSchema>,
   ) {
-    return this.ordersService.generateInvoiceFromOrder(tenantId, id);
+    return this.ordersService.generateInvoiceFromOrder(tenantId, id, { invoiceNumber: body?.invoiceNumber });
   }
 
   @Patch(':id/status')
