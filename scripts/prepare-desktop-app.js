@@ -64,7 +64,15 @@ execSync('npm run build', {
 });
 
 if (!fs.existsSync(path.join(standaloneAppDir, 'server.js'))) {
-  throw new Error(`Next.js standalone server was not generated at ${standaloneDir}`);
+  // Show what Next actually produced so a CI failure is easy to diagnose.
+  const list = (dir, depth = 0) => {
+    if (!fs.existsSync(dir) || depth > 3) return [];
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.name !== 'node_modules')
+      .flatMap((e) => [`${'  '.repeat(depth)}${e.name}${e.isDirectory() ? '/' : ''}`, ...(e.isDirectory() ? list(path.join(dir, e.name), depth + 1) : [])]);
+  };
+  console.error(`.next/standalone contents:\n${list(standaloneDir).join('\n') || '(missing)'}`);
+  throw new Error(`Next.js standalone server was not generated at ${path.join(standaloneAppDir, 'server.js')}`);
 }
 
 fs.rmSync(packagedServerDir, { recursive: true, force: true });

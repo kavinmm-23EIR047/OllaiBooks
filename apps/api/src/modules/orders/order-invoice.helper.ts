@@ -6,6 +6,7 @@ export async function generateInvoiceFromOrderTx(
   prisma: PrismaService,
   tenantId: string,
   orderId: string,
+  options?: { invoiceNumber?: string },
 ) {
   try {
     return await prisma.$transaction(async (tx) => {
@@ -32,12 +33,24 @@ export async function generateInvoiceFromOrderTx(
         throw new BadRequestException('Complete the business profile before issuing invoices');
       }
 
-      const profile = await tx.businessProfile.update({
-        where: { tenantId },
-        data: { invoiceNextNumber: { increment: 1 } },
-        select: { invoicePrefix: true, invoiceNextNumber: true },
-      });
-      const invoiceNumber = `${profile.invoicePrefix}${profile.invoiceNextNumber - 1}`;
+      // The POS bills website orders in the shop's own series and sends that
+      // number, so the order has one bill number everywhere. Without one (or
+      // if it is already used by another invoice) the cloud series is used.
+      const requested = options?.invoiceNumber?.trim();
+      const requestedFree = requested
+        ? !(await tx.invoice.findFirst({ where: { tenantId, invoiceNumber: requested }, select: { id: true } }))
+        : false;
+      let invoiceNumber: string;
+      if (requested && requestedFree) {
+        invoiceNumber = requested;
+      } else {
+        const profile = await tx.businessProfile.update({
+          where: { tenantId },
+          data: { invoiceNextNumber: { increment: 1 } },
+          select: { invoicePrefix: true, invoiceNextNumber: true },
+        });
+        invoiceNumber = `${profile.invoicePrefix}${profile.invoiceNextNumber - 1}`;
+      }
       const tax = new Prisma.Decimal(order.taxTotal).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
       const cgst = tax.dividedBy(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
       const sgst = tax.minus(cgst).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);

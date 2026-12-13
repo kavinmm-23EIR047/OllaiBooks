@@ -213,6 +213,8 @@ interface PendingWebsiteUpdate {
   orderStatus?: 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   paymentStatus?: 'PENDING' | 'PAID';
   generateInvoice?: boolean;
+  /** Shop bill number to use for the cloud invoice (one series for shop + website). */
+  invoiceNumber?: string;
   createdAt: string;
 }
 
@@ -689,6 +691,21 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [calculatorReplaceDisplay, setCalculatorReplaceDisplay] = React.useState(false);
   const [calculatorHistory, setCalculatorHistory] = React.useState('');
   const saleInProgress = React.useRef(false);
+  // Bill-number queue: every bill (counter, website, imported order) takes the
+  // next number from the latest bills plus numbers already handed out, so two
+  // bills saved at the same moment can never share a number.
+  const salesRef = React.useRef<Sale[]>(sales);
+  salesRef.current = sales;
+  const issuedBillNumbers = React.useRef<Array<{ number: string; date: string }>>([]);
+  const allocateBillNumber = (at: Date) => {
+    const number = nextBillNumber(shop.billSeries || DEFAULT_BILL_SERIES, [...salesRef.current, ...issuedBillNumbers.current], at);
+    issuedBillNumbers.current.push({ number, date: at.toISOString() });
+    return number;
+  };
+  /** Gives a number back when its bill could not be saved, so the series has no gap. */
+  const releaseBillNumber = (number: string) => {
+    issuedBillNumbers.current = issuedBillNumbers.current.filter(n => n.number !== number);
+  };
   const tenantLoadGeneration = React.useRef(0);
   const [savingSale, setSavingSale] = React.useState(false);
   const [syncingSales, setSyncingSales] = React.useState(false);
@@ -1903,35 +1920,79 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     }
   }, [activeTenantId, online, posSessionMode, notify]);
 
+  /**
+   * 1-click bill for a website or imported order. The bill is made in the
+   * shop's own series at the moment it is billed (next number in the queue),
+   * and saved with the shop's bills, so website and counter bills never share
+   * or skip a number. Billing the same order again reopens its bill.
+   */
   const generateWebsiteCloudInvoice = React.useCallback(async (order: any) => {
-    if (String(order?.id || '').startsWith('imp-')) {
-      const printableImported = websiteOrderToPrintableSale(order);
-      setInvoiceViewer({ sale: printableImported, mode: invoiceTemplate, title: `Website Bill · ${printableImported.number}` });
-      return;
+    const orderId = String(order?.id || '');
+    const existing = salesRef.current.find(s => s.websiteOrderId === orderId && s.status !== 'void');
+    let bill: Sale;
+    if (existing) {
+      bill = existing;
+    } else {
+      const printable = websiteOrderToPrintableSale(order);
+      const at = new Date();
+      const number = allocateBillNumber(at);
+      const exactTotal = Number(printable.total || 0);
+      const total = Math.round(exactTotal);
+      bill = {
+        id: makeId(),
+        number,
+        date: at.toISOString(),
+        customer: printable.customer || 'Website customer',
+        phone: printable.phone || '',
+        items: printable.items.map(item => ({
+          productId: String(item.productId || makeId()),
+          name: item.name,
+          quantity: Number(item.quantity) || 1,
+          price: Number(item.price) || 0,
+          ...(item.hsn ? { hsn: item.hsn } : {}),
+          ...(item.unit ? { unit: item.unit } : {}),
+        })),
+        subtotal: printable.subtotal,
+        discount: printable.discount,
+        taxRate: printable.taxRate,
+        gst: printable.gst,
+        total,
+        paid: printable.paid ? total : 0,
+        method: printable.method,
+        note: `Website Order ${order?.orderNumber || orderId}`.trim(),
+        pickup: '',
+        orderType: printable.orderType,
+        ...(printable.customerAddress ? { customerAddress: printable.customerAddress, deliveryAddress: printable.customerAddress } : {}),
+        ...(printable.customerGstin ? { customerGstin: printable.customerGstin } : {}),
+        websiteOrderId: orderId,
+        sync: 'pending',
+      };
+      const newBill = bill;
+      setSales(current => [newBill, ...current.filter(s => s.id !== newBill.id)]);
+      void saveInvoiceToLaptop(newBill);
     }
-    setWorkingWebsiteOrderId(order.id);
-    const printable = websiteOrderToPrintableSale(order);
+    setInvoiceViewer({ sale: bill, mode: invoiceTemplate, title: `Bill · ${bill.number}` });
+    if (isImportedOrderId(orderId)) return;
+
+    // Cloud copy of the invoice, with the same bill number.
+    setWorkingWebsiteOrderId(orderId);
     if (!online || posSessionMode !== 'online') {
-      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: order.id, generateInvoice: true, createdAt: new Date().toISOString() }]);
-      setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Website Bill · ${printable.number}` });
-      notify('offline', 'Opened offline website bill', 'Cloud tax invoice generation is queued until you are back online.');
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, generateInvoice: true, invoiceNumber: bill.number, createdAt: new Date().toISOString() }]);
+      notify('offline', `Bill ${bill.number} saved`, 'The cloud copy is sent automatically when you are back online.');
       setWorkingWebsiteOrderId(null);
       return;
     }
     try {
-      const invoice = await ApiClient.post<any>(`/orders/${order.id}/generate-invoice`);
+      await ApiClient.post<any>(`/orders/${orderId}/generate-invoice`, { invoiceNumber: bill.number });
       await refreshWebsiteOrders();
-      const updatedPrintable: PrintableSale = { ...printable, number: invoice?.invoiceNumber || printable.number };
-      setInvoiceViewer({ sale: updatedPrintable, mode: invoiceTemplate, title: `Invoice · ${updatedPrintable.number}` });
-      notify('success', `Invoice ${updatedPrintable.number} ready`, 'Linked to your website order.');
+      notify('success', `Bill ${bill.number} ready`, 'Linked to your website order.');
     } catch (err) {
-      // Even if cloud BusinessProfile isn't filled yet, still open the formatted POS bill
-      setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Website Bill · ${printable.number}` });
-      notify('warning', 'Opened local bill preview', err instanceof Error ? err.message : 'Could not create cloud invoice; previewing local bill.');
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, generateInvoice: true, invoiceNumber: bill.number, createdAt: new Date().toISOString() }]);
+      notify('warning', `Bill ${bill.number} saved on this device`, err instanceof Error ? err.message : 'The cloud copy will be retried.');
     } finally {
       setWorkingWebsiteOrderId(null);
     }
-  }, [online, posSessionMode, invoiceTemplate, refreshWebsiteOrders, notify]);
+  }, [online, posSessionMode, invoiceTemplate, refreshWebsiteOrders, notify, shop.billSeries]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const billWebsiteOrderInPos = (order: any) => {
     const orderItems = Array.isArray(order?.items) ? order.items : [];
@@ -2005,7 +2066,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const effectiveMethodLabel = amountCollectedNow === 0 ? 'Unpaid (On Delivery)' : isSplit ? describePayments(splitParts, money) : method;
     // Unique, consecutive per-day invoice series (GST Rule 46: ≤16 chars, unique per financial year)
     // Financial-year series: continues the shop's format, back to 1 every 1 April.
-    const number = nextBillNumber(shop.billSeries || DEFAULT_BILL_SERIES, sales, new Date(date));
+    const number = allocateBillNumber(new Date(date));
     const linkedWebsiteId = billingWebsiteOrderId || undefined;
     const cleanAddr = customerAddress.trim();
     const cleanCustomDesc = customisationDescription.trim();
@@ -2067,12 +2128,14 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       setStorageMode(mode);
     } catch (error) {
       notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.');
+      releaseBillNumber(number);
       saleInProgress.current = false;
       setSavingSale(false);
       return;
     }
 
-    setSales(nextSales);
+    // Functional update: keeps any bill saved meanwhile (e.g. a website order).
+    setSales(current => [sale, ...current.filter(s => s.id !== sale.id)]);
     setProducts(nextProducts);
     setAuditLog(nextAudit);
     setCart([]);
@@ -2111,11 +2174,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       });
       if (online && posSessionMode === 'online') {
         void Promise.allSettled([
-          ApiClient.post(`/orders/${linkedWebsiteId}/generate-invoice`),
+          ApiClient.post(`/orders/${linkedWebsiteId}/generate-invoice`, { invoiceNumber: number }),
           ApiClient.patch(`/orders/${linkedWebsiteId}/status`, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' }),
         ]).then(() => refreshWebsiteOrders());
       } else {
-        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: linkedWebsiteId, orderStatus: 'DELIVERED', paymentStatus: 'PAID', generateInvoice: true, createdAt: date }]);
+        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: linkedWebsiteId, orderStatus: 'DELIVERED', paymentStatus: 'PAID', generateInvoice: true, invoiceNumber: number, createdAt: date }]);
       }
     }
     notify(
@@ -2788,7 +2851,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const remaining: PendingWebsiteUpdate[] = [];
       for (const item of pendingWebsiteUpdates) {
         try {
-          if (item.generateInvoice) await ApiClient.post(`/orders/${item.orderId}/generate-invoice`).catch(() => undefined);
+          if (item.generateInvoice) await ApiClient.post(`/orders/${item.orderId}/generate-invoice`, item.invoiceNumber ? { invoiceNumber: item.invoiceNumber } : undefined).catch(() => undefined);
           if (item.orderStatus || item.paymentStatus) {
             await ApiClient.patch(`/orders/${item.orderId}/status`, {
               ...(item.orderStatus ? { orderStatus: item.orderStatus } : {}),
