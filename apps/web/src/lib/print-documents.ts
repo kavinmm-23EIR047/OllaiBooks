@@ -480,22 +480,9 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const address = sale.deliveryAddress || sale.customerAddress || '';
   const balanceDue = saleBalanceDue(sale);
   const preorder = isPreorderSale(sale);
-<<<<<<< HEAD
   const customer = safeCustomerName(sale.customer);
   const billDate = sale.orderDate || sale.date;
   const time = receiptTime(sale.date);
-=======
-  const deliveryCharge = Number(sale.deliveryCharge || 0);
-  const convenienceFee = Number(sale.convenienceFee || 0);
-  const expectedTotal = round2(
-    breakup.totals.gross
-      - breakup.totals.discount
-      + (kind.taxable ? breakup.totals.tax : 0)
-      + deliveryCharge
-      + convenienceFee,
-  );
-  const roundOff = round2(Number(sale.total || 0) - expectedTotal);
->>>>>>> 6148ef1d5281fcaf393bdcecd81d4d50fa56078f
 
   return `
     <div class="receipt">
@@ -532,7 +519,6 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ${t.discount ? `<div><span>Less Discount</span><span>−${num(t.discount)}</span></div>` : ''}
         ${t.discount || (sale.taxInclusive && t.tax > 0) ? `<div><span>Taxable Value</span><span>${num(t.taxable)}</span></div>` : ''}
         ${kind.taxable && sale.taxRate > 0 ? (sale.isInterstate
-<<<<<<< HEAD
           ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(t.igst)}</span></div>`
           : `<div><span>CGST @ ${halfRate}</span><span>${num(t.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(t.sgst)}</span></div>`) : ''}
         ${Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${num(Number(sale.deliveryCharge || 0))}</span></div>` : ''}
@@ -543,14 +529,6 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
       <p class="words">${escapeHtml(numberToIndianWords(sale.total))}</p>
       <div class="stars"></div>
       <div class="pay">
-=======
-          ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(breakup.totals.igst)}</span></div>`
-          : `<div><span>CGST @ ${halfRate}</span><span>${num(breakup.totals.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(breakup.totals.sgst)}</span></div>`) : ''}
-        ${deliveryCharge > 0 ? `<div><span>Delivery Charge</span><span>${num(deliveryCharge)}</span></div>` : ''}
-        ${convenienceFee > 0 ? `<div><span>Convenience Fee</span><span>${num(convenienceFee)}</span></div>` : ''}
-        ${Math.abs(roundOff) >= 0.005 ? `<div><span>Round Off</span><span>${roundOff > 0 ? '+' : '−'}${num(Math.abs(roundOff))}</span></div>` : ''}
-        <div class="grand"><span>TOTAL</span><span>${formatInr(sale.total)}</span></div>
->>>>>>> 6148ef1d5281fcaf393bdcecd81d4d50fa56078f
         ${preorder ? `
           <div><span>Advance Paid (${escapeHtml(sale.method)})</span><span>${num(sale.paid)}</span></div>
           <div><span>Balance Due</span><span>${num(balanceDue)}</span></div>
