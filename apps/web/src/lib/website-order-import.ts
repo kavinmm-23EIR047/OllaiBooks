@@ -1,5 +1,6 @@
 /**
- * Import website orders from a file (JSON, Excel .xlsx, or CSV) — works offline.
+ * Import orders from a file (JSON, Excel .xlsx, or CSV) — works offline.
+ * The same reader takes website orders and shop orders; `channel` says which.
  *
  * Accepts exports from Shopify, WooCommerce, custom websites or a hand-made
  * sheet. Columns are detected by name; rows that share an order number are
@@ -25,7 +26,11 @@ export interface ImportedWebsiteOrder {
   notes?: string;
   source: 'Imported';
   website: { name: string };
+  /** Where the order was taken: on the website, or in the shop (counter / phone / walk-in). Missing = website. */
+  channel?: OrderChannel;
 }
+
+export type OrderChannel = 'website' | 'shop';
 
 export interface ImportResult {
   orders: ImportedWebsiteOrder[];
@@ -283,8 +288,9 @@ function splitItemList(value: string) {
   });
 }
 
-export function importIdFor(orderNumber: string) {
-  return `imp-${key(orderNumber) || 'order'}`;
+export function importIdFor(orderNumber: string, channel: OrderChannel = 'website') {
+  // Shop orders get their own ids so a shop #1001 never overwrites a website #1001.
+  return `imp-${channel === 'shop' ? 'shop-' : ''}${key(orderNumber) || 'order'}`;
 }
 
 /** Nested JSON order (has an items / line_items array) → flat rows */
@@ -320,7 +326,8 @@ function expandNested(row: Row): Row[] {
   }));
 }
 
-export function normaliseOrders(input: Row[], fileName: string): ImportResult {
+export function normaliseOrders(input: Row[], fileName: string, channel: OrderChannel = 'website'): ImportResult {
+  const isShop = channel === 'shop';
   const warnings: string[] = [];
   const rows = input.flatMap((row) => (row && typeof row === 'object' ? expandNested(row) : []));
   const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
@@ -337,10 +344,10 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
   for (const row of rows) {
     let orderNumber = text(get(row, 'orderNumber')).replace(/^#/, '');
     if (!orderNumber) { autoNumber += 1; orderNumber = `${fileName.replace(/\.[^.]+$/, '')}-${autoNumber}`; }
-    const id = importIdFor(orderNumber);
+    const id = importIdFor(orderNumber, channel);
     let order = groups.get(id);
     if (!order) {
-      const name = text(get(row, 'customer')) || [text(get(row, 'firstName')), text(get(row, 'lastName'))].filter(Boolean).join(' ') || 'Website customer';
+      const name = text(get(row, 'customer')) || [text(get(row, 'firstName')), text(get(row, 'lastName'))].filter(Boolean).join(' ') || (isShop ? 'Walk-in customer' : 'Website customer');
       const date = toIsoDate(get(row, 'date'));
       if (!date) warnings.push(`Order ${orderNumber}: no readable date, used today.`);
       order = {
@@ -364,10 +371,11 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
         shipping: money(get(row, 'shipping')) || undefined,
         paymentStatus: paymentStatusOf(text(get(row, 'paymentStatus'))),
         orderStatus: orderStatusOf(text(get(row, 'orderStatus'))),
-        paymentMethod: text(get(row, 'paymentMethod')) || 'Online',
+        paymentMethod: text(get(row, 'paymentMethod')) || (isShop ? 'Cash' : 'Online'),
         notes: text(get(row, 'note')) || undefined,
         source: 'Imported',
-        website: { name: 'Imported' },
+        website: { name: isShop ? 'Shop · imported' : 'Imported' },
+        channel,
       };
       groups.set(id, order);
     }
@@ -387,7 +395,7 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
   const orders = Array.from(groups.values()).map((order) => {
     const itemsSum = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
     if (!order.total) order.total = Math.round((itemsSum + (order.shipping || 0)) * 100) / 100;
-    if (!order.items.length) order.items = [{ name: 'Website order', quantity: 1, unitPrice: order.total }];
+    if (!order.items.length) order.items = [{ name: isShop ? 'Shop order' : 'Website order', quantity: 1, unitPrice: order.total }];
     // Spread the total over items without prices so invoices still add up
     const unpriced = order.items.filter((item) => !item.unitPrice);
     if (unpriced.length && order.total > itemsSum) {
@@ -402,7 +410,7 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
   return { orders, rowsRead: rows.length, warnings: warnings.slice(0, 20), detectedColumns: Object.entries(columns).map(([field, header]) => `${field} ← ${header}`) };
 }
 
-export async function importWebsiteOrdersFromFile(file: File): Promise<ImportResult> {
+export async function importWebsiteOrdersFromFile(file: File, channel: OrderChannel = 'website'): Promise<ImportResult> {
   const rows = await readOrderFile(file);
-  return normaliseOrders(rows, file.name);
+  return normaliseOrders(rows, file.name, channel);
 }

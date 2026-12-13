@@ -1,8 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, Download, FileSpreadsheet, FileJson, Trash2, Upload, X } from 'lucide-react';
-import { importWebsiteOrdersFromFile, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { AlertCircle, Download, FileSpreadsheet, FileJson, Globe, Store, Trash2, Upload, X } from 'lucide-react';
+import { importWebsiteOrdersFromFile, type ImportResult, type ImportedWebsiteOrder, type OrderChannel } from '@/lib/website-order-import';
 
 const TEMPLATE_CSV = [
   'Order No,Order Date,Delivery Date,Customer Name,Phone,Address,City,State,Item,Qty,Price,Total,Payment Status,Payment Method,Order Status,Notes',
@@ -12,6 +12,7 @@ const TEMPLATE_CSV = [
 ].join('\r\n');
 
 export function WebsiteOrderImportModal({
+  defaultChannel = 'website',
   existingIds,
   importedCount,
   money,
@@ -20,14 +21,18 @@ export function WebsiteOrderImportModal({
   onConnect,
   onClose,
 }: {
+  /** Which choice is picked when the window opens (the tab the user is on). */
+  defaultChannel?: OrderChannel;
   existingIds: Set<string>;
   importedCount: number;
   money: (n: number) => string;
-  onImport: (orders: ImportedWebsiteOrder[], mode: 'new' | 'replace') => void;
+  onImport: (orders: ImportedWebsiteOrder[], mode: 'new' | 'replace', channel: OrderChannel) => void;
   onClearImported: () => void;
   onConnect: () => void;
   onClose: () => void;
 }) {
+  const [channel, setChannel] = React.useState<OrderChannel>(defaultChannel);
+  const [file, setFile] = React.useState<File | null>(null);
   const [result, setResult] = React.useState<ImportResult | null>(null);
   const [fileName, setFileName] = React.useState('');
   const [error, setError] = React.useState('');
@@ -35,18 +40,23 @@ export function WebsiteOrderImportModal({
   const [dragging, setDragging] = React.useState(false);
   const [updateExisting, setUpdateExisting] = React.useState(false);
 
-  const handleFile = async (file?: File | null) => {
-    if (!file) return;
+  const isShop = channel === 'shop';
+  const readToken = React.useRef(0);
+  const handleFile = async (picked?: File | null, forChannel: OrderChannel = channel) => {
+    if (!picked) return;
+    const token = ++readToken.current;
     setBusy(true);
     setError('');
     setResult(null);
-    setFileName(file.name);
+    setFile(picked);
+    setFileName(picked.name);
     try {
-      setResult(await importWebsiteOrdersFromFile(file));
+      const read = await importWebsiteOrdersFromFile(picked, forChannel);
+      if (token === readToken.current) setResult(read);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'This file could not be read.');
+      if (token === readToken.current) setError(reason instanceof Error ? reason.message : 'This file could not be read.');
     } finally {
-      setBusy(false);
+      if (token === readToken.current) setBusy(false);
     }
   };
 
@@ -54,37 +64,52 @@ export function WebsiteOrderImportModal({
   const duplicates = (result?.orders.length || 0) - newOrders.length;
   const toImport = updateExisting ? result?.orders || [] : newOrders;
 
+  // Switching Website ↔ Shop after choosing a file reads the same file again for the new choice.
+  const chooseChannel = (next: OrderChannel) => {
+    if (next === channel) return;
+    setChannel(next);
+    setUpdateExisting(false);
+    if (file) void handleFile(file, next);
+  };
+
   const downloadTemplate = () => {
     const url = URL.createObjectURL(new Blob([`﻿${TEMPLATE_CSV}`], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'website-orders-template.csv';
+    a.download = isShop ? 'shop-orders-template.csv' : 'website-orders-template.csv';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
-    <div className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/50 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Import website orders" onClick={onClose}>
+    <div className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/50 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Import orders" onClick={onClose}>
       <div className="pos-preorder-sheet pos-checkout-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="pos-preorder-head">
           <div>
-            <h2>Add website orders</h2>
-            <span>Connect your website for automatic orders, or import a file</span>
+            <h2>Import orders</h2>
+            <span>Pick where these orders came from, then choose the file</span>
           </div>
           <button type="button" className="pos-row-action" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </div>
 
         <div className="pos-import-body text-xs">
-          <div className="pos-import-methods">
-            <button type="button" className="pos-import-method" onClick={onConnect}>
-              <b>Method 1 · Connect website</b>
-              <span>Orders arrive automatically as customers pay. Needs internet and a one-time setup.</span>
+          <div className="pos-import-methods" role="radiogroup" aria-label="Where did these orders come from?">
+            <button type="button" role="radio" aria-checked={!isShop} className={`pos-import-method ${!isShop ? 'active' : ''}`} onClick={() => chooseChannel('website')}>
+              <b className="inline-flex items-center gap-1.5"><Globe size={14} /> Website orders</b>
+              <span>Export from Shopify, WooCommerce or your own website. Goes to Orders → Website.</span>
             </button>
-            <div className="pos-import-method active">
-              <b>Method 2 · Import file</b>
-              <span>JSON, Excel (.xlsx) or CSV export from Shopify, WooCommerce or your own website. Works offline.</span>
-            </div>
+            <button type="button" role="radio" aria-checked={isShop} className={`pos-import-method ${isShop ? 'active' : ''}`} onClick={() => chooseChannel('shop')}>
+              <b className="inline-flex items-center gap-1.5"><Store size={14} /> Shop orders</b>
+              <span>Counter, phone or walk-in orders kept in Excel / CSV. Goes to Orders → Shop.</span>
+            </button>
           </div>
+          {!isShop && (
+            <p className="text-slate-500">
+              Want website orders to come in on their own?{' '}
+              <button type="button" className="font-semibold text-[var(--brand-blue)] hover:underline" onClick={onConnect}>Connect your website</button>
+              {' '}(needs internet and a one-time setup).
+            </p>
+          )}
 
           <label
             className={`pos-import-drop ${dragging ? 'drag' : ''}`}
@@ -93,7 +118,7 @@ export function WebsiteOrderImportModal({
             onDrop={(e) => { e.preventDefault(); setDragging(false); void handleFile(e.dataTransfer.files?.[0]); }}
           >
             <Upload size={22} />
-            <b>{busy ? 'Reading file…' : fileName ? `Selected: ${fileName}` : 'Drop the orders file here or click to choose'}</b>
+            <b>{busy ? 'Reading file…' : fileName ? `Selected: ${fileName}` : `Drop the ${isShop ? 'shop' : 'website'} orders file here or click to choose`}</b>
             <span className="inline-flex items-center gap-3"><FileJson size={14} /> .json <FileSpreadsheet size={14} /> .xlsx · .csv</span>
             <input type="file" accept=".json,.xlsx,.csv,.tsv,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(e) => { void handleFile(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
@@ -104,7 +129,7 @@ export function WebsiteOrderImportModal({
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline"
-                onClick={() => { if (window.confirm(`Remove all ${importedCount} imported website orders from this device? Orders from your connected website are not affected.`)) onClearImported(); }}
+                onClick={() => { if (window.confirm(`Remove all ${importedCount} imported orders (website and shop) from this device? Orders from your connected website and bills you made are not affected.`)) onClearImported(); }}
               >
                 <Trash2 size={13} /> Remove {importedCount} imported orders
               </button>
@@ -162,14 +187,14 @@ export function WebsiteOrderImportModal({
         </div>
 
         <div className="pos-preorder-foot">
-          <small>Imported orders appear in Orders → Website, with KOT and invoices, and are kept in your backups.</small>
+          <small>{isShop ? 'These go to Orders → Shop' : 'These go to Orders → Website'}, with KOT and invoices, and are kept in your backups.</small>
           <button
             type="button"
             className="pos-primary-action"
             disabled={!toImport.length}
-            onClick={() => onImport(toImport, updateExisting ? 'replace' : 'new')}
+            onClick={() => onImport(toImport, updateExisting ? 'replace' : 'new', channel)}
           >
-            <Upload size={15} /> Import {toImport.length} order{toImport.length === 1 ? '' : 's'}
+            <Upload size={15} /> Import {toImport.length} {isShop ? 'shop' : 'website'} order{toImport.length === 1 ? '' : 's'}
           </button>
         </div>
       </div>

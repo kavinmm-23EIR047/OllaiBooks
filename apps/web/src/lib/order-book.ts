@@ -3,7 +3,10 @@ export type OrderBookTab = 'all' | OrderBookSource;
 
 export type OrderBookEntry = {
   id: string;
+  /** What the record is: 'shop' = a bill (Sale), 'website' = an order not billed yet. */
   source: OrderBookSource;
+  /** Where the customer ordered; decides the Shop / Website tab. An imported shop order is source 'website', channel 'shop'. */
+  channel: OrderBookSource;
   sourceLabel: string;
   orderNumber: string;
   date: string;
@@ -51,10 +54,14 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
       : String(order.customer?.name || 'Walk-in customer');
     const customerPhone = String(order.phone || (typeof order.customer === 'object' ? order.customer?.phone : '') || '');
     const linkedWebsiteOrder = order.websiteOrderId ? websiteById.get(String(order.websiteOrderId)) : undefined;
+    const fromShopImport = linkedWebsiteOrder?.channel === 'shop';
     entries.set(`shop:${id}`, {
       id,
       source: 'shop',
-      sourceLabel: order.websiteOrderId ? `Website → billed${linkedWebsiteOrder?.website?.name ? ` (${linkedWebsiteOrder.website.name})` : ''}` : 'Shop / POS',
+      channel: 'shop',
+      sourceLabel: !order.websiteOrderId ? 'Shop / POS'
+        : fromShopImport ? 'Shop import → billed'
+        : `Website → billed${linkedWebsiteOrder?.website?.name ? ` (${linkedWebsiteOrder.website.name})` : ''}`,
       ...(linkedWebsiteOrder ? { linkedWebsiteOrder } : {}),
       orderNumber: String(order.number || id),
       date: String(order.date || ''),
@@ -75,6 +82,7 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
     entries.set(`website:${id}`, {
       id,
       source: 'website',
+      channel: order.channel === 'shop' ? 'shop' : 'website',
       sourceLabel: String(order.website?.name || order.source || 'Website'),
       orderNumber: String(order.orderNumber || id),
       date: String(order.orderDate || order.createdAt || ''),
@@ -103,7 +111,7 @@ export function filterOrderBook(
 ) {
   const query = options.query.trim().toLocaleLowerCase();
   return entries.filter((entry) => {
-    if (options.tab !== 'all' && entry.source !== options.tab) return false;
+    if (options.tab !== 'all' && entry.channel !== options.tab) return false;
     if (options.status && options.status !== 'ALL' && entry.paymentStatus !== options.status) return false;
     if (!query) return true;
     const haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
