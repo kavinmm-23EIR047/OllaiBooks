@@ -358,10 +358,36 @@ function showUpdateReadyDialog(nextVersion, manualDownloadUrl) {
     if (response !== 0) return;
     if (isManual && manualDownloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
       void shell.openExternal(manualDownloadUrl);
-    } else if (autoUpdater) {
-      setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    } else {
+      void installDownloadedUpdate();
     }
   }).catch(() => {});
+}
+
+/** Stops the bundled POS server (it runs from the install folder) and waits for it to exit. */
+function stopPosServer(timeoutMs = 5000) {
+  const child = posServer;
+  posServer = null;
+  if (!child || child.pid === undefined) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    child.once('exit', () => { clearTimeout(timer); resolve(); });
+    try { child.kill(); } catch { clearTimeout(timer); resolve(); }
+  });
+}
+
+let installingUpdate = false;
+/**
+ * Closes every part of the app before the installer replaces its files, then
+ * installs silently and reopens the new version. A file still in use made the
+ * installer stop halfway and leave the app removed.
+ */
+async function installDownloadedUpdate() {
+  if (installingUpdate || !autoUpdater) return;
+  installingUpdate = true;
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
+  await stopPosServer();
+  autoUpdater.quitAndInstall(true, true);
 }
 
 function configureAutoUpdater() {
@@ -496,7 +522,7 @@ function registerUpdateHandlers() {
   ipcMain.handle('ob:check-for-updates', () => checkForDesktopUpdates({ manual: false }));
   ipcMain.handle('ob:install-update', () => {
     if (updateState.status === 'downloaded' && autoUpdater) {
-      setImmediate(() => autoUpdater.quitAndInstall(true, true));
+      setImmediate(() => { void installDownloadedUpdate(); });
       return { ok: true };
     }
     if (updateState.status === 'manual-download' && updateState.downloadUrl && updateState.downloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
@@ -739,5 +765,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   if (updateCheckTimer) clearInterval(updateCheckTimer);
-  if (posServer && !posServer.killed) posServer.kill();
+  if (posServer) {
+    try { posServer.kill(); } catch { /* already stopped */ }
+  }
 });
