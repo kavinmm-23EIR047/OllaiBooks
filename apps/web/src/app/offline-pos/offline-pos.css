@@ -3868,3 +3868,9 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
 .pos-scroll-swatch.grey { background: #cbd5e1; }
 .pos-scroll-swatch.hidden { background: repeating-linear-gradient(90deg, #e2e8f0 0 6px, transparent 6px 10px); }
 @media (max-width: 480px) { .pos-scroll-options { grid-template-columns: 1fr; } }
+
+/* Cards that hold wide tables must scroll sideways. `.pos-data-card` clips
+   its content (rounded corners), which used to override Tailwind's
+   overflow-x-auto and cut off the last columns (e.g. Reports → Mode/Status). */
+.pos-data-card.overflow-x-auto { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.pos-data-card.overflow-auto { overflow: auto; }

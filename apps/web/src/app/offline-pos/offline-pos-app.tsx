@@ -836,7 +836,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       if (!req.sale) return;
       setInvoiceViewer({
         sale: req.sale,
-        mode: req.kind === 'kot' ? 'kot' : req.kind === 'kot-and-bill' ? 'kot-and-bill' : invoiceTemplate,
+        mode: req.kind === 'kot' ? 'kot' : req.kind === 'kot-and-bill' ? 'kot-and-bill' : 'thermal',
         title: req.title,
       });
     });
@@ -2063,7 +2063,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       setSales(current => [newBill, ...current.filter(s => s.id !== newBill.id)]);
       void saveInvoiceToLaptop(newBill);
     }
-    setInvoiceViewer({ sale: bill, mode: invoiceTemplate, title: `Bill · ${bill.number}` });
+    setInvoiceViewer({ sale: bill, mode: 'thermal', title: `Bill · ${bill.number}` });
     if (isImportedOrderId(orderId)) return;
 
     // Cloud copy of the invoice, with the same bill number.
@@ -2284,7 +2284,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     );
     if (autoPrintOnComplete === 'bill') {
       try {
-        printInvoiceDocument(sale, shop, { template: invoiceTemplate, paperWidth });
+        printInvoiceDocument(sale, shop, { template: 'thermal', paperWidth });
       } catch (err) {
         setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
       }
@@ -4034,7 +4034,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       const sale = source === 'shop'
                         ? sales.find(item => item.id === id)
                         : (() => { const order = websiteOrders.find(item => String(item.id) === id); return order ? websiteOrderToPrintableSale(order) : undefined; })();
-                      if (sale) setInvoiceViewer({ sale, mode: invoiceTemplate, title: `Bill · ${sale.number}` });
+                      if (sale) setInvoiceViewer({ sale, mode: 'thermal', title: `Bill · ${sale.number}` });
                       else notify('warning', 'Bill not found', 'This order is no longer on this device.');
                     }}
                     onTogglePin={id => setReminders(current => current.map(item => item.id === id
@@ -4662,7 +4662,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             sale?.orderType ? `${sale.orderType}${sale.tableNumber ? ` · T${sale.tableNumber}` : ''}` : '',
                           ].filter(Boolean).join(' · ');
                           return (
-                            <tr key={key} className={sale?.status === 'void' ? 'is-void' : ''} onDoubleClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
+                            <tr key={key} className={sale?.status === 'void' ? 'is-void' : ''} onDoubleClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
                               <td className="muted num-left">{order.serialNo}</td>
                               <td>
                                 <div className="cell-main">
@@ -4701,7 +4701,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 {balance > 0.01 && <div className="cell-sub due">Bal {money(balance)}</div>}
                               </td>
                               <td className="actions">
-                                <button type="button" className="pos-icon-btn" title="View bill" onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
+                                <button type="button" className="pos-icon-btn" title="View bill" onClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
                                   <Eye size={15} />
                                 </button>
                                 <button
@@ -4738,7 +4738,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     const close = () => setOrderMenu(null);
                     const run = (fn: () => void) => () => { close(); fn(); };
                     const items: Array<{ label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; divider?: boolean } | null> = [
-                      { label: 'View bill', icon: <Eye size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${label}` })) },
+                      { label: 'View bill', icon: <Eye size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${label}` })) },
                       { label: 'GST invoice (A4)', icon: <FileText size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${label}` })) },
                       { label: 'Print KOT', icon: <Printer size={14} />, onClick: run(() => { try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }) },
                       { label: 'Order details', icon: <Receipt size={14} />, onClick: run(() => (sale ? openOrderDetails(sale) : setWebsiteOrderDetails(order.raw))) },
@@ -4849,7 +4849,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             )}
                             <button
                               type="button"
-                              onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-2 text-xs font-bold text-white"
                             >
                               <Eye size={14} /> View Bill
@@ -6809,7 +6809,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="mt-2.5 grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setInvoiceViewer({ sale: completedSale, mode: invoiceTemplate, title: `Bill · ${completedSale.number}` })}
+                    onClick={() => setInvoiceViewer({ sale: completedSale, mode: 'thermal', title: `Bill · ${completedSale.number}` })}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-3 py-2.5 text-xs font-bold text-[var(--brand-blue-hover)] hover:bg-blue-100 transition"
                   >
                     <Eye size={14} /> View Bill
@@ -6915,7 +6915,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
                 <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-slate-900">{invoiceViewer.title}</h2>
+                  <h2 className="truncate text-sm font-extrabold text-slate-900">
+                    {/* Heading follows the selected tab: "Bill · 904" ↔ "GST Invoice · 904" */}
+                    {({ thermal: 'Bill', 'classic-gst': 'GST Invoice', 'modern-gst': 'GST Invoice', kot: 'KOT', 'kot-and-bill': 'KOT + Bill' } as Record<string, string>)[invoiceViewer.mode] || 'Bill'}
+                    {' · '}{invoiceViewer.title.includes(' · ') ? invoiceViewer.title.slice(invoiceViewer.title.indexOf(' · ') + 3) : invoiceViewer.title}
+                  </h2>
                   <p className="text-[11px] text-slate-500">{customerLabel(invoiceViewer.sale.customer)} · {money(invoiceViewer.sale.total)}</p>
                 </div>
                 <button
@@ -8002,7 +8006,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <button type="button" className="pos-secondary-action" onClick={() => { try { printKitchenOrderTicket(o, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }}>
                   <Printer size={14} /> Print KOT
                 </button>
-                <button type="button" className="pos-primary-action" onClick={() => { setInvoiceViewer({ sale: o, mode: invoiceTemplate, title: `Bill · ${o.number}` }); setOrderDetails(null); }}>
+                <button type="button" className="pos-primary-action" onClick={() => { setInvoiceViewer({ sale: o, mode: 'thermal', title: `Bill · ${o.number}` }); setOrderDetails(null); }}>
                   <Eye size={14} /> View bill
                 </button>
               </div>
