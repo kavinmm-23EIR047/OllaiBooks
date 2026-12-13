@@ -240,4 +240,87 @@ describe('website order webhook', () => {
       await app.close();
     }
   });
+
+  it('handles tax-inclusive pricing, delivery + convenience fee, and PAID status cleanly', async () => {
+    const secretKey = 'ab'.repeat(32);
+    const secret = 'whsec-paid-secret';
+    const captured: any = {};
+    const tx: any = {
+      tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
+      businessProfile: {
+        findUnique: jest.fn().mockResolvedValue({
+          legalName: 'The Chocolate Mine',
+          email: 'thechocolateminetcm@gmail.com',
+          phone: '9150670077',
+          streetAddress: 'Race Course Rd',
+          city: 'Coimbatore',
+          state: 'Tamil Nadu',
+          postalCode: '641602',
+          gstin: '33ABCDE1234F1Z5',
+        }),
+        update: jest.fn().mockResolvedValue({ invoicePrefix: 'INV-', invoiceNextNumber: 1002 }),
+      },
+      product: { findFirst: jest.fn().mockResolvedValue(null) },
+      customer: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'cust-1', ...data })),
+      },
+      order: {
+        create: jest.fn().mockImplementation(({ data }: any) => {
+          captured.order = data;
+          return { id: 'order-paid-1', orderNumber: data.orderNumber, items: data.items.create };
+        }),
+        update: jest.fn(),
+      },
+      invoice: {
+        create: jest.fn().mockImplementation(({ data }: any) => {
+          captured.invoice = data;
+          return { id: 'inv-1001', invoiceNumber: data.invoiceNumber };
+        }),
+      },
+      webhookEvent: { create: jest.fn() },
+      connectedWebsite: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma: any = {
+      connectedWebsite: { findFirst: jest.fn(), update: jest.fn() },
+      webhookEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? secretKey : undefined) };
+    const service = new IntegrationsService(prisma, config);
+    prisma.connectedWebsite.findFirst.mockResolvedValue({
+      id: 'website-paid',
+      tenantId: 'tenant-a',
+      name: 'The Chocolate Mine',
+      domain: 'thechocolatemine.in',
+      status: 'ACTIVE',
+      webhookSecretEncrypted: (service as any).encryptSecret(secret),
+    });
+
+    const payload = WebsiteOrderSchema.parse({
+      externalOrderId: 'TCM-2026-0046',
+      orderNumber: 'TCM-2026-0046',
+      paymentMethod: 'ONLINE',
+      paymentStatus: 'PAID',
+      taxInclusive: true,
+      customer: { name: 'Priya', phone: '9876543210', state: 'Tamil Nadu' },
+      items: [{ sku: 'CM-CAKE-CHOCO-TRUFFLE-CHOCOLATE-500G', name: 'Choco truffle (500g)', quantity: 1, unitPrice: 670, taxRate: 5, taxInclusive: true }],
+      shipping: 32,
+      convenienceFee: 17,
+    });
+    const rawBody = Buffer.from(JSON.stringify(payload));
+    const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const result = await service.processWebhookOrder('website-paid', signature, rawBody, payload);
+
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-paid-1', invoiceId: 'inv-1001' });
+    expect(Number(captured.order.subtotal)).toBe(638.1);
+    expect(Number(captured.order.taxTotal)).toBe(31.9);
+    expect(Number(captured.order.shippingTotal)).toBe(49);
+    expect(Number(captured.order.total)).toBe(719);
+    expect(captured.order.paymentStatus).toBe('PAID');
+    expect(captured.invoice.status).toBe('PAID');
+    expect(Number(captured.invoice.paidAmount)).toBe(719);
+    expect(Number(captured.invoice.balanceDue)).toBe(0);
+  });
 });

@@ -34,7 +34,7 @@ export class OrdersService {
         orderBy: { orderDate: 'desc' },
         include: {
           customer: true,
-          items: true,
+          items: { include: { product: { select: { hsnCode: true } } } },
           website: true,
           invoice: true,
         },
@@ -50,7 +50,7 @@ export class OrdersService {
       where: { id, tenantId },
       include: {
         customer: true,
-        items: true,
+        items: { include: { product: { select: { hsnCode: true } } } },
         website: true,
         invoice: true,
       },

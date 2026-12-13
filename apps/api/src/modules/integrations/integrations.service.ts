@@ -301,20 +301,35 @@ export class IntegrationsService {
           const name = item.variant ? `${baseName} (${item.variant})` : baseName;
           // A matched product keeps the shop's own price (the website cannot
           // change it); an unmatched line uses the price the website sent.
-          const unitPrice = product ? product.unitPrice : roundMoney(amount(item.unitPrice));
-          const taxRate = product ? product.taxRate : amount(0);
-          const lineSubtotal = roundMoney(unitPrice.times(item.quantity));
-          const lineTax = roundMoney(lineSubtotal.times(taxRate).dividedBy(100));
+          const rawUnitPrice = product ? product.unitPrice : roundMoney(amount(item.unitPrice));
+          const taxRate = product ? product.taxRate : amount(item.taxRate ?? 0);
+          const isInclusive = product ? Boolean(product.isTaxInclusive) : Boolean(item.taxInclusive ?? payload.taxInclusive);
+          let lineSubtotal: Prisma.Decimal;
+          let lineTax: Prisma.Decimal;
+          let storedUnitPrice: Prisma.Decimal;
+          if (isInclusive && taxRate.gt(0)) {
+            const lineGross = roundMoney(rawUnitPrice.times(item.quantity));
+            lineTax = roundMoney(lineGross.times(taxRate).dividedBy(amount(100).plus(taxRate)));
+            lineSubtotal = roundMoney(lineGross.minus(lineTax));
+            storedUnitPrice = roundMoney(lineSubtotal.dividedBy(item.quantity));
+          } else {
+            lineSubtotal = roundMoney(rawUnitPrice.times(item.quantity));
+            lineTax = roundMoney(lineSubtotal.times(taxRate).dividedBy(100));
+            storedUnitPrice = roundMoney(rawUnitPrice);
+          }
           if (!product) unmatched.push(name);
-          lines.push({ productId: product?.id ?? null, name: name.slice(0, 200), sku: product?.sku ?? item.sku ?? null, quantity: item.quantity, unitPrice, taxRate, subtotal: lineSubtotal, tax: lineTax, matched: Boolean(product) });
+          lines.push({ productId: product?.id ?? null, name: name.slice(0, 200), sku: product?.sku ?? item.sku ?? null, quantity: item.quantity, unitPrice: storedUnitPrice, taxRate, subtotal: lineSubtotal, tax: lineTax, matched: Boolean(product) });
         }
         if (unmatched.length) warnings.push(`Not in products: ${unmatched.join(', ')}. Price taken from the website.`);
         const subtotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.subtotal), amount(0)));
         const taxTotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.tax), amount(0)));
-        const shipping = roundMoney(amount(payload.shipping));
+        const deliveryCharge = roundMoney(amount(payload.shipping));
+        const convenienceFee = roundMoney(amount(payload.convenienceFee ?? payload.platformFee ?? payload.handlingFee));
+        const shipping = roundMoney(deliveryCharge.plus(convenienceFee));
         const discount = Prisma.Decimal.min(roundMoney(amount(payload.discount)), subtotal.plus(taxTotal).plus(shipping));
         const total = roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
         if (total.lte(0)) warnings.push('Order total is zero, so no invoice was created.');
+        const isPaidOrder = String(payload.paymentStatus || '').trim().toUpperCase() === 'PAID';
 
         const contact = payload.customer || {};
         const email = contact.email || undefined;
@@ -360,10 +375,16 @@ export class IntegrationsService {
             ...(orderDate ? { orderDate } : {}),
             subtotal, discountTotal: discount, taxTotal, shippingTotal: shipping, total,
             currency: tenant.currency,
-            paymentStatus: 'PENDING', // Website claims are not proof of payment.
+            paymentStatus: isPaidOrder ? 'PAID' : 'PENDING',
             orderStatus: 'CONFIRMED',
             // Everything the website sent, so the app can show every detail.
-            rawPayload: { ...payload, warnings, unmatchedItems: unmatched } as Prisma.InputJsonValue,
+            rawPayload: {
+              ...payload,
+              shipping: Number(deliveryCharge),
+              convenienceFee: Number(convenienceFee),
+              warnings,
+              unmatchedItems: unmatched,
+            } as Prisma.InputJsonValue,
             items: {
               create: lines.map((line) => ({
                 productId: line.productId, name: line.name, sku: line.sku, quantity: line.quantity,
@@ -407,7 +428,9 @@ export class IntegrationsService {
             subtotal, discountTotal: discount,
             cgstTotal: isInterstate ? amount(0) : roundMoney(taxTotal.dividedBy(2)), sgstTotal: isInterstate ? amount(0) : roundMoney(taxTotal.minus(roundMoney(taxTotal.dividedBy(2)))),
             igstTotal: isInterstate ? taxTotal : amount(0), taxTotal, shipping, grandTotal: total,
-            balanceDue: total, status: 'ISSUED',
+            paidAmount: isPaidOrder ? total : amount(0),
+            balanceDue: isPaidOrder ? amount(0) : total,
+            status: isPaidOrder ? 'PAID' : 'ISSUED',
             items: { create: order.items.map((item) => ({
               productId: item.productId, name: item.name, sku: item.sku, quantity: item.quantity,
               unitPrice: item.unitPrice, discount: item.discount, taxRate: item.taxRate,

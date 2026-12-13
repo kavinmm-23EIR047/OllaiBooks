@@ -51,6 +51,8 @@ export interface PrintableSale {
   discount: number;
   taxRate: number;
   gst: number;
+  deliveryCharge?: number;
+  convenienceFee?: number;
   total: number;
   paid: number;
   advanceAmount?: number;
@@ -489,6 +491,8 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ${kind.taxable && sale.taxRate > 0 ? (sale.isInterstate
           ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${num(breakup.totals.igst)}</span></div>`
           : `<div><span>CGST @ ${halfRate}</span><span>${num(breakup.totals.cgst)}</span></div><div><span>SGST @ ${halfRate}</span><span>${num(breakup.totals.sgst)}</span></div>`) : ''}
+        ${Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${num(Number(sale.deliveryCharge || 0))}</span></div>` : ''}
+        ${Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${num(Number(sale.convenienceFee || 0))}</span></div>` : ''}
         <div class="grand"><span>TOTAL</span><span>${formatInr(sale.total)}</span></div>
         ${preorder ? `
           <div><span>Advance Paid (${escapeHtml(sale.method)})</span><b>${formatInr(sale.paid)}</b></div>
@@ -616,7 +620,8 @@ function buildStandardGstInvoiceHtml(
   const pos = resolvePlaceOfSupply(sale, shop);
   const preorder = isPreorderSale(sale);
   const balance = saleBalanceDue(sale);
-  const roundOff = round2(Number(sale.total || 0) - (t.taxable + t.tax));
+  const extraCharges = round2(Number(sale.deliveryCharge || 0) + Number(sale.convenienceFee || 0));
+  const roundOff = round2(Number(sale.total || 0) - (t.taxable + t.tax + extraCharges));
   const initial = escapeHtml((shop.name || 'S').trim().charAt(0).toUpperCase());
   const buyerState = sale.customerGstin
     ? detectGstState(sale.customerGstin)
@@ -696,6 +701,8 @@ function buildStandardGstInvoiceHtml(
     showTax ? (inter
       ? `<div><span>IGST @ ${formatRate(sale.taxRate)}</span><span>${formatInr(t.igst)}</span></div>`
       : `<div><span>CGST @ ${formatRate(sale.taxRate / 2)}</span><span>${formatInr(t.cgst)}</span></div><div><span>SGST @ ${formatRate(sale.taxRate / 2)}</span><span>${formatInr(t.sgst)}</span></div>`) : '',
+    Number(sale.deliveryCharge || 0) > 0 ? `<div><span>Delivery Charge</span><span>${formatInr(Number(sale.deliveryCharge || 0))}</span></div>` : '',
+    Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${formatInr(Number(sale.convenienceFee || 0))}</span></div>` : '',
     Math.abs(roundOff) >= 0.005 ? `<div><span>Round Off</span><span>${roundOff > 0 ? '+' : '−'}${num(Math.abs(roundOff))}</span></div>` : '',
     `<div class="grand"><span>${preorder ? 'Order Total' : 'Grand Total'}</span><span>${formatInr(sale.total)}</span></div>`,
     `<div><span>${preorder ? 'Advance Paid' : 'Received'} (${escapeHtml(sale.method)})</span><span>${formatInr(sale.paid)}</span></div>`,
@@ -921,13 +928,15 @@ export function printKotAndBill(
 
 /** Converts a backend/website Order object into a PrintableSale for thermal/GST invoice rendering. */
 export function websiteOrderToPrintableSale(order: any): PrintableSale {
+  const raw = (order?.rawPayload && typeof order.rawPayload === 'object' ? order.rawPayload : {}) as Record<string, any>;
+  const sentCustomer = (raw.customer && typeof raw.customer === 'object' ? raw.customer : {}) as Record<string, any>;
   const items = Array.isArray(order?.items)
     ? order.items.map((item: any) => ({
         productId: item.productId || item.id,
         name: String(item.name || 'Item'),
         quantity: Number(item.quantity || 1),
         price: Number(item.unitPrice ?? item.price ?? 0),
-        hsn: item.sku || item.hsn || '',
+        hsn: item.hsn || item.hsnCode || item.product?.hsnCode || '',
         unit: item.unit || 'pcs',
         note: item.note,
       }))
@@ -935,28 +944,47 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
   const subtotal = Number(order?.subtotal ?? items.reduce((s: number, i: any) => s + i.price * i.quantity, 0));
   const discount = Number(order?.discountTotal ?? order?.discount ?? 0);
   const gst = Number(order?.taxTotal ?? order?.gst ?? 0);
-  const total = Number(order?.total ?? round2(Math.max(0, subtotal - discount + gst)));
+  const totalShipping = Number(order?.shippingTotal ?? raw.shippingTotal ?? 0);
+  const convenienceFee = round2(Number(raw.convenienceFee ?? raw.platformFee ?? raw.handlingFee ?? 0));
+  const explicitDelivery = raw.shipping !== undefined && raw.shipping !== null ? Number(raw.shipping) : (raw.deliveryCharge !== undefined ? Number(raw.deliveryCharge) : NaN);
+  const deliveryCharge = Number.isFinite(explicitDelivery)
+    ? round2(explicitDelivery)
+    : round2(Math.max(0, totalShipping - convenienceFee));
+  const total = Number(order?.total ?? round2(Math.max(0, subtotal - discount + gst + deliveryCharge + convenienceFee)));
   const taxable = Math.max(0, subtotal - discount);
-  const inferredRate = taxable > 0 && gst > 0 ? round2((gst / taxable) * 100) : Number(items[0]?.taxRate ?? 0);
-  const paymentStatus = String(order?.paymentStatus || '').toUpperCase();
+  const rawItems = Array.isArray(order?.items) ? order.items : [];
+  const inferredRate = taxable > 0 && gst > 0 ? round2((gst / taxable) * 100) : Number(rawItems[0]?.taxRate ?? 0);
+  const paymentStatus = String(order?.paymentStatus || raw.paymentStatus || order?.invoice?.status || '').toUpperCase();
+  const invoicePaid = Number(order?.invoice?.paidAmount ?? 0);
+  const paid = invoicePaid > 0 ? round2(invoicePaid) : (paymentStatus === 'PAID' ? total : 0);
+  const address = [
+    sentCustomer.address || order?.customer?.billingStreet || order?.customer?.address,
+    sentCustomer.city || order?.customer?.billingCity,
+    sentCustomer.state || order?.customer?.billingState,
+    sentCustomer.pincode || order?.customer?.billingPostalCode,
+  ].filter(Boolean).join(', ');
   return {
     id: String(order?.id || ''),
     number: String(order?.invoice?.invoiceNumber || order?.orderNumber || order?.number || 'WEB-ORDER'),
     date: String(order?.orderDate || order?.createdAt || new Date().toISOString()),
-    customer: String(order?.customer?.name || order?.customerName || 'Website customer'),
-    phone: String(order?.customer?.phone || order?.customer?.mobile || order?.customerPhone || ''),
-    customerAddress: order?.customer?.address || '',
-    customerGstin: order?.customer?.gstin || '',
+    deliveryDate: raw.deliveryDate ? String(raw.deliveryDate) : undefined,
+    deliveryAddress: raw.shippingAddress ? String(raw.shippingAddress) : address || undefined,
+    customer: String(order?.customer?.name || sentCustomer.name || order?.customerName || 'Website customer'),
+    phone: String(order?.customer?.phone || sentCustomer.phone || order?.customer?.mobile || order?.customerPhone || ''),
+    customerAddress: address,
+    customerGstin: String(order?.customer?.gstin || sentCustomer.gstin || ''),
     items,
     subtotal,
     discount,
     taxRate: inferredRate,
     gst,
+    deliveryCharge,
+    convenienceFee,
     total,
-    paid: paymentStatus === 'PAID' ? total : 0,
-    method: String(order?.paymentMethod || (paymentStatus === 'PAID' ? 'Online' : 'Pending')),
+    paid,
+    method: String(raw.paymentMethod || order?.paymentMethod || (paid >= total && total > 0 ? 'Online' : 'Pending')),
     orderType: String(order?.website?.name || 'Website order'),
-    note: order?.orderStatus ? `Website status: ${order.orderStatus}` : undefined,
+    note: raw.notes ? String(raw.notes) : (order?.orderStatus ? `Website status: ${order.orderStatus}` : undefined),
     sync: 'synced',
   };
 }
