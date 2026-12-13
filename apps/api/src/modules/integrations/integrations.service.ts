@@ -77,7 +77,15 @@ export class IntegrationsService {
 
   async processWebhookOrder(websiteId: string, signature: string, rawBody: Buffer | undefined, payload: any) {
     const website = await this.prisma.connectedWebsite.findFirst({ where: { id: websiteId, status: 'ACTIVE' } });
-    if (!website) throw new NotFoundException('Active website integration not found');
+    // Log the order id the website sent (never customer phone/email) so every
+    // order can be traced in the server logs.
+    const ext = String(payload?.externalOrderId ?? '?').slice(0, 80);
+    if (!website) {
+      this.logger.warn(`[website-order] REJECTED ext=${ext} website=${websiteId}: website connection not found or turned off`);
+      throw new NotFoundException('Active website integration not found');
+    }
+    const site = `"${website.name || website.domain || website.id}"`;
+    this.logger.log(`[website-order] RECEIVED ext=${ext} site=${site} items=${Array.isArray(payload?.items) ? payload.items.length : 0}`);
     if (!rawBody || !signature) throw new UnauthorizedException('Signed webhook request required');
     const secret = this.decryptSecret(website.webhookSecretEncrypted);
     const expectedHex = createHmac('sha256', secret).update(rawBody).digest('hex');
@@ -86,13 +94,17 @@ export class IntegrationsService {
     const supplied = /^[a-f0-9]{64}$/.test(suppliedHex) ? Buffer.from(suppliedHex, 'hex') : Buffer.alloc(0);
     if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
       await this.prisma.connectedWebsite.update({ where: { id: website.id }, data: { failedEventsCount: { increment: 1 } } }).catch(() => undefined);
+      this.logger.warn(`[website-order] REJECTED ext=${ext} site=${site}: signature is invalid (check the webhook secret on the website)`);
       throw new UnauthorizedException('Webhook signature is invalid');
     }
 
     // Websites that send no eventId are de-duplicated by their order id.
     const eventKey = `${website.id}:${payload.eventId || `order:${payload.externalOrderId}`}`;
     const duplicate = await this.prisma.webhookEvent.findUnique({ where: { idempotencyKey: eventKey } });
-    if (duplicate) return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
+    if (duplicate) {
+      this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
+      return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
+    }
 
     try {
       const accepted = await this.prisma.$transaction(async (tx) => {
@@ -210,7 +222,7 @@ export class IntegrationsService {
           await tx.auditLog.create({
             data: { tenantId: website.tenantId, action: 'WEB_ORDER_IMPORTED', entityType: 'order', entityId: order.id, details: { websiteId: website.id, externalOrderId: payload.externalOrderId, warnings } },
           });
-          return { status: 'ACCEPTED', orderId: order.id, invoiceId: null as string | null, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone, warnings };
+          return { status: 'ACCEPTED', orderId: order.id, orderNumber: order.orderNumber, invoiceNumber: null as string | null, itemSummary: lines.map((l) => `${l.name} x${l.quantity}`).join(', '), invoiceId: null as string | null, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone, warnings };
         }
 
         const allocated = await tx.businessProfile.update({
@@ -255,7 +267,7 @@ export class IntegrationsService {
             details: { invoiceId: invoice.id, websiteId: website.id, externalOrderId: payload.externalOrderId },
           },
         });
-        return { status: 'ACCEPTED', orderId: order.id, invoiceId: invoice.id as string | null, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone, warnings };
+        return { status: 'ACCEPTED', orderId: order.id, orderNumber: order.orderNumber, invoiceNumber: invoice.invoiceNumber as string | null, itemSummary: lines.map((l) => `${l.name} x${l.quantity}`).join(', '), invoiceId: invoice.id as string | null, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone, warnings };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       await this.automations
         ?.dispatchTrigger(website.tenantId, 'ORDER_CREATED', {
@@ -277,13 +289,21 @@ export class IntegrationsService {
           total: accepted.total,
         })
         .catch(() => undefined);
+      this.logger.log(
+        `[website-order] ACCEPTED ext=${ext} site=${site} -> ${accepted.orderNumber || accepted.orderId} | total Rs ${accepted.total.toFixed(2)}`
+        + ` | invoice ${accepted.invoiceNumber || 'not created'} | items: ${accepted.itemSummary.slice(0, 300)}`
+        + (accepted.warnings.length ? ` | warnings: ${accepted.warnings.join(' ')}` : ''),
+      );
       return { status: accepted.status, orderId: accepted.orderId, invoiceId: accepted.invoiceId, warnings: accepted.warnings };
     } catch (error: any) {
       if (error?.code === 'P2002') {
         const existingOrder = await this.prisma.order.findFirst({ where: { websiteId: website.id, externalOrderId: payload.externalOrderId }, select: { id: true, invoiceId: true } });
-        if (existingOrder) return { status: 'DUPLICATE_IGNORED', orderId: existingOrder.id, invoiceId: existingOrder.invoiceId };
+        if (existingOrder) {
+          this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: order already exists, ignored`);
+          return { status: 'DUPLICATE_IGNORED', orderId: existingOrder.id, invoiceId: existingOrder.invoiceId };
+        }
       }
-      this.logger.warn(`Website order webhook failed for integration ${website.id}`);
+      this.logger.error(`[website-order] FAILED ext=${ext} site=${site}: ${String(error?.message || error).slice(0, 300)}`);
       throw error;
     }
   }
