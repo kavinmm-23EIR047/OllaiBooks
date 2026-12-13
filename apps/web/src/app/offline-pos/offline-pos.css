@@ -3750,3 +3750,25 @@ button.pos-import-method:hover { border-color: var(--brand-blue-border, #93c5fd)
 @media (min-width: 640px) and (max-width: 1023.98px) {
   table.pos-card-table tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* All Orders table: fixed, readable columns (no wrapped / vertical text) */
+.pos-orders-table td { vertical-align: middle; }
+.pos-orders-table .pos-order-no { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pos-orders-table .pos-order-no:hover { text-decoration: underline; }
+.pos-billed-chip { display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.pos-source-pill { display: inline-block; white-space: nowrap; }
+.pos-orders-table small.pos-source-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.pos-status-stack > * { white-space: nowrap; margin: 0 !important; }
+.pos-status-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+.pos-status-chip.wait { background: #fef3c7; color: #92400e; }
+.pos-status-chip.info { background: #dbeafe; color: #1e40af; }
+.pos-status-chip.done { background: #dcfce7; color: #166534; }
+.pos-status-chip.bad { background: #ffe4e6; color: #9f1239; }
+.pos-orders-table td.right, .pos-orders-table td.right b { white-space: nowrap; }
+.pos-order-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 200px; }
+.pos-order-icons { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+.pos-order-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.pos-order-buttons > button { white-space: nowrap; }
+.pos-order-buttons > button:disabled { opacity: .55; cursor: wait; }
+.pos-orders-table .pos-method-pill { white-space: nowrap; max-width: none; }
