@@ -5,7 +5,7 @@
  *
  * - The connection string is encrypted with the OS key store (Windows DPAPI
  *   via Electron safeStorage) and never handed back to the web page.
- * - Everything lives in the "oolaibooks" schema, so it never touches the
+ * - Everything lives in the "olaibooks" schema, so it never touches the
  *   company's other tables. Every row carries workspace_id, so several shops
  *   can share one database without seeing each other's rows in the app.
  * - Only rows that changed since the last sync are sent.
@@ -15,27 +15,28 @@ const fs = require('fs');
 const path = require('path');
 
 /*
- * Before the rename to OolaiBooks the tables were in the "olaibooks" schema.
- * Renaming the schema moves every table with all of its rows in one step (and
- * views the shop built on them keep working), so nothing synced is lost.
+ * For a short time one app version kept the tables in an "oolaibooks" schema.
+ * If a shop's database was moved there, it is renamed back: a schema rename
+ * moves every table with all of its rows in one step (and views the shop built
+ * on them keep working), so nothing synced is lost.
  */
-const SCHEMA = 'oolaibooks';
+const SCHEMA = 'olaibooks';
 const SCHEMA_SQL = `
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'olaibooks')
-     AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'oolaibooks') THEN
-    ALTER SCHEMA olaibooks RENAME TO oolaibooks;
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'oolaibooks')
+     AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'olaibooks') THEN
+    ALTER SCHEMA oolaibooks RENAME TO olaibooks;
   END IF;
 END $$;
-CREATE SCHEMA IF NOT EXISTS oolaibooks;
-CREATE TABLE IF NOT EXISTS oolaibooks.workspaces (
+CREATE SCHEMA IF NOT EXISTS olaibooks;
+CREATE TABLE IF NOT EXISTS olaibooks.workspaces (
   workspace_id text PRIMARY KEY,
   shop_name    text,
   settings     jsonb NOT NULL DEFAULT '{}'::jsonb,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS oolaibooks.sales (
+CREATE TABLE IF NOT EXISTS olaibooks.sales (
   workspace_id text NOT NULL,
   id           text NOT NULL,
   bill_no      text,
@@ -52,8 +53,8 @@ CREATE TABLE IF NOT EXISTS oolaibooks.sales (
   updated_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
-CREATE INDEX IF NOT EXISTS sales_workspace_date ON oolaibooks.sales (workspace_id, bill_date DESC);
-CREATE TABLE IF NOT EXISTS oolaibooks.products (
+CREATE INDEX IF NOT EXISTS sales_workspace_date ON olaibooks.sales (workspace_id, bill_date DESC);
+CREATE TABLE IF NOT EXISTS olaibooks.products (
   workspace_id text NOT NULL,
   id           text NOT NULL,
   name         text,
@@ -65,7 +66,7 @@ CREATE TABLE IF NOT EXISTS oolaibooks.products (
   updated_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
-CREATE TABLE IF NOT EXISTS oolaibooks.purchases (
+CREATE TABLE IF NOT EXISTS olaibooks.purchases (
   workspace_id  text NOT NULL,
   id            text NOT NULL,
   purchase_date date,
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS oolaibooks.purchases (
   updated_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
-CREATE TABLE IF NOT EXISTS oolaibooks.stock (
+CREATE TABLE IF NOT EXISTS olaibooks.stock (
   workspace_id text NOT NULL,
   id           text NOT NULL,
   name         text,
@@ -153,11 +154,11 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
     const ssl = isLocalHost(url.hostname) && !/sslmode=require/i.test(url.search) ? false : { rejectUnauthorized: true };
     url.searchParams.delete('sslmode');
     url.searchParams.delete('channel_binding');
-    return new Client({ connectionString: url.toString(), ssl, connectionTimeoutMillis: 10000, statement_timeout: 60000, application_name: 'OolaiBooks POS' });
+    return new Client({ connectionString: url.toString(), ssl, connectionTimeoutMillis: 10000, statement_timeout: 60000, application_name: 'OlaiBooks POS' });
   }
 
-  // Databases connected before the rename still have the old schema; the first
-  // sync after an update moves it (see SCHEMA_SQL). Checked once per app start.
+  // A database moved to the "oolaibooks" schema is moved back on the first
+  // sync after an update (see SCHEMA_SQL). Checked once per app start.
   let schemaReady = false;
   async function ensureSchema(client) {
     if (schemaReady) return;
@@ -233,7 +234,7 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
         return `(${placeholders.join(',')},now())`;
       });
       const updates = all.slice(2).map((c) => `${c}=EXCLUDED.${c}`).join(',');
-      await client.query(`INSERT INTO oolaibooks.${table} (${all.join(',')}) VALUES ${rows.join(',')} ON CONFLICT (workspace_id,id) DO UPDATE SET ${updates}`, params);
+      await client.query(`INSERT INTO olaibooks.${table} (${all.join(',')}) VALUES ${rows.join(',')} ON CONFLICT (workspace_id,id) DO UPDATE SET ${updates}`, params);
     }
   }
 
@@ -245,8 +246,8 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
     return serial(async () => {
       const workspaceId = String(input?.workspaceId || '').slice(0, 120);
       if (!workspaceId) throw new Error('Workspace is not ready yet.');
-      // A record from before the schema rename makes this computer send
-      // everything once more, so all its rows are surely in the new schema.
+      // A sync record made for another schema name makes this computer send
+      // everything once more, so all its rows are surely in this schema.
       const saved = readJson(stateFile, {});
       const state = saved.schema === SCHEMA ? saved : { schema: SCHEMA };
       const seen = state[workspaceId] || {};
@@ -276,12 +277,12 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
           await client.query('BEGIN');
           try {
             await client.query(
-              `INSERT INTO oolaibooks.workspaces (workspace_id, shop_name, settings, updated_at) VALUES ($1,$2,$3::jsonb,now())
+              `INSERT INTO olaibooks.workspaces (workspace_id, shop_name, settings, updated_at) VALUES ($1,$2,$3::jsonb,now())
                ON CONFLICT (workspace_id) DO UPDATE SET shop_name=EXCLUDED.shop_name, settings=EXCLUDED.settings, updated_at=now()`,
               [workspaceId, input.settings?.shop?.name || null, JSON.stringify(input.settings || {})],
             );
             for (const table of Object.keys(TABLES)) await upsert(client, table, workspaceId, changed[table]);
-            if (deleted.length) await client.query('DELETE FROM oolaibooks.products WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deleted]);
+            if (deleted.length) await client.query('DELETE FROM olaibooks.products WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deleted]);
             await client.query('COMMIT');
           } catch (error) {
             await client.query('ROLLBACK').catch(() => {});
@@ -306,10 +307,10 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
   function pull(workspaceId) {
     return serial(() => withClient(async (client) => {
       const id = String(workspaceId || '');
-      const ws = await client.query('SELECT settings FROM oolaibooks.workspaces WHERE workspace_id=$1', [id]);
+      const ws = await client.query('SELECT settings FROM olaibooks.workspaces WHERE workspace_id=$1', [id]);
       const out = { settings: ws.rows[0]?.settings || null };
       for (const table of Object.keys(TABLES)) {
-        const res = await client.query(`SELECT data FROM oolaibooks.${table} WHERE workspace_id=$1`, [id]);
+        const res = await client.query(`SELECT data FROM olaibooks.${table} WHERE workspace_id=$1`, [id]);
         out[table] = res.rows.map((r) => r.data);
       }
       return out;

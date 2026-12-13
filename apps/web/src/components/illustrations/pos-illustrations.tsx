@@ -1,5 +1,5 @@
 /**
- * OolaiBooks POS illustrations — hand-built inline SVGs (no network, so they
+ * OlaiBooks POS illustrations — hand-built inline SVGs (no network, so they
  * render perfectly when the counter is offline).
  */
 

@@ -1,8 +1,8 @@
 {
   "name": "ollaibooks-desktop",
   "version": "1.3.0",
-  "description": "OolaiBooks desktop app for Windows, macOS & Linux",
-  "author": "OolaiBooks",
+  "description": "OlaiBooks desktop app for Windows, macOS & Linux",
+  "author": "OlaiBooks",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -20,8 +20,8 @@
   },
   "build": {
     "appId": "com.ollaibooks.pos.desktop",
-    "productName": "OolaiBooks",
-    "copyright": "Copyright © 2026 OolaiBooks",
+    "productName": "OlaiBooks",
+    "copyright": "Copyright © 2026 OlaiBooks",
     "directories": {
       "output": "dist"
     },
@@ -55,7 +55,7 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "OolaiBooks-Setup-${version}.${ext}",
+      "artifactName": "OlaiBooks-Setup-${version}.${ext}",
       "icon": "icon.png",
       "signAndEditExecutable": true,
       "sign": "./sign-windows.js",
@@ -70,11 +70,11 @@
         "dmg",
         "zip"
       ],
-      "artifactName": "OolaiBooks-${version}-${arch}.${ext}",
+      "artifactName": "OlaiBooks-${version}-${arch}.${ext}",
       "category": "public.app-category.business",
       "icon": "icon.png",
       "extendInfo": {
-        "NSCameraUsageDescription": "OolaiBooks uses the camera only when you photograph a supplier bill in Purchases."
+        "NSCameraUsageDescription": "OlaiBooks uses the camera only when you photograph a supplier bill in Purchases."
       },
       "hardenedRuntime": true,
       "entitlements": "entitlements.mac.plist",

@@ -1020,7 +1020,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const handleInstalled = () => {
       setInstallPrompt(null);
       setInstallEnvironment('installed');
-      setToast('OolaiBooks is installed on this device.');
+      setToast('OlaiBooks is installed on this device.');
     };
     window.addEventListener('beforeinstallprompt', handleInstallAvailable);
     window.addEventListener('appinstalled', handleInstalled);
@@ -1045,7 +1045,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       const { data, mode, unreadable } = await loadOfflinePosData(tenantId);
       if (generation !== tenantLoadGeneration.current) return;
       setStorageLocked(Boolean(unreadable));
-      if (unreadable) notify('error', 'Saved data could not be opened', 'Nothing was deleted. Saving is paused to protect your data — close other OolaiBooks windows and reopen the app, or restore a backup.');
+      if (unreadable) notify('error', 'Saved data could not be opened', 'Nothing was deleted. Saving is paused to protect your data — close other OlaiBooks windows and reopen the app, or restore a backup.');
       const storedDeletedIds = Array.isArray(data?.deletedProductIds)
         ? data.deletedProductIds.filter((id): id is string => typeof id === 'string')
         : [];
@@ -1308,7 +1308,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       await installPrompt.prompt();
       const choice = await installPrompt.userChoice;
       setInstallPrompt(null);
-      setToast(choice.outcome === 'accepted' ? 'OolaiBooks app installation started.' : 'Installation dismissed.');
+      setToast(choice.outcome === 'accepted' ? 'OlaiBooks app installation started.' : 'Installation dismissed.');
     } catch {
       setToast('The browser could not start installation. Try its Install app option.');
     }
@@ -2583,7 +2583,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       s.method, s.orderType || '', s.tableNumber || '', s.pickup || '', s.note, s.sync
     ]);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
-    download(`oolaibooks-sales-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    download(`olaibooks-sales-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Sales CSV exported for Excel / Google Sheets');
   };
 
@@ -2595,7 +2595,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     }
     const csv = buildOrdersCsv(visibleOrderBook);
     const dateStamp = new Date().toISOString().slice(0, 10);
-    download(`oolaibooks-${orderBookTab}-orders-${activeTenantId}-${dateStamp}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    download(`olaibooks-${orderBookTab}-orders-${activeTenantId}-${dateStamp}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast(`${scopeReportTitle(orderBookTab)} exported to Excel CSV (${visibleOrderBook.length})`);
   };
 
@@ -2630,7 +2630,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const optionText = (options?: ItemOption[]) => (options || []).map(o => `${o.name}:${o.price}`).join('; ');
     const rows = products.map(p => [p.name, p.category, p.price, p.stockUnit || 'pcs', p.weight || '', p.variants?.length ? p.variantLabel || '' : '', optionText(p.variants), ...[0, 1, 2].map(i => (p.choices?.[i] ? formatChoiceGroup(p.choices[i]) : '')), optionText(p.addons), p.hsn || '', p.purchaseDate || '', p.purchasePrice || 0, p.extra || '', p.imageUrl || '', p.purchaseBill?.name || '']);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
-    download(`oolaibooks-catalog-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    download(`olaibooks-catalog-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Products catalogue exported to CSV');
   };
 
@@ -2650,7 +2650,7 @@ Cold Pressed Groundnut Oil,Grocery,240,55,ltr,2026-11-22,185,1 L,Wood Pressed,15
 Stainless Steel Water Bottle,Home & Kitchen,549,30,pcs,2026-11-19,310,1 L,Double Wall Insulated,732393
 A4 Printing Paper Ream (500 Sheets),Stationery,320,75,pack,2026-11-21,235,2.5 kg,75 GSM Bright White,480256
 Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard,Tempered Glass + Fit,998719`;
-    download('oolaibooks-products-sample.csv', `\uFEFF${sampleCsv}`, 'text/csv;charset=utf-8');
+    download('olaibooks-products-sample.csv', `\uFEFF${sampleCsv}`, 'text/csv;charset=utf-8');
     setToast('Sample multi-tenant CSV template downloaded');
   };
 
@@ -2871,7 +2871,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     for (let offset = 0; offset < archive.length; offset += chunkSize) binary += String.fromCharCode(...Array.from(archive.subarray(offset, offset + chunkSize)));
     return btoa(binary);
   };
-  const backupFileName = () => `oolaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
+  const backupFileName = () => `olaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
 
   const cloudDbWorkspaceId = activeTenantId || safeSegment(shop.name, 'My Business');
   const pushToOwnDatabase = async (manual = false) => {
@@ -2913,7 +2913,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       }
       setLastBackupAt(at);
       setLocalBackupError(null);
-      // Refresh the readable Excel copies in Documents/OolaiBooks/<Business>/Data.
+      // Refresh the readable Excel copies in Documents/OlaiBooks/<Business>/Data.
       if (bridge.saveDataFiles) {
         try {
           const dataResult = await bridge.saveDataFiles({ business: shop.name, files: buildLocalDataFiles({ sales, products, purchases, inventory }) });
@@ -2946,7 +2946,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     return true;
   };
 
-  /** Desktop & Mobile app: save every invoice in Documents/OolaiBooks/<Business>/Invoices/YYYY/MM-Mon. */
+  /** Desktop & Mobile app: save every invoice in Documents/OlaiBooks/<Business>/Invoices/YYYY/MM-Mon. */
   const saveInvoiceToLaptop = async (sale: Sale, options?: { announce?: boolean }) => {
     const bridge = getDesktopBridge();
     if (!bridge) {
@@ -3041,7 +3041,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     recordAudit('settings.updated', 'Device storage allowed: automatic local backups on');
     const bridge = getDesktopBridge();
     if (bridge && await exportBackup({ silent: true })) {
-      notify('success', 'This device is ready', 'Bills save here automatically, and a backup ZIP is kept in Documents/OolaiBooks.', {
+      notify('success', 'This device is ready', 'Bills save here automatically, and a backup ZIP is kept in Documents/OlaiBooks.', {
         action: { label: 'Open folder', onClick: () => { void bridge.openFolder('backups', shop.name); } },
       });
       return;
@@ -3454,7 +3454,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       setToast('Backup restored successfully on this device');
       recordAudit('backup.restored', `Backup merged: ${data.sales.length} bills, ${data.products.length} products`);
     } catch {
-      setToast('Failed to read file. Choose a valid OolaiBooks JSON or ZIP backup.');
+      setToast('Failed to read file. Choose a valid OlaiBooks JSON or ZIP backup.');
     }
   };
 
@@ -3531,7 +3531,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           <a className="pos-brand" href={currentRoute}>
             <BrandLogo className="pos-brand-logo" />
             <span>
-              <b>OolaiBooks</b>
+              <b>OlaiBooks</b>
               <small style={{ display: 'block', fontSize: 10, fontWeight: 600, letterSpacing: 0, opacity: 0.78, lineHeight: 1.25 }}>
                 From palm leaves to digital accounting
               </small>
@@ -3637,7 +3637,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           </div>
           <div className="pos-support-links">
             <span>Need a hand? We’re here.</span>
-            <a href="tel:+919600732162">Call OolaiBooks: +91 96007 32162</a>
+            <a href="tel:+919600732162">Call OlaiBooks: +91 96007 32162</a>
             <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer">Chat on WhatsApp</a>
           </div>
           <button
@@ -3767,7 +3767,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
           <button
             className="pos-help"
-            onClick={() => notify('info', 'How OolaiBooks keeps your data safe', 'Every bill, product and customer is saved instantly on this device in an encrypted vault, works without internet, and syncs to your cloud workspace when you’re online.', { duration: 8000 })}
+            onClick={() => notify('info', 'How OlaiBooks keeps your data safe', 'Every bill, product and customer is saved instantly on this device in an encrypted vault, works without internet, and syncs to your cloud workspace when you’re online.', { duration: 8000 })}
             title="Help & Info"
           >
             <CircleHelp size={17} />
@@ -3778,7 +3778,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           <div role="alert" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
             <span>
               <b className="block">Your saved data on this device could not be opened — nothing has been deleted.</b>
-              Saving is paused so the saved copy is not overwritten. Close any other OolaiBooks window and reopen the app. If it still fails, restore your latest backup from Account, Data &amp; Help.
+              Saving is paused so the saved copy is not overwritten. Close any other OlaiBooks window and reopen the app. If it still fails, restore your latest backup from Account, Data &amp; Help.
             </span>
             <span className="flex gap-2">
               <button type="button" className="pos-secondary-action" onClick={() => window.location.reload()}>Reopen data</button>
@@ -5258,7 +5258,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <div><b>Encrypted vault on this phone (active)</b><code>{storageMode === 'indexeddb' ? 'App storage · AES-256 encrypted database' : 'App storage · local storage'}</code><small>{sales.length} bills, {products.length} products, {websiteOrders.length} cached website orders.</small></div>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>Invoice files</b><code>{`Documents/OolaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/OolaiBooks/{folder}/Invoices.</small></div>
+                      <div><b>Invoice files</b><code>{`Documents/OlaiBooks/${folder}/Invoices`}</code><small>{savedPdfs} of {sales.length} bills saved. If Documents is blocked on your phone, files go to App Storage/OlaiBooks/{folder}/Invoices.</small></div>
                     </div>
                   </>
                 ) : (
@@ -5267,7 +5267,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <div><b>This browser (active)</b><code>Browser storage · encrypted IndexedDB</code><small>Saved inside this browser on this computer only. Clearing browser data or using another browser will not show these bills — keep backups.</small></div>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>Invoice files</b><code>Downloads folder (when you save or print to PDF)</code><small>Install the desktop app to save every invoice automatically to Documents\OolaiBooks\{folder}\Invoices.</small></div>
+                      <div><b>Invoice files</b><code>Downloads folder (when you save or print to PDF)</code><small>Install the desktop app to save every invoice automatically to Documents\OlaiBooks\{folder}\Invoices.</small></div>
                     </div>
                   </>
                 )}
@@ -5289,7 +5289,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 ) : isAndroidApp() ? (
                   <div className="space-y-2.5">
                     <div className="pos-path-row">
-                      <div><b>Backups on this phone</b><code>{`Documents/OolaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/OolaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
+                      <div><b>Backups on this phone</b><code>{`Documents/OlaiBooks/${folder}/Backups`}</code><small>If Documents is blocked: App Storage/OlaiBooks/{folder}/Backups. Share a backup to WhatsApp or Drive to keep a copy off the phone.</small></div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -5334,7 +5334,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                               </div>
                               <button
                                 type="button"
-                                onClick={() => void shareMobileDocumentOrText({ title: file.name, text: `OolaiBooks offline file: ${file.path}` })}
+                                onClick={() => void shareMobileDocumentOrText({ title: file.name, text: `OlaiBooks offline file: ${file.path}` })}
                                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
                               >
                                 Share
@@ -5348,13 +5348,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 ) : (
                   <>
                     <div className="pos-path-row">
-                      <div><b>Your browser’s Downloads folder</b><code>{'Downloads\\oolaibooks-backup-YYYY-MM-DD-HH-MM.zip'}</code><small>Each “Back up now” downloads one ZIP (all records + Excel + SQL). Your browser decides the folder — usually Downloads.</small></div>
+                      <div><b>Your browser’s Downloads folder</b><code>{'Downloads\\olaibooks-backup-YYYY-MM-DD-HH-MM.zip'}</code><small>Each “Back up now” downloads one ZIP (all records + Excel + SQL). Your browser decides the folder — usually Downloads.</small></div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className="pos-primary-action" onClick={() => void exportBackup({ silent: false })}><Download size={14} /> Back up now</button>
                     </div>
                     <div className="pos-path-row">
-                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\OolaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OolaiBooks › {folder} › Backups · Mac: ~/Documents/OolaiBooks/{folder}/Backups</small></div>
+                      <div><b>With the desktop app (automatic)</b><code>{`Documents\\OlaiBooks\\${folder}\\Backups`}</code><small>Windows: This PC › Documents › OlaiBooks › {folder} › Backups · Mac: ~/Documents/OlaiBooks/{folder}/Backups</small></div>
                     </div>
                   </>
                 )}
@@ -5384,7 +5384,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
               {/* Cloud backup & sync */}
               <div className="pos-data-card pos-help-card">
-                <div className="pos-data-heading"><div><h2>Cloud backup &amp; sync</h2><span>A copy of everything in your OolaiBooks account</span></div><Cloud size={20} /></div>
+                <div className="pos-data-heading"><div><h2>Cloud backup &amp; sync</h2><span>A copy of everything in your OlaiBooks account</span></div><Cloud size={20} /></div>
                 <div className="flex flex-wrap gap-2">
                   {([['manual', 'Local device only', 'Recommended · nothing leaves this computer until you enable cloud'], ['auto', 'Cloud sync on', 'Syncs whenever you’re online']] as const).map(([value, label, hint]) => (
                     <button
@@ -5429,7 +5429,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="pos-data-card pos-help-card">
                 <div className="pos-data-heading"><div><h2>Your own cloud database</h2><span>Optional · Neon, Supabase or any Postgres</span></div><Database size={20} /></div>
                 {!getDesktopBridge()?.cloudDb ? (
-                  <p className="pos-help-note">Available in the OolaiBooks Windows / Mac app. Billing here stays on this device.</p>
+                  <p className="pos-help-note">Available in the OlaiBooks Windows / Mac app. Billing here stays on this device.</p>
                 ) : cloudDb?.configured ? (
                   <>
                     <div className={`pos-backup-status ${cloudDb.lastError ? 'warn' : 'ok'}`}>
@@ -5440,7 +5440,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </div>
                     </div>
                     <ul className="pos-help-list">
-                      <li>Tables are in the <b>oolaibooks</b> schema: sales, products, purchases, stock and workspaces. View them in your database console.</li>
+                      <li>Tables are in the <b>olaibooks</b> schema: sales, products, purchases, stock and workspaces. View them in your database console.</li>
                       <li>This computer stays the main copy. Billing works without internet; changes sync when you are back online.</li>
                     </ul>
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -5863,7 +5863,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </div>
                   </div>
                   <button type="button" className="pos-secondary-action" onClick={() => setShop({ ...shop, appAccentColor: undefined, appSidebarColor: undefined, appScrollbar: undefined })}>
-                    Reset to OolaiBooks blue
+                    Reset to OlaiBooks blue
                   </button>
                 </div>
                 </>)}
@@ -6095,7 +6095,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <div className="pos-data-heading">
                       <div>
                         <h2>Device permissions</h2>
-                        <span>What OolaiBooks may use on this device, and how to switch it back on if blocked</span>
+                        <span>What OlaiBooks may use on this device, and how to switch it back on if blocked</span>
                       </div>
                       <MonitorSmartphone size={21} />
                     </div>
@@ -6237,7 +6237,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     className="pos-secondary-action"
                     onClick={() => {
                       const rows = [['Time', 'Action', 'Details', 'Reference', 'Amount (INR)', 'By', 'Hash'], ...auditLog.map(a => [new Date(a.at).toLocaleString('en-IN'), AUDIT_LABELS[a.action] || a.action, a.summary, a.ref || '', a.amount ?? '', a.actor, a.hash])];
-                      download(`oolaibooks-audit-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `﻿${rows.map(r => r.map(csvCell).join(',')).join('\n')}`, 'text/csv;charset=utf-8');
+                      download(`olaibooks-audit-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `﻿${rows.map(r => r.map(csvCell).join(',')).join('\n')}`, 'text/csv;charset=utf-8');
                       notify('success', 'Audit log exported', 'Open it in Excel or share it with your accountant.');
                     }}
                     disabled={!auditLog.length}
@@ -6283,7 +6283,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         {/* Global Footer */}
         <footer className="pos-footer">
           <span>
-            OolaiBooks POS · {shop.name}
+            OlaiBooks POS · {shop.name}
           </span>
           <span>
             <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {pendingCount ? `${pendingCount} to sync` : 'All synced'}
@@ -7192,7 +7192,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
                 <div>
                   <h2 id="pos-native-modal-title" className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                    OolaiBooks App Downloads
+                    OlaiBooks App Downloads
                     <span className="rounded-full bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)] text-[10px] font-bold px-2 py-0.5">OFFLINE POS</span>
                   </h2>
                   <p className="text-xs text-slate-500">
@@ -7214,13 +7214,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <div className="px-6 pt-4">
               {installEnvironment === 'installed' ? (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
-                  <p className="text-sm font-bold">OolaiBooks is installed</p>
+                  <p className="text-sm font-bold">OlaiBooks is installed</p>
                   <p className="mt-1 text-xs">This app is running in its installed window.</p>
                 </div>
               ) : installPrompt ? (
                 <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white shadow-md">
                   <div>
-                    <p className="text-sm font-bold flex items-center gap-1.5"><Sparkles size={16} /> Install OolaiBooks</p>
+                    <p className="text-sm font-bold flex items-center gap-1.5"><Sparkles size={16} /> Install OlaiBooks</p>
                     <p className="text-xs text-blue-100 mt-0.5">Your browser will ask you to confirm installation.</p>
                   </div>
                   <button
@@ -7232,7 +7232,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
               ) : installEnvironment === 'ios-browser' ? (
                 <div className="rounded-xl border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] p-4 text-blue-950">
-                  <p className="text-sm font-bold">Add OolaiBooks to your Home Screen</p>
+                  <p className="text-sm font-bold">Add OlaiBooks to your Home Screen</p>
                   <p className="mt-1 text-xs">In Safari, tap Share, choose Add to Home Screen, then tap Add. iOS does not provide a website-triggered install prompt.</p>
                 </div>
               ) : (
@@ -7299,9 +7299,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="space-y-4">
                   {nativeDownloads?.downloads.android ? (
                     <a href={nativeDownloads.downloads.android.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
-                      <span><strong className="block text-sm text-slate-900">OolaiBooks for Android</strong><span className="mt-1 block text-slate-500">APK installer · {nativeDownloads.downloads.android.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download APK</span>
+                      <span><strong className="block text-sm text-slate-900">OlaiBooks for Android</strong><span className="mt-1 block text-slate-500">APK installer · {nativeDownloads.downloads.android.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download APK</span>
                     </a>
-                  ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Android app installer</h3><p className="mt-2 text-slate-600">An APK download will show here after it is included in a published release. For now, open OolaiBooks in Chrome and choose <strong>Install app</strong> from the browser menu.</p></div>}
+                  ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Android app installer</h3><p className="mt-2 text-slate-600">An APK download will show here after it is included in a published release. For now, open OlaiBooks in Chrome and choose <strong>Install app</strong> from the browser menu.</p></div>}
                 </div>
               )}
 
@@ -7309,7 +7309,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="space-y-4">
                   {nativeDownloads?.downloads.windows ? (
                     <a href={nativeDownloads.downloads.windows.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
-                      <span><strong className="block text-sm text-slate-900">OolaiBooks for Windows</strong><span className="mt-1 block text-slate-500">Windows installer · {nativeDownloads.downloads.windows.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download EXE</span>
+                      <span><strong className="block text-sm text-slate-900">OlaiBooks for Windows</strong><span className="mt-1 block text-slate-500">Windows installer · {nativeDownloads.downloads.windows.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download EXE</span>
                     </a>
                   ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Windows installer</h3><p className="mt-2 text-slate-600">The Windows installer will be available here after the first native release is published.</p></div>}
                 </div>
@@ -7319,7 +7319,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="space-y-4">
                   {nativeDownloads?.downloads.mac ? (
                     <a href={nativeDownloads.downloads.mac.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
-                      <span><strong className="block text-sm text-slate-900">OolaiBooks for macOS</strong><span className="mt-1 block text-slate-500">Disk image · {nativeDownloads.downloads.mac.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download DMG</span>
+                      <span><strong className="block text-sm text-slate-900">OlaiBooks for macOS</strong><span className="mt-1 block text-slate-500">Disk image · {nativeDownloads.downloads.mac.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download DMG</span>
                     </a>
                   ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">macOS installer</h3><p className="mt-2 text-slate-600">The macOS disk image will be available after a release is built on macOS. Safari users can also add the web app to the Dock.</p></div>}
                 </div>
@@ -7338,7 +7338,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                           className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md transition"
                         >
                           <span>
-                            <strong className="block text-sm text-slate-900">OolaiBooks for iPhone &amp; iPad</strong>
+                            <strong className="block text-sm text-slate-900">OlaiBooks for iPhone &amp; iPad</strong>
                             <span className="mt-0.5 block text-slate-500">Official Apple App Store release</span>
                           </span>
                           <span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2 font-bold text-white">App Store</span>
@@ -7361,8 +7361,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </div>
                   ) : (
                     <>
-                      <p className="text-slate-600">iOS does not allow a website to install a standalone app from a direct .ipa download. Install through the App Store or TestFlight when published, or add OolaiBooks to your Home Screen from Safari.</p>
-                      <ol className="list-decimal list-inside space-y-1 text-slate-600"><li>Open the OolaiBooks website in Safari.</li><li>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong> to launch OolaiBooks from your Home Screen.</li></ol>
+                      <p className="text-slate-600">iOS does not allow a website to install a standalone app from a direct .ipa download. Install through the App Store or TestFlight when published, or add OlaiBooks to your Home Screen from Safari.</p>
+                      <ol className="list-decimal list-inside space-y-1 text-slate-600"><li>Open the OlaiBooks website in Safari.</li><li>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong> to launch OlaiBooks from your Home Screen.</li></ol>
                       <p className="rounded-lg bg-[var(--brand-blue-soft)] p-3 text-[var(--brand-blue-hover)]">Set <code>NEXT_PUBLIC_IOS_APPSTORE_URL</code> or <code>NEXT_PUBLIC_IOS_TESTFLIGHT_URL</code> after your Xcode / Capacitor build is uploaded to App Store Connect.</p>
                     </>
                   )}

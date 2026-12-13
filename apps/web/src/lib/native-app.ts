@@ -1,5 +1,5 @@
 /**
- * Detects whether OolaiBooks is running inside the installed app
+ * Detects whether OlaiBooks is running inside the installed app
  * (Windows/macOS desktop via Electron, or Android via Capacitor).
  *
  * Product rule: the browser is ONLINE-only (after login). Offline billing is
@@ -130,7 +130,7 @@ export async function saveMobileDocumentFile(input: {
   if (!fs || typeof fs.writeFile !== 'function') {
     return { ok: false, error: 'Capacitor Filesystem plugin not available in this build.' };
   }
-  const relPath = ['OolaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
+  const relPath = ['OlaiBooks', safeSegment(input.business, 'My Business'), input.folder, input.subPath, safeSegment(input.fileName, 'file')]
     .filter(Boolean)
     .join('/');
 
@@ -167,8 +167,8 @@ export async function saveMobileDocumentFile(input: {
   }
 }
 
-/** The phone folder, then the names earlier versions of the app used (ollaiBooks → OlaiBooks → OolaiBooks). */
-const MOBILE_ROOT_FOLDERS = ['OolaiBooks', 'OlaiBooks', 'ollaiBooks'] as const;
+/** The phone folder, then folders older versions saved in (OolaiBooks for a short time, ollaiBooks before that). */
+const MOBILE_ROOT_FOLDERS = ['OlaiBooks', 'OolaiBooks', 'ollaiBooks'] as const;
 
 export interface MobileSavedFile {
   name: string;
@@ -274,7 +274,7 @@ export async function saveMobileVaultSnapshot(tenantId: string, payloadJson: str
   if (!fs || typeof fs.writeFile !== 'function') return;
   try {
     await fs.writeFile({
-      path: `OolaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
+      path: `OlaiBooks/.vault/${safeSegment(tenantId, 'default')}.json`,
       data: payloadJson,
       directory: 'DATA',
       encoding: 'utf8',
@@ -319,8 +319,8 @@ export function isAndroidApp() {
 /** Device marker left by the mobile app (see app-splash-boot.ts). */
 export const APP_SHELL_MARKER = 'ollaibooks:app-shell';
 /** Tag the mobile app adds to its user agent (capacitor.config.json → appendUserAgent). */
-export const APP_USER_AGENT_TAG = 'OolaiBooksApp';
-/** Matches the tag of every app version: OolaiBooksApp, and the older OlaiBooksApp / OllaiBooksApp. */
+export const APP_USER_AGENT_TAG = 'OlaiBooksApp';
+/** Matches the tag of every app version: OlaiBooksApp, OolaiBooksApp and OllaiBooksApp. */
 const APP_USER_AGENT_PATTERN = /O[ol]?laiBooksApp/;
 
 /**
@@ -357,7 +357,7 @@ export const SUPPORT = {
   phone: '+91 96007 32162',
   phoneHref: 'tel:+919600732162',
   whatsapp: 'https://wa.me/919600732162',
-  email: 'support@oolaibooks.in',
+  email: 'support@olaibooks.in',
   hours: 'Mon–Sat, 9:00 AM – 8:00 PM IST',
 };
 

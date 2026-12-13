@@ -211,7 +211,7 @@ export function IntegrationsPanel({
       setWebsites((prev) => prev.map((item) => (item.id === website.id ? { ...item, ...status } : item)));
       const meta = getConnectionMeta(status);
       if (meta.tone === 'ok') {
-        onNotify('success', 'Website is connected', `${website.name} has verified communication with OolaiBooks.`);
+        onNotify('success', 'Website is connected', `${website.name} has verified communication with OlaiBooks.`);
       } else if (meta.tone === 'error') {
         onNotify('error', 'Website connection error', status.lastError || 'Check webhook secret and SKU mapping.');
       } else {
@@ -320,7 +320,7 @@ export function IntegrationsPanel({
                   <div><span>Failed</span><b className={site.failedEventsCount ? 'text-rose-600' : ''}>{site.failedEventsCount ?? 0}</b></div>
                 </div>
                 {conn.tone === 'warn' && !site.lastError && (
-                  <p className="pos-int-alert warn"><AlertCircle size={14} /> Not verified yet — no signed ping or order has reached OolaiBooks from this website. Send a signed POST to the Ping URL (or place a test order), then click Check status.</p>
+                  <p className="pos-int-alert warn"><AlertCircle size={14} /> Not verified yet — no signed ping or order has reached OlaiBooks from this website. Send a signed POST to the Ping URL (or place a test order), then click Check status.</p>
                 )}
                 {site.lastError && (conn.tone === 'error' || conn.tone === 'warn') && (
                   <p className="pos-int-alert error"><AlertCircle size={14} /> Last error: {site.lastError}</p>
@@ -371,7 +371,7 @@ export function IntegrationsPanel({
             <ol className="pos-int-steps">
               <li><b>Connect website here</b><span>Click “Connect website”, enter your website address and platform. Copy the Webhook URL and secret.</span></li>
               <li><b>Verify the connection (Ping)</b><span>From your website backend, send a signed POST (empty JSON <code>{'{}'}</code>) to the <b>Test Ping URL</b> with header <code>x-billpilot-signature</code>. Once accepted, the status turns green (<b>Connected &amp; Verified</b>).</span></li>
-              <li><b>Match product codes &amp; send paid orders</b><span>Each website product must use the same SKU as OolaiBooks Products, and paid orders POST to the Webhook URL with <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256&gt;</code>.</span></li>
+              <li><b>Match product codes &amp; send paid orders</b><span>Each website product must use the same SKU as OlaiBooks Products, and paid orders POST to the Webhook URL with <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256&gt;</code>.</span></li>
             </ol>
             <p className="px-4 pb-4 text-xs text-slate-500">Keep the secret only on the website server (environment variable), never in the website’s browser code.</p>
           </div>

@@ -191,17 +191,17 @@ jobs:
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
               -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$KEY_PASS"
-            cp app/build/outputs/apk/release/app-release.apk ../OolaiBooks.apk
+            cp app/build/outputs/apk/release/app-release.apk ../OlaiBooks.apk
             rm -f /tmp/ollaibooks-release.keystore
           else
             gradle_build assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk ../OolaiBooks.apk
+            cp app/build/outputs/apk/debug/app-debug.apk ../OlaiBooks.apk
           fi
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: apk/OolaiBooks.apk
+          path: apk/OlaiBooks.apk
           retention-days: 1
 
   # Unsigned IPA (cannot be installed by customers): built only on request,
@@ -248,8 +248,8 @@ jobs:
         run: |
           PLIST=ios/App/App/Info.plist
           setstr() { /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST"; }
-          setstr NSCameraUsageDescription "OolaiBooks uses the camera only when you photograph a supplier bill in Purchases."
-          setstr NSPhotoLibraryUsageDescription "Choose a bill photo, logo or signature to add to OolaiBooks."
+          setstr NSCameraUsageDescription "OlaiBooks uses the camera only when you photograph a supplier bill in Purchases."
+          setstr NSPhotoLibraryUsageDescription "Choose a bill photo, logo or signature to add to OlaiBooks."
           setstr NSPhotoLibraryAddUsageDescription "Save invoices and bill images to your Photos."
       - name: Generate iOS App Icons & Splash
         run: npx --yes @capacitor/assets@3 generate --ios --iconBackgroundColor '#0066ff' --splashBackgroundColor '#0066ff' --assetPath assets
@@ -262,12 +262,12 @@ jobs:
           fi
           mkdir -p build/Payload
           cp -r build/App.xcarchive/Products/Applications/App.app build/Payload/
-          (cd build && zip -r ../OolaiBooks-unsigned.ipa Payload)
+          (cd build && zip -r ../OlaiBooks-unsigned.ipa Payload)
       - name: Upload iOS IPA
         uses: actions/upload-artifact@v4
         with:
           name: ios-ipa
-          path: apk/OolaiBooks-unsigned.ipa
+          path: apk/OlaiBooks-unsigned.ipa
           retention-days: 1
 
   # Publishes when the Windows installer is built (that is what auto-update
@@ -310,7 +310,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name == 'main' && 'latest' || github.ref_name }}
-          name: OolaiBooks Releases
+          name: OlaiBooks Releases
           make_latest: true
           files: |
             artifacts/windows-installer/*.exe

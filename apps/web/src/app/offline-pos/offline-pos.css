@@ -1,5 +1,5 @@
 /* ========================================================
-   OolaiBooks Universal Multi-Tenant Offline POS Styles
+   OlaiBooks Universal Multi-Tenant Offline POS Styles
    Clean, Modern Enterprise Typography (Plus Jakarta Sans / Inter)
    Strictly NO Poppins
    ======================================================== */
@@ -2451,7 +2451,7 @@
 }
 
 /* ================================================================== */
-/* OolaiBooks — toasts, offline status, sync states, logo, audit      */
+/* OlaiBooks — toasts, offline status, sync states, logo, audit      */
 /* ================================================================== */
 
 /* Connection / sync pill (now a button) */
@@ -2633,7 +2633,7 @@
 }
 
 /* ================================================================== */
-/* OolaiBooks — Account, data & help tab + backup awareness            */
+/* OlaiBooks — Account, data & help tab + backup awareness            */
 /* ================================================================== */
 .pos-help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1000px) { .pos-help-grid { grid-template-columns: 1fr; } }

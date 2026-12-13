@@ -15,11 +15,11 @@ export function LandingFooter() {
             <Link href="/" className="inline-flex items-center gap-2.5">
               <BrandLogo className="h-9 w-9" />
               <span className="text-xl font-bold tracking-tight text-white">
-                OolaiBooks
+                OlaiBooks
               </span>
             </Link>
             <div className="text-xs text-slate-300 font-semibold italic leading-relaxed">
-              &ldquo;Oolaiyil irundhu digital kanaku vari&rdquo;
+              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo;
               <span className="block not-italic text-blue-400 mt-0.5">
                 &ldquo;From palm leaves to digital accounting&rdquo;
               </span>
@@ -37,11 +37,11 @@ export function LandingFooter() {
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">Modules</h4>
             <ul className="mt-3 space-y-2 text-xs">
-              <li><a href="#what-oolaibooks-does" className="hover:text-white transition-colors">Smart Invoicing</a></li>
-              <li><a href="#what-oolaibooks-does" className="hover:text-white transition-colors">CRM &amp; Deals</a></li>
+              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">Smart Invoicing</a></li>
+              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">CRM &amp; Deals</a></li>
               <li><a href="#voice-agent-app" className="hover:text-white transition-colors">AI Voice Agent App</a></li>
-              <li><a href="#what-oolaibooks-does" className="hover:text-white transition-colors">WhatsApp Engine</a></li>
-              <li><a href="#what-oolaibooks-does" className="hover:text-white transition-colors">Visual Automations</a></li>
+              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">WhatsApp Engine</a></li>
+              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">Visual Automations</a></li>
             </ul>
           </div>
 
@@ -72,7 +72,7 @@ export function LandingFooter() {
 
         {/* Bottom Line */}
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <p>© {new Date().getFullYear()} OolaiBooks. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} OlaiBooks. All rights reserved.</p>
           <span className="flex items-center gap-1.5 text-slate-400">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             GST Ready &amp; Auto-Updating SaaS Architecture

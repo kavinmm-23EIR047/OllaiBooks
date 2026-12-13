@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Menu, X, ArrowRight, LogIn, LayoutDashboard, Download } from 'lucide-react';
 
 const NAV_LINKS = [
-  { label: 'Features', href: '#what-oolaibooks-does' },
+  { label: 'Features', href: '#what-olaibooks-does' },
   { label: 'Templates & QR', href: '#invoice-templates' },
   { label: 'Speed & ROI', href: '#business-velocity' },
   { label: 'Download Apps', href: '#download-app' },
@@ -42,7 +42,7 @@ export function LandingNav() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-lg font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
-                OolaiBooks
+                OlaiBooks
               </span>
             </div>
             <span className="hidden sm:block text-[11px] font-medium text-slate-500 -mt-0.5 whitespace-nowrap">

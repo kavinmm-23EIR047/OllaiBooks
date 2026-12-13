@@ -39,7 +39,7 @@ export function DownloadAppSection() {
     };
     const handleInstalled = () => {
       setInstallPrompt(null);
-      setInstallStatus('OolaiBooks Offline POS is installed on this device.');
+      setInstallStatus('OlaiBooks Offline POS is installed on this device.');
     };
     window.addEventListener('beforeinstallprompt', handleInstallAvailable);
     window.addEventListener('appinstalled', handleInstalled);
@@ -53,7 +53,7 @@ export function DownloadAppSection() {
     if (!installPrompt) return;
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
-    setInstallStatus(choice.outcome === 'accepted' ? 'OolaiBooks Offline POS is installing.' : 'You can install OolaiBooks later from your browser menu.');
+    setInstallStatus(choice.outcome === 'accepted' ? 'OlaiBooks Offline POS is installing.' : 'You can install OlaiBooks later from your browser menu.');
     setInstallPrompt(null);
   };
 
@@ -127,7 +127,7 @@ export function DownloadAppSection() {
             </div>
 
             <h2 className="mt-4 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-[40px] lg:leading-[1.12]">
-              Download the <span className="text-blue-600 dark:text-blue-400">OolaiBooks Offline POS</span> App
+              Download the <span className="text-blue-600 dark:text-blue-400">OlaiBooks Offline POS</span> App
             </h2>
 
             <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
