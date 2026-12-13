@@ -58,7 +58,7 @@ export interface ParsedVoiceCommand {
 
 const INVOICE_NOISE_WORDS = new Set([
   'can', 'you', 'could', 'would', 'please', 'kindly', 'hey', 'hi', 'hello',
-  'olaibooks', 'billpilot', 'make', 'create', 'generate', 'prepare', 'build',
+  'oolaibooks', 'olaibooks', 'billpilot', 'make', 'create', 'generate', 'prepare', 'build',
   'draft', 'issue', 'raise', 'cut', 'write', 'do', 'give', 'me', 'a', 'an', 'the',
   'in', 'on', 'at', 'of', 'for', 'to', 'from', 'with', 'plus', 'and', 'or', 'by',
   'via', 'only', 'worth', 'amount', 'price', 'rate', 'cost', 'rupees', 'rupee',

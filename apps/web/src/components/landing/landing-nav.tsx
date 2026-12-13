@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Menu, X, ArrowRight, LogIn, LayoutDashboard, Download } from 'lucide-react';
 
 const NAV_LINKS = [
-  { label: 'Features', href: '#what-olaibooks-does' },
+  { label: 'Features', href: '#what-oolaibooks-does' },
   { label: 'Templates & QR', href: '#invoice-templates' },
   { label: 'Speed & ROI', href: '#business-velocity' },
   { label: 'Download Apps', href: '#download-app' },

@@ -547,7 +547,7 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
     setBusy(tn.id);
     try {
       const data = await call<any>(`/tenants/${tn.id}/backup`);
-      downloadJson(`olaibooks-${tn.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`, data);
+      downloadJson(`oolaibooks-${tn.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`, data);
       notify('success', `Backup downloaded — ${tn.name}`, `${data.counts?.invoices ?? 0} invoices, ${data.counts?.customers ?? 0} customers, ${data.counts?.offlinePosSales ?? 0} offline bills.`);
     } catch (e) { notify('error', 'Backup failed', (e as Error).message); } finally { setBusy(null); }
   };

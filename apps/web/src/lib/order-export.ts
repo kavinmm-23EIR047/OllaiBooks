@@ -146,7 +146,7 @@ export async function exportOrdersPdfReport(
   const title = scopeReportTitle(options.scope);
   const dateStamp = new Date().toISOString().slice(0, 10);
   const safeTenant = (options.tenantId || 'workspace').replace(/[^a-zA-Z0-9_-]/g, '-');
-  const filename = `olaibooks-${options.scope}-orders-${safeTenant}-${dateStamp}.pdf`;
+  const filename = `oolaibooks-${options.scope}-orders-${safeTenant}-${dateStamp}.pdf`;
 
   const shopRevenueTotal = entries.reduce((sum, entry) => {
     if (isVoidEntry(entry)) return sum;

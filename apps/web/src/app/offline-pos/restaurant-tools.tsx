@@ -13,6 +13,87 @@ export interface ItemOption {
   price: number;
 }
 
+/**
+ * One option in an extra "pick one" group (Flavour, Colour, Shape…).
+ * `price` is added to the bill; when `prices` has an entry for the chosen main option
+ * (e.g. the weight "2kg") that entry is used instead, so a flavour can cost more for a bigger cake.
+ */
+export interface ChoiceOption {
+  name: string;
+  price: number;
+  prices?: Record<string, number>;
+}
+
+/** An extra pick-one group shown after the main options, e.g. Flavour or Colour. */
+export interface ChoiceGroup {
+  name: string;
+  options: ChoiceOption[];
+}
+
+/** What one option of a group costs, given the main option picked (weight, size…). */
+export function choicePrice(option: ChoiceOption, mainName?: string) {
+  const byMain = mainName && option.prices ? option.prices[mainName] : undefined;
+  return typeof byMain === 'number' && Number.isFinite(byMain) ? byMain : option.price;
+}
+
+/** Lowest price a customer can pay for the product: shown as "from ₹…" on tiles and cards. */
+export function lowestPrice(product: { price: number; variants?: ItemOption[]; choices?: ChoiceGroup[] }) {
+  const groups = (product.choices || []).filter((group) => group.options.length);
+  const totalFor = (base: number, mainName?: string) =>
+    base + groups.reduce((sum, group) => sum + Math.min(...group.options.map((option) => choicePrice(option, mainName))), 0);
+  const variants = product.variants || [];
+  if (!variants.length) return round2(totalFor(product.price));
+  return round2(Math.min(...variants.map((variant) => totalFor(variant.price, variant.name))));
+}
+
+/** True when the tile should say "from ₹…" rather than one fixed price. */
+export function hasPriceOptions(product: { variants?: ItemOption[]; choices?: ChoiceGroup[] }) {
+  return Boolean(product.variants?.length || product.choices?.some((group) => group.options.length));
+}
+
+/** "Flavour: Black Forest [1kg:1120, 2kg:2240] | Choco Truffle [1kg:1340]" or "Colour: Blue:250 | Red:0". */
+export function formatChoiceGroup(group: ChoiceGroup) {
+  const options = group.options.map((option) => {
+    const entries = Object.entries(option.prices || {});
+    if (entries.length) {
+      const base = option.price ? ` ${option.price}` : '';
+      return `${option.name}${base} [${entries.map(([key, value]) => `${key}:${value}`).join(', ')}]`;
+    }
+    return `${option.name}:${option.price}`;
+  });
+  return `${group.name}: ${options.join(' | ')}`;
+}
+
+/** Reads the text written by formatChoiceGroup. Returns null when nothing usable is in it. */
+export function parseChoiceGroup(text: string | undefined): ChoiceGroup | null {
+  const raw = (text || '').trim();
+  const colon = raw.indexOf(':');
+  if (colon < 1) return null;
+  const name = raw.slice(0, colon).trim().slice(0, 24);
+  const options: ChoiceOption[] = [];
+  for (const part of raw.slice(colon + 1).split(/\s*\|\s*|\n/)) {
+    const piece = part.trim();
+    if (!piece) continue;
+    const bracket = piece.match(/^(.*?)\s*\[(.*)\]\s*$/);
+    if (bracket) {
+      const head = bracket[1].trim();
+      const headPrice = head.match(/^(.*?)\s+(\d+(?:\.\d+)?)$/);
+      const prices: Record<string, number> = {};
+      for (const pair of bracket[2].split(',')) {
+        const m = pair.trim().match(/^(.+?)\s*[:=]\s*(\d+(?:\.\d+)?)$/);
+        if (m) prices[m[1].trim()] = Number(m[2]);
+      }
+      const optName = (headPrice ? headPrice[1] : head).trim();
+      if (optName) options.push({ name: optName.slice(0, 40), price: headPrice ? Number(headPrice[2]) : 0, ...(Object.keys(prices).length ? { prices } : {}) });
+      continue;
+    }
+    const flat = piece.match(/^(.*?)\s*[:=]\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*$/i);
+    if (flat && flat[1].trim()) options.push({ name: flat[1].trim().slice(0, 40), price: Number(flat[2]) });
+    else options.push({ name: piece.slice(0, 40), price: 0 });
+  }
+  return name && options.length ? { name, options: options.slice(0, 60) } : null;
+}
+
 /** One part of a split payment, e.g. Cash ₹200 + UPI ₹150. */
 export interface PaymentPart {
   method: string;
@@ -200,6 +281,222 @@ export function OptionRowsEditor({
 }
 
 /* ------------------------------------------------------------------ */
+/* Extra pick-one groups (Flavour, Colour…) for the product form       */
+/* ------------------------------------------------------------------ */
+
+/** Editable copy of a ChoiceGroup; numbers stay strings while typing. */
+export interface ChoiceDraft {
+  name: string;
+  /** Price changes with the main option (weight / size). */
+  byMain: boolean;
+  rows: Array<{ name: string; price: string; prices: Record<string, string> }>;
+}
+
+export const CHOICE_GROUP_PRESETS = ['Flavour', 'Colour', 'Shape', 'Tier', 'Base', 'Crust'] as const;
+
+export function choiceDraftsFrom(groups?: ChoiceGroup[]): ChoiceDraft[] {
+  return (groups || []).map((group) => ({
+    name: group.name,
+    byMain: group.options.some((option) => option.prices && Object.keys(option.prices).length > 0),
+    rows: group.options.map((option) => ({
+      name: option.name,
+      price: String(option.price),
+      prices: Object.fromEntries(Object.entries(option.prices || {}).map(([key, value]) => [key, String(value)])),
+    })),
+  }));
+}
+
+/** Drafts → groups. Price-by-option cells are kept only for main options that still exist. */
+export function choicesFromDrafts(drafts: ChoiceDraft[], mainNames: string[]): ChoiceGroup[] {
+  return drafts
+    .map((draft) => ({
+      name: draft.name.trim().slice(0, 24),
+      options: draft.rows
+        .map((row) => {
+          const prices: Record<string, number> = {};
+          if (draft.byMain) {
+            for (const main of mainNames) {
+              const cell = row.prices[main];
+              if (cell !== undefined && cell !== '' && priceOk(Number(cell))) prices[main] = Number(cell);
+            }
+          }
+          const price = row.price === '' ? 0 : Number(row.price);
+          return { name: row.name.trim().slice(0, 40), price, ...(Object.keys(prices).length ? { prices } : {}) };
+        })
+        .filter((option) => option.name && priceOk(option.price))
+        .slice(0, 60),
+    }))
+    .filter((group) => group.name && group.options.length)
+    .slice(0, 4);
+}
+
+/** Problems that stop the product from saving, in plain words. */
+export function choiceDraftProblems(drafts: ChoiceDraft[]) {
+  for (const draft of drafts) {
+    if (!draft.name.trim() && draft.rows.some((row) => row.name.trim())) return 'Give each choice group a name, e.g. Flavour or Colour.';
+    for (const row of draft.rows) {
+      if (row.price !== '' && !priceOk(Number(row.price))) return `Check the price of “${row.name || 'an option'}” in ${draft.name || 'a choice group'}.`;
+      if (Object.values(row.prices).some((cell) => cell !== '' && !priceOk(Number(cell)))) return `Check the prices of “${row.name || 'an option'}” in ${draft.name || 'a choice group'}.`;
+    }
+  }
+  return '';
+}
+
+export function ChoiceGroupsEditor({
+  drafts,
+  onChange,
+  mainNames,
+  mainLabel,
+}: {
+  drafts: ChoiceDraft[];
+  onChange: (drafts: ChoiceDraft[]) => void;
+  /** Names of the main options (e.g. 1kg, 1.5kg) for price-by-weight grids. */
+  mainNames: string[];
+  mainLabel: string;
+}) {
+  const mains = mainNames.filter(Boolean);
+  const mainWord = (mainLabel || 'option').toLowerCase();
+  const setDraft = (index: number, patch: Partial<ChoiceDraft>) => onChange(drafts.map((draft, i) => (i === index ? { ...draft, ...patch } : draft)));
+  const setRow = (gi: number, ri: number, patch: Partial<ChoiceDraft['rows'][number]>) =>
+    setDraft(gi, { rows: drafts[gi].rows.map((row, i) => (i === ri ? { ...row, ...patch } : row)) });
+  const used = new Set(drafts.map((draft) => draft.name.trim().toLowerCase()));
+  const nextPreset = CHOICE_GROUP_PRESETS.find((preset) => !used.has(preset.toLowerCase())) || '';
+
+  return (
+    <div className="pos-opt-editor">
+      <div className="pos-opt-head">
+        <span>
+          <b>More choices</b>
+          <small>Pick-one groups added to the price, e.g. Flavour and Colour. The customer must pick one of each.</small>
+        </span>
+        {drafts.length > 0 && <em>{drafts.length}</em>}
+      </div>
+
+      {drafts.map((draft, gi) => (
+        <div className="pos-choice-group" key={gi}>
+          <div className="pos-choice-group-head">
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft(gi, { name: e.target.value })}
+              maxLength={24}
+              placeholder="Group name, e.g. Flavour"
+              aria-label={`Choice group ${gi + 1} name`}
+              list="pos-choice-presets"
+            />
+            {mains.length > 0 && (
+              <label className="pos-choice-toggle">
+                <input type="checkbox" checked={draft.byMain} onChange={(e) => setDraft(gi, { byMain: e.target.checked })} />
+                Price changes with {mainWord}
+              </label>
+            )}
+            <button type="button" className="pos-opt-remove" aria-label={`Remove ${draft.name || 'group'}`} onClick={() => onChange(drafts.filter((_, i) => i !== gi))}><X size={14} /></button>
+          </div>
+
+          {draft.rows.length > 0 && (
+            <div className="pos-choice-table-wrap">
+              <table className="pos-choice-table">
+                <thead>
+                  <tr>
+                    <th>{draft.name || 'Option'}</th>
+                    {draft.byMain && mains.length > 0
+                      ? mains.map((main) => <th key={main}>{main}</th>)
+                      : <th>Adds ₹</th>}
+                    <th aria-label="Remove" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.rows.map((row, ri) => (
+                    <tr key={ri}>
+                      <td>
+                        <input value={row.name} onChange={(e) => setRow(gi, ri, { name: e.target.value })} maxLength={40} placeholder="Option name" aria-label={`${draft.name || 'Option'} ${ri + 1} name`} />
+                      </td>
+                      {draft.byMain && mains.length > 0
+                        ? mains.map((main) => {
+                          const cell = row.prices[main] ?? '';
+                          return (
+                            <td key={main}>
+                              <input
+                                type="number" min="0" step="0.5" inputMode="decimal"
+                                className={cell !== '' && !priceOk(Number(cell)) ? 'bad' : ''}
+                                value={cell}
+                                onChange={(e) => setRow(gi, ri, { prices: { ...row.prices, [main]: e.target.value } })}
+                                placeholder="0"
+                                aria-label={`${row.name || 'Option'} price for ${main}`}
+                              />
+                            </td>
+                          );
+                        })
+                        : (
+                          <td>
+                            <input
+                              type="number" min="0" step="0.5" inputMode="decimal"
+                              className={row.price !== '' && !priceOk(Number(row.price)) ? 'bad' : ''}
+                              value={row.price}
+                              onChange={(e) => setRow(gi, ri, { price: e.target.value })}
+                              placeholder="0"
+                              aria-label={`${row.name || 'Option'} price`}
+                            />
+                          </td>
+                        )}
+                      <td>
+                        <button type="button" className="pos-opt-remove" aria-label={`Remove ${row.name || 'option'}`} onClick={() => setDraft(gi, { rows: draft.rows.filter((_, i) => i !== ri) })}><X size={13} /></button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="pos-opt-actions">
+            <button type="button" onClick={() => setDraft(gi, { rows: [...draft.rows, { name: '', price: '', prices: {} }] })}><Plus size={13} /> Add {draft.name ? draft.name.toLowerCase() : 'option'}</button>
+            {draft.byMain && mains.length > 1 && draft.rows.length > 0 && (
+              <button
+                type="button"
+                title={`Fills empty ${mainWord} prices in step with the first ${mainWord}'s price (e.g. 2kg = 2 × 1kg)`}
+                onClick={() => {
+                  const factor = (label: string) => {
+                    const m = label.toLowerCase().replace(/\s+/g, '').match(/^(\d+(?:\.\d+)?)(kg|g)$/);
+                    return m ? Number(m[1]) * (m[2] === 'g' ? 0.001 : 1) : NaN;
+                  };
+                  const first = mains[0];
+                  const f0 = factor(first);
+                  setDraft(gi, {
+                    rows: draft.rows.map((row) => {
+                      const base = Number(row.prices[first]);
+                      if (!Number.isFinite(base) || row.prices[first] === '' || !Number.isFinite(f0)) return row;
+                      const prices = { ...row.prices };
+                      for (const main of mains) {
+                        const f = factor(main);
+                        if ((prices[main] ?? '') === '' && Number.isFinite(f)) prices[main] = String(round2((base / f0) * f));
+                      }
+                      return { ...row, prices };
+                    }),
+                  });
+                }}
+              >
+                Fill other {mainWord}s from {mains[0]}
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      <datalist id="pos-choice-presets">
+        {CHOICE_GROUP_PRESETS.map((preset) => <option key={preset} value={preset} />)}
+      </datalist>
+      {drafts.length < 4 && (
+        <div className="pos-opt-actions">
+          <button type="button" onClick={() => onChange([...drafts, { name: nextPreset, byMain: false, rows: [{ name: '', price: '', prices: {} }] }])}>
+            <Plus size={13} /> Add choice group{nextPreset ? ` (${nextPreset})` : ''}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Item options: variant, add-ons, note, quantity                     */
 /* ------------------------------------------------------------------ */
 
@@ -218,31 +515,66 @@ export function ItemOptionsModal({
   onAdd,
   onClose,
 }: {
-  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string; weight?: string; category?: string };
+  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string; weight?: string; category?: string; choices?: ChoiceGroup[] };
   money: (value: number) => string;
   onAdd: (item: ConfiguredItem) => void;
   onClose: () => void;
 }) {
   const variants = product.variants || [];
   const addons = product.addons || [];
+  const groups = (product.choices || []).filter((group) => group.options.length);
   const [variantIndex, setVariantIndex] = React.useState(0);
+  // Each extra group needs a pick; a group with one option is picked for the cashier.
+  const [choiceIndex, setChoiceIndex] = React.useState<Array<number | null>>(() => groups.map((group) => (group.options.length === 1 ? 0 : null)));
+  const [filters, setFilters] = React.useState<string[]>(() => groups.map(() => ''));
   const [picked, setPicked] = React.useState<Set<number>>(new Set());
   const [note, setNote] = React.useState('');
   const [quantity, setQuantity] = React.useState(1);
+  const [tried, setTried] = React.useState(false);
 
   const variant = variants[variantIndex];
   // Cakes take a message (printed on the bill and kitchen ticket), like the website's "Message on cake".
   const isCake = /cake|bento/i.test(`${product.category || ''} ${product.name}`);
   const chosenAddons = addons.filter((_, index) => picked.has(index));
-  const unitPrice = round2((variant ? variant.price : product.price) + chosenAddons.reduce((sum, a) => sum + a.price, 0));
-  // e.g. "Sweetheart 250g (Choco Truffle)" or "Black Forest (1kg)": the bill shows exactly what was sold.
+  const addonTotal = chosenAddons.reduce((sum, a) => sum + a.price, 0);
+
+  /** Price of one item for a given main option and set of group picks. */
+  const priceWith = (mainIndex: number, picks: Array<number | null>) => {
+    const main = variants[mainIndex];
+    const base = main ? main.price : product.price;
+    const extra = groups.reduce((sum, group, gi) => {
+      const pick = picks[gi];
+      return pick === null || pick === undefined ? sum : sum + choicePrice(group.options[pick], main?.name);
+    }, 0);
+    return round2(base + extra + addonTotal);
+  };
+  const unitPrice = priceWith(variantIndex, choiceIndex);
+  const missing = groups.findIndex((_, gi) => choiceIndex[gi] === null);
+  const ready = missing === -1;
+  const chosenChoices = groups.map((group, gi) => (choiceIndex[gi] === null ? null : group.options[choiceIndex[gi] as number])).filter(Boolean) as ChoiceOption[];
+
+  // e.g. "Simple square (1kg, Black Forest, Blue)": the bill and kitchen ticket show exactly what was sold.
   const baseName = billItemName(product.name, product.variantLabel === 'Weight' ? undefined : product.weight);
+  const picksText = [variant?.name, ...chosenChoices.map((choice) => choice.name)].filter(Boolean).join(', ');
   const displayName = [
-    variant ? `${baseName} (${variant.name})` : baseName,
+    picksText ? `${baseName} (${picksText})` : baseName,
     ...chosenAddons.map((a) => `+ ${a.name}`),
   ].join(' ');
 
-  const submit = () => onAdd({ variant, addons: chosenAddons, note: note.trim(), quantity, unitPrice, displayName });
+  const submit = () => {
+    if (!ready) { setTried(true); return; }
+    onAdd({
+      variant: picksText ? { name: picksText, price: unitPrice - addonTotal } : variant,
+      addons: chosenAddons,
+      note: note.trim(),
+      quantity,
+      unitPrice,
+      displayName,
+    });
+  };
+
+  // With extra groups, chips show what the whole item would cost, like the website's weight chips.
+  const showTotals = groups.length > 0;
 
   return (
     <div className="pos-rt-backdrop" role="dialog" aria-modal="true" aria-label={`Options for ${product.name}`} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA') { e.preventDefault(); submit(); } }}>
@@ -258,12 +590,51 @@ export function ItemOptionsModal({
             <div className="pos-rt-chips">
               {variants.map((option, index) => (
                 <button key={option.name} type="button" className={index === variantIndex ? 'selected' : ''} onClick={() => setVariantIndex(index)}>
-                  {option.name} <small>{money(option.price)}</small>
+                  {option.name} <small>{showTotals ? (ready ? money(priceWith(index, choiceIndex)) : '') : money(option.price)}</small>
                 </button>
               ))}
             </div>
           </fieldset>
         )}
+
+        {groups.map((group, gi) => {
+          const filter = filters[gi].trim().toLowerCase();
+          const shown = group.options.map((option, index) => ({ option, index })).filter(({ option }) => !filter || option.name.toLowerCase().includes(filter));
+          const needsPick = tried && choiceIndex[gi] === null;
+          return (
+            <fieldset className={`pos-rt-group ${needsPick ? 'needs-pick' : ''}`} key={group.name}>
+              <legend>
+                Choose {group.name.toLowerCase()}
+                {needsPick && <em> · pick one</em>}
+              </legend>
+              {group.options.length > 10 && (
+                <input
+                  className="pos-rt-filter"
+                  value={filters[gi]}
+                  onChange={(e) => setFilters((current) => current.map((value, i) => (i === gi ? e.target.value : value)))}
+                  placeholder={`Search ${group.options.length} ${group.name.toLowerCase()}s`}
+                  aria-label={`Search ${group.name}`}
+                />
+              )}
+              <div className={`pos-rt-chips ${group.options.length > 10 ? 'scroll' : ''}`}>
+                {shown.map(({ option, index }) => {
+                  const price = choicePrice(option, variant?.name);
+                  return (
+                    <button
+                      key={option.name}
+                      type="button"
+                      className={choiceIndex[gi] === index ? 'selected' : ''}
+                      onClick={() => setChoiceIndex((current) => current.map((value, i) => (i === gi ? index : value)))}
+                    >
+                      {option.name} <small>{price ? `+${money(price)}` : 'no extra'}</small>
+                    </button>
+                  );
+                })}
+                {!shown.length && <span className="pos-rt-empty">No match</span>}
+              </div>
+            </fieldset>
+          );
+        })}
 
         {addons.length > 0 && (
           <fieldset className="pos-rt-group">
@@ -289,7 +660,7 @@ export function ItemOptionsModal({
 
         <label className="pos-rt-group">
           <span>{isCake ? 'Message on cake' : 'Note for kitchen'} <small>(optional{isCake ? ' · up to 50 letters' : ''})</small></span>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={isCake ? 50 : 120} placeholder={isCake ? 'e.g. Happy Birthday Riya' : 'e.g. less spicy, no onion'} autoFocus={!variants.length && !addons.length} />
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={isCake ? 50 : 120} placeholder={isCake ? 'e.g. Happy Birthday Riya' : 'e.g. less spicy, no onion'} autoFocus={!variants.length && !addons.length && !groups.length} />
         </label>
 
         <div className="pos-rt-modal-foot">
@@ -298,8 +669,8 @@ export function ItemOptionsModal({
             <b>{quantity}</b>
             <button type="button" aria-label="Increase" onClick={() => setQuantity((q) => Math.min(999, q + 1))}><Plus size={14} /></button>
           </div>
-          <button type="button" className="pos-primary-action" onClick={submit}>
-            Add {money(round2(unitPrice * quantity))}
+          <button type="button" className="pos-primary-action" onClick={submit} aria-disabled={!ready}>
+            {ready ? `Add ${money(round2(unitPrice * quantity))}` : `Pick ${groups[missing].name.toLowerCase()}`}
           </button>
         </div>
       </div>

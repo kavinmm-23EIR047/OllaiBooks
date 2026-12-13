@@ -1,4 +1,5 @@
 import readXlsxFile from 'read-excel-file/browser';
+import { parseChoiceGroup, type ChoiceGroup } from '@/app/offline-pos/restaurant-tools';
 
 export interface ParsedCatalogRow {
   tempId: string;
@@ -21,6 +22,8 @@ export interface ParsedCatalogRow {
   addons?: Array<{ name: string; price: number }>;
   /** https link to the product photo. */
   imageUrl?: string;
+  /** Extra pick-one groups, e.g. Flavour priced by weight and Colour. */
+  choices?: ChoiceGroup[];
 }
 
 export interface CatalogImportParseResult {
@@ -81,6 +84,7 @@ const EXTRA_KEYS = ['extra', 'extradetails', 'notes', 'remarks', 'sku', 'barcode
 const OPTION_KEYS = ['options', 'variants', 'optionprices', 'variantprices', 'weightprices', 'sizes'];
 const OPTION_TYPE_KEYS = ['optiontype', 'variantlabel', 'variantname', 'variantbasedon', 'variantby'];
 const ADDON_KEYS = ['addons', 'addon', 'extras'];
+const CHOICE_KEYS = ['choice1', 'choice2', 'choice3', 'choice4', 'choices'];
 const IMAGE_KEYS = ['image', 'imageurl', 'photo', 'photourl', 'picture', 'imagelink'];
 
 /** "500g:690; 1kg:1380" or "500g=690, 1kg=1380" → [{ name, price }]. Bad parts are skipped. */
@@ -118,6 +122,12 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
   const addons = parseOptionList(firstNonEmpty(row, ADDON_KEYS));
   const rawImage = firstNonEmpty(row, IMAGE_KEYS);
   const imageUrl = /^https:\/\/\S+$/i.test(rawImage) ? rawImage : undefined;
+  // "Choice 1", "Choice 2"… columns: "Flavour: Black Forest [1kg:1120, 2kg:2240] | Choco Truffle [1kg:1340]".
+  const choices = CHOICE_KEYS
+    .map(key => parseChoiceGroup(row[key]))
+    .filter((group): group is ChoiceGroup => Boolean(group))
+    .filter((group, i, all) => all.findIndex(g => g.name.toLowerCase() === group.name.toLowerCase()) === i)
+    .slice(0, 4);
 
   const price = variants.length && !parseNumberValue(rawPrice, 0) ? variants[0].price : parseNumberValue(rawPrice, 0);
   const { stock, unit } = extractStockAndUnit(rawStock, rawUnit);
@@ -139,6 +149,7 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
     ...(variants.length ? { variants, ...(variantLabel ? { variantLabel } : {}) } : {}),
     ...(addons.length ? { addons } : {}),
     ...(imageUrl ? { imageUrl } : {}),
+    ...(choices.length ? { choices } : {}),
   };
 }
 
