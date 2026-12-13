@@ -167,6 +167,8 @@ export interface Sale {
   tableNumber?: string;
   placeOfSupply?: string;
   isInterstate?: boolean;
+  /** Prices on this bill included GST. */
+  taxInclusive?: boolean;
   customerGstin?: string;
   customerAddress?: string;
   customisationDescription?: string;
@@ -240,6 +242,8 @@ export interface Shop {
   footerNote?: string;
   fssai?: string;
   gstRegistration?: GstRegistrationType;
+  /** Item prices already include GST (MRP-style); GST is taken out of the price instead of added on top. */
+  taxInclusive?: boolean;
   brandColor?: string;
   secondaryColor?: string;
   /** Authorised signatory signature (data:image PNG), printed on A4 invoices */
@@ -1247,8 +1251,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     ? Math.min(grossSubtotal, roundMoney((grossSubtotal * Math.min(100, Math.max(0, discount))) / 100))
     : Math.min(grossSubtotal, roundMoney(Math.max(0, discount)));
   const taxable = roundMoney(grossSubtotal - discountAmount);
-  const gst = taxEnabled ? roundMoney(taxable * taxRate / 100) : 0;
-  const total = roundMoney(taxable + gst);
+  // GST-inclusive prices: the tax is the part of the price above its base
+  // value (price × rate / (100 + rate)); exclusive prices add it on top.
+  const taxInclusive = taxEnabled && Boolean(shop.taxInclusive);
+  const gst = taxEnabled
+    ? roundMoney(taxInclusive ? (taxable * taxRate) / (100 + taxRate) : (taxable * taxRate) / 100)
+    : 0;
+  const exactTotal = roundMoney(taxInclusive ? taxable : taxable + gst);
+  // Bill amount is rounded to the nearest rupee (0.50 and above goes up);
+  // the difference prints as "Round Off".
+  const total = Math.round(exactTotal);
+  const roundOffAmount = roundMoney(total - exactTotal);
+  const taxableValue = roundMoney(exactTotal - gst);
   const hasBillableItems = cart.length > 0 || (isPreorder && customisationChargeAmount > 0);
   const effectiveAdvance = isPreorder
     ? roundMoney(Math.min(total, Math.max(0, Number(advanceAmount || 0))))
@@ -2005,6 +2019,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       discount: discountAmount,
       taxRate: taxEnabled ? taxRate : 0,
       gst,
+      ...(taxInclusive ? { taxInclusive: true } : {}),
       total,
       paid: amountCollectedNow,
       ...(isPreorder ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
@@ -4175,14 +4190,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </div>
                       <div>
                         <span>Taxable amount</span>
-                        <b>{money(taxable)}</b>
+                        <b>{money(taxableValue)}</b>
                       </div>
                     </>
                   )}
                   {taxEnabled && (
                   <div>
-                    <span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% on {money(taxable)}</small></span>
-                    <b>+{money(gst)}</b>
+                    <span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% {taxInclusive ? `included · on ${money(taxableValue)}` : `on ${money(taxable)}`}</small></span>
+                    <b>{taxInclusive ? '' : '+'}{money(gst)}</b>
+                  </div>
+                  )}
+                  {roundOffAmount !== 0 && (
+                  <div>
+                    <span>Round off</span>
+                    <b>{roundOffAmount > 0 ? '+' : '−'}{money(Math.abs(roundOffAmount))}</b>
                   </div>
                   )}
                   <div className="pos-grand-total">
@@ -5549,6 +5570,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <i />
                     </button>
                   </div>
+                  <div className="pos-setting-toggle">
+                    <span>
+                      <b>Prices include GST</b>
+                      <small>{shop.taxInclusive ? 'On: item price already has GST in it (₹105 item = ₹100 + ₹5 GST at 5%).' : 'Off: GST is added on top of the item price (₹100 item + ₹5 GST = ₹105).'}</small>
+                    </span>
+                    <button
+                      className={`pos-switch ${shop.taxInclusive ? 'on' : ''}`}
+                      onClick={() => setShop({ ...shop, taxInclusive: !shop.taxInclusive })}
+                      aria-label="Toggle prices include GST"
+                    >
+                      <i />
+                    </button>
+                  </div>
                   <label>
                     Default GST Rate (%)
                     <input
@@ -6262,8 +6296,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <div className="pos-checkout-totals">
                     <div><span>Subtotal</span><b>{money(grossSubtotal)}</b></div>
                     {discountAmount > 0 && <div><span>Less discount</span><b>−{money(discountAmount)}</b></div>}
-                    {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxable)}</b></div>}
-                    {taxEnabled && <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%</span><b>+{money(gst)}</b></div>}
+                    {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxableValue)}</b></div>}
+                    {taxEnabled && <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>}
+                    {roundOffAmount !== 0 && <div><span>Round off</span><b>{roundOffAmount > 0 ? '+' : '−'}{money(Math.abs(roundOffAmount))}</b></div>}
                     <div className="grand"><span>Total</span><b>{money(total)}</b></div>
                     {isPreorder && <div><span>Advance now</span><b>{money(effectiveAdvance)}</b></div>}
                     {isPreorder && <div className="due"><span>Balance on delivery</span><b>{money(preorderBalance)}</b></div>}
