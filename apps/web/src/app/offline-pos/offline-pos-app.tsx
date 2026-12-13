@@ -58,7 +58,8 @@ import { MonitorSmartphone } from 'lucide-react';
 import { BusinessCalendar, type CalendarDelivery, type CalendarEventKind } from '@/components/pos/business-calendar';
 import { IntegrationsPanel } from '@/components/pos/integrations-panel';
 import { WebsiteOrderImportModal } from '@/components/pos/website-order-import-modal';
-import type { ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { importWebsiteOrdersFromFile, type ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { DEFAULT_BILL_SERIES, financialYearLabel, financialYearStart, nextBillNumber, seriesFromLastBill, type BillSeries } from '@/lib/bill-series';
 import { applyPurchaseToInventory, reversePurchaseFromInventory, type InventoryItem } from '@/lib/inventory';
 import { AuditBillReport, type AuditBillRow } from '@/components/pos/audit-bill-report';
 import { createLocalBackupArchive, restoreJsonFromLocalArchive } from '@/lib/local-backup';
@@ -250,6 +251,8 @@ export interface Shop {
   tableCount?: number;
   /** 'auto': bills + workspace copy sync whenever online. 'manual': device only until "Sync & back up now". */
   cloudSync?: 'auto' | 'manual';
+  /** Bill number format; restarts at 1 every 1 April. Default INV/{FY}/{N}. */
+  billSeries?: BillSeries;
   [key: string]: unknown;
 }
 
@@ -623,6 +626,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   // Order details window (owner view): items, customisation design, payment.
   const [orderDetails, setOrderDetails] = React.useState<Sale | null>(null);
   const [websiteOrderDetails, setWebsiteOrderDetails] = React.useState<any | null>(null);
+  const [oldLastBill, setOldLastBill] = React.useState('');
+  const [importingOldBills, setImportingOldBills] = React.useState(false);
   // Billing: customer fields fold away unless needed (opens automatically for preorders).
   const [customerOpen, setCustomerOpen] = React.useState(false);
   const [checkoutOpen, setCheckoutOpen] = React.useState(false);
@@ -1983,14 +1988,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const date = new Date().toISOString();
     const effectiveMethodLabel = amountCollectedNow === 0 ? 'Unpaid (On Delivery)' : isSplit ? describePayments(splitParts, money) : method;
     // Unique, consecutive per-day invoice series (GST Rule 46: ≤16 chars, unique per financial year)
-    // Local calendar day (not UTC), so bills after midnight IST start the new day's series.
-    const datePrefix = `INV-${new Date(date).toLocaleDateString('en-CA').slice(2).replaceAll('-', '')}-`;
-    const nextSeq = sales.reduce((max, s) => {
-      if (!s.number?.startsWith(datePrefix)) return max;
-      const seq = Number(s.number.slice(datePrefix.length));
-      return Number.isFinite(seq) && seq > max ? seq : max;
-    }, 0) + 1;
-    const number = `${datePrefix}${String(nextSeq).padStart(3, '0')}`;
+    // Financial-year series: continues the shop's format, back to 1 every 1 April.
+    const number = nextBillNumber(shop.billSeries || DEFAULT_BILL_SERIES, sales, new Date(date));
     const linkedWebsiteId = billingWebsiteOrderId || undefined;
     const cleanAddr = customerAddress.trim();
     const cleanCustomDesc = customisationDescription.trim();
@@ -3057,6 +3056,61 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     autoRestoreTried.current = activeTenantId;
     if (!products.length && !sales.length) void restoreFromCloud(true);
   }, [cloudAuto, cloudReady, activeTenantId, products.length, sales.length, restoreFromCloud]);
+
+  const oldBillPreview = oldLastBill.trim() ? seriesFromLastBill(oldLastBill) : null;
+  const applyOldLastBill = () => {
+    if (!oldBillPreview || 'error' in oldBillPreview) return;
+    setShop(prev => ({ ...prev, billSeries: oldBillPreview.series }));
+    recordAudit('settings.updated', `Bill numbering continues from ${oldLastBill.trim()} (next ${oldBillPreview.next})`);
+    notify('success', 'Bill numbering updated', `Next bill: ${oldBillPreview.next}. Restarts at 1 on 1 April.`);
+    setOldLastBill('');
+  };
+
+  /** Old bills from another software (BillPOS etc.) exported as Excel / CSV / JSON. */
+  const importOldBills = async (file?: File) => {
+    if (!file) return;
+    setImportingOldBills(true);
+    try {
+      const { orders, warnings } = await importWebsiteOrdersFromFile(file);
+      const taken = new Set(sales.map(s => `${financialYearStart(new Date(s.date))}|${s.number.trim().toLowerCase()}`));
+      const added: Sale[] = [];
+      let skipped = 0;
+      for (const o of orders) {
+        const number = String(o.orderNumber || '').trim();
+        const date = o.orderDate && !Number.isNaN(Date.parse(o.orderDate)) ? new Date(o.orderDate).toISOString() : '';
+        if (!number || !date) { skipped++; continue; }
+        const dupKey = `${financialYearStart(new Date(date))}|${number.toLowerCase()}`;
+        if (taken.has(dupKey)) { skipped++; continue; }
+        taken.add(dupKey);
+        const items: LineItem[] = o.items.map(i => ({ productId: `old-${makeId()}`, name: i.name, quantity: Number(i.quantity) || 1, price: Number(i.unitPrice) || 0, ...(i.sku ? { hsn: i.sku } : {}) }));
+        const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100;
+        const total = Number(o.total) > 0 ? Number(o.total) : itemsTotal;
+        added.push({
+          id: makeId(), number, date,
+          customer: o.customer?.name || 'Walk-in', phone: o.customer?.phone || '',
+          ...(o.customer?.address ? { customerAddress: o.customer.address } : {}),
+          items, subtotal: total, discount: 0, taxRate: 0, gst: 0, total, paid: total,
+          method: o.paymentMethod && o.paymentMethod !== 'Imported' ? o.paymentMethod : 'Cash',
+          note: `Old bill imported from ${file.name}${o.notes ? ` · ${o.notes}` : ''}`,
+          pickup: '', sync: 'synced',
+        });
+      }
+      if (!added.length) {
+        notify('warning', 'No new bills found', skipped ? `${skipped} bill(s) were already here or had no bill number/date.` : (warnings[0] || 'Check that the file has Bill No, Date, Item, Qty, Rate and Total columns.'));
+        return;
+      }
+      setSales(current => [...current, ...added].sort((a, b) => b.date.localeCompare(a.date)));
+      // Offer to continue numbering from the newest old bill.
+      const newest = added.reduce((a, b) => (b.date > a.date ? b : a));
+      setOldLastBill(newest.number);
+      recordAudit('backup.restored', `Imported ${added.length} old bill(s) from ${file.name}`);
+      notify('success', `${added.length} old bill${added.length === 1 ? '' : 's'} added`, `${skipped ? `${skipped} skipped (already here or incomplete). ` : ''}Newest: ${newest.number}. Check "Continue numbering" below to carry on from it.`, { duration: 9000 });
+    } catch (error) {
+      notify('error', 'Could not read the old bills file', error instanceof Error ? error.message : 'Unsupported file.');
+    } finally {
+      setImportingOldBills(false);
+    }
+  };
 
   const importBackup = async (file?: File) => {
     if (!file) return;
@@ -5535,6 +5589,52 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </>)}
 
                 {settingsTab === 'invoice' && (<>
+                {/* Bill numbering (financial year) & old bills from another software */}
+                {(() => {
+                  const series = shop.billSeries || DEFAULT_BILL_SERIES;
+                  const fyNow = financialYearStart(new Date());
+                  const nextNow = nextBillNumber(series, sales, new Date());
+                  return (
+                    <div className="pos-data-card pos-settings-card">
+                      <div className="pos-data-heading">
+                        <div>
+                          <h2>Bill numbering &amp; old bills</h2>
+                          <span>Financial year {financialYearLabel(fyNow)} · restarts at 1 every 1 April</span>
+                        </div>
+                        <Receipt size={21} />
+                      </div>
+                      <div className="pos-backup-status ok">
+                        <CheckCircle2 size={18} />
+                        <div>
+                          <b>Next bill: {nextNow}</b>
+                          <span>Format {series.format.replace('{N}', 'number')} · 1 April {fyNow + 1} starts at {nextBillNumber(series, [], new Date(fyNow + 1, 3, 1))}{nextNow.length > 16 ? ' · longer than 16 characters (GST limit) — shorten the format' : ''}</span>
+                        </div>
+                      </div>
+                      <label>
+                        Continue numbering from your old software
+                        <input
+                          value={oldLastBill}
+                          onChange={e => setOldLastBill(e.target.value)}
+                          placeholder="Last bill number, e.g. BP/26-27/1532"
+                        />
+                      </label>
+                      {oldBillPreview && ('error' in oldBillPreview
+                        ? <p className="pos-help-note text-rose-700">{oldBillPreview.error}</p>
+                        : <p className="pos-help-note">Next bill will be <b>{oldBillPreview.next}</b>{oldBillPreview.fyFound ? '; the year in it changes on 1 April and the number goes back to 1.' : '; the number goes back to 1 on 1 April.'}</p>)}
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="pos-primary-action" disabled={!oldBillPreview || 'error' in oldBillPreview} onClick={applyOldLastBill}>
+                          <Check size={14} /> Use this numbering
+                        </button>
+                        <label className={`pos-secondary-action pos-import-button cursor-pointer ${importingOldBills ? 'opacity-60' : ''}`}>
+                          <ArrowUpFromLine size={14} /> {importingOldBills ? 'Importing…' : 'Import old bills (Excel / CSV / JSON)'}
+                          <input type="file" accept=".xlsx,.csv,.tsv,.txt,.json" disabled={importingOldBills} onChange={e => { void importOldBills(e.target.files?.[0]); e.target.value = ''; }} />
+                        </label>
+                      </div>
+                      <p className="pos-help-note">Export bills from BillPOS (or any software) with Bill No, Date, Customer, Item, Qty, Rate and Total columns. Bills already here are skipped. Old bills show in Orders and reports but are not re-sent to the cloud as new sales.</p>
+                    </div>
+                  );
+                })()}
+
                 {/* Machine Printing & Invoice Templates Card */}
                 <div className="pos-data-card pos-settings-card">
                   <div className="pos-data-heading">
