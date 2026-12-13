@@ -381,6 +381,22 @@ function buildAppThemeVars(theme?: { accent?: string; sidebar?: string }): React
   } as React.CSSProperties;
 }
 
+/** Short, readable order number: "WEB-3750dd6e-e366-…" → "WEB-3750DD6E" (full number in the tooltip). */
+function shortOrderNumber(value: string): string {
+  const n = String(value || '');
+  const uuid = /^([A-Za-z]+-)?([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.exec(n);
+  if (uuid) return `${uuid[1] || ''}${uuid[2].toUpperCase()}`;
+  return n.length > 22 ? `${n.slice(0, 20)}…` : n;
+}
+
+/** Badge colour for a website order status. */
+function webStatusClass(status: string): string {
+  if (status === 'DELIVERED') return 'pos-status-chip done';
+  if (status === 'CANCELLED' || status === 'RETURNED') return 'pos-status-chip bad';
+  if (status === 'PENDING') return 'pos-status-chip wait';
+  return 'pos-status-chip info';
+}
+
 const GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/;
 
 /** Keeps only non-negative integer digits (strips letters, symbols, signs, and decimals). */
@@ -696,6 +712,12 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   // bills saved at the same moment can never share a number.
   const salesRef = React.useRef<Sale[]>(sales);
   salesRef.current = sales;
+  /** Shop bill number already made for each website / imported order. */
+  const billNumberByWebsiteOrder = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of sales) if (s.websiteOrderId && s.status !== 'void' && !map.has(s.websiteOrderId)) map.set(s.websiteOrderId, s.number);
+    return map;
+  }, [sales]);
   const issuedBillNumbers = React.useRef<Array<{ number: string; date: string }>>([]);
   const allocateBillNumber = (at: Date) => {
     const number = nextBillNumber(shop.billSeries || DEFAULT_BILL_SERIES, [...salesRef.current, ...issuedBillNumbers.current], at);
@@ -3888,7 +3910,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="pos-data-card">
                 <div className="pos-data-heading"><div><h2>Current order book</h2><span>Combined view · shop and website orders stay labelled by source</span></div><button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}>View all <span>→</span></button></div>
                 <div className="pos-card-body">
-                  {orderBook.slice(0, 6).length ? <div className="divide-y divide-slate-100">{orderBook.slice(0, 6).map(order => <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"><div className="min-w-0"><b className="text-slate-900">{order.orderNumber}</b><span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${order.source === 'shop' ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'bg-violet-50 text-violet-700'}`}>{order.source === 'shop' ? 'SHOP' : 'WEBSITE'}</span><small className="mt-1 block truncate text-slate-500">{order.customerName} · {new Date(order.date).toLocaleString('en-IN')}</small>{order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-0.5 block text-[var(--brand-blue-hover)]">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}</div><b className="text-sm text-slate-900 tabular-nums">{money(order.total)}</b></div>)}</div> : (
+                  {orderBook.slice(0, 6).length ? <div className="divide-y divide-slate-100">{orderBook.slice(0, 6).map(order => <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"><div className="min-w-0"><b className="text-slate-900" title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</b><span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${order.source === 'shop' ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'bg-violet-50 text-violet-700'}`}>{order.source === 'shop' ? 'SHOP' : 'WEBSITE'}</span><small className="mt-1 block truncate text-slate-500">{order.customerName} · {new Date(order.date).toLocaleString('en-IN')}</small>{order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-0.5 block text-[var(--brand-blue-hover)]">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}</div><b className="text-sm text-slate-900 tabular-nums">{money(order.total)}</b></div>)}</div> : (
                     <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
                       <SyncCloudIllustration className="w-20 h-auto" />
                       <p className="text-xs text-slate-500">No orders saved yet. Start a bill to see live records here.</p>
@@ -4531,7 +4553,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <>
                   {/* Desktop Table */}
                   <div className="pos-table-scroll hidden lg:block">
-                    <table className="pos-table">
+                    <table className="pos-table pos-orders-table">
                       <thead>
                         <tr>
                           <th className="w-12">S.NO</th>
@@ -4554,13 +4576,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                               <td className="tabular-nums font-bold text-slate-500">{order.serialNo}</td>
                               <td>
                                 {order.source === 'shop' ? (
-                                  <button type="button" className="text-left font-bold text-[var(--brand-blue)] hover:underline" onClick={() => openOrderDetails(order.raw as Sale)} title="Open order details">
-                                    {order.orderNumber}
+                                  <button type="button" className="pos-order-no text-[var(--brand-blue)]" onClick={() => openOrderDetails(order.raw as Sale)} title={`Open order details · ${order.orderNumber}`}>
+                                    {shortOrderNumber(order.orderNumber)}
                                   </button>
                                 ) : (
-                                  <button type="button" className="text-left font-bold text-violet-700 hover:underline" onClick={() => setWebsiteOrderDetails(order.raw)} title="Open all order details">
-                                    {order.orderNumber}
+                                  <button type="button" className="pos-order-no text-violet-700" onClick={() => setWebsiteOrderDetails(order.raw)} title={`Open all order details · ${order.orderNumber}`}>
+                                    {shortOrderNumber(order.orderNumber)}
                                   </button>
+                                )}
+                                {order.source === 'website' && billNumberByWebsiteOrder.get(String(order.id)) && (
+                                  <span className="pos-billed-chip">Bill {billNumberByWebsiteOrder.get(String(order.id))}</span>
                                 )}
                                 <small>{order.items.length} item{order.items.length === 1 ? '' : 's'}</small>
                                 {order.source === 'shop' && (order.raw as Sale).customisationImage && (
@@ -4571,7 +4596,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 )}
                               </td>
                               <td>
-                                <span className={`pos-method-pill ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>{order.source === 'website' ? order.sourceLabel : 'Shop / POS'}</span>
+                                <span title={order.source === 'website' ? order.sourceLabel : 'Shop / POS'} className={`pos-method-pill pos-source-pill ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>{order.source === 'website' ? 'Website' : 'Shop / POS'}</span>
+                                {order.source === 'website' && order.sourceLabel && <small className="pos-source-name" title={order.sourceLabel}>{order.sourceLabel}</small>}
                               </td>
                               <td>
                                 <b>{order.customerName}</b>
@@ -4592,9 +4618,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 {order.date && <small>{new Date(order.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>}
                               </td>
                               <td>
+                                <div className="pos-status-stack">
                                 <span className="pos-method-pill">{order.paymentMethod} · {order.paymentStatus}</span>
                                 {order.source === 'website' && (
-                                  <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{webStatus}</span>
+                                  <span className={webStatusClass(webStatus)}>{webStatus}</span>
                                 )}
                                 {order.source === 'shop' && (
                                   (order.raw as Sale).sync === 'synced'
@@ -4602,7 +4629,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                     : <span className="pos-sync-chip pending" title="Saved on this device; waiting to sync"><CloudOff size={11} /> On device</span>
                                 )}
                                 {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
-                                {order.source === 'shop' && (order.raw as Sale).orderType && <small className="mt-1 block text-slate-500">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}
+                                {order.source === 'shop' && (order.raw as Sale).orderType && <small className="text-slate-500">{(order.raw as Sale).orderType}{(order.raw as Sale).tableNumber ? ` · Table ${(order.raw as Sale).tableNumber}` : ''}</small>}
+                                </div>
                               </td>
                               <td className="right">
                                 <b>{money(order.total)}</b>
@@ -4616,7 +4644,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                 )}
                               </td>
                               <td>
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="pos-order-actions">
+                                <div className="pos-order-icons">
                                   {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
                                     <button
                                       type="button"
@@ -4637,7 +4666,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                     type="button"
                                     className="pos-row-action"
                                     title="View / Print Customer Bill"
-                                    onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
+                                    onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
                                   >
                                     <Eye size={15} />
                                   </button>
@@ -4656,7 +4685,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                     type="button"
                                     className="pos-row-action"
                                     title="Print Modern GST Invoice"
-                                    onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${order.orderNumber}` })}
+                                    onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${shortOrderNumber(order.orderNumber)}` })}
                                   >
                                     <FileText size={15} />
                                   </button>
@@ -4665,8 +4694,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                       <Ban size={15} />
                                     </button>
                                   )}
+                                </div>
                                   {order.source === 'website' && (
-                                    <>
+                                    <div className="pos-order-buttons">
                                       <button
                                         type="button"
                                         disabled={isBusy}
@@ -4692,9 +4722,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                         onClick={() => void generateWebsiteCloudInvoice(order.raw)}
                                         className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
                                       >
-                                        {order.raw?.invoice?.invoiceNumber ? 'Cloud Bill' : '1-Click Bill'}
+                                        {billNumberByWebsiteOrder.get(String(order.id)) || order.raw?.invoice?.invoiceNumber ? 'View Bill' : '1-Click Bill'}
                                       </button>
-                                    </>
+                                    </div>
                                   )}
                                 </div>
                               </td>
@@ -4718,8 +4748,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold tabular-nums text-slate-600">#{order.serialNo}</span>
                                 {order.source === 'website' ? (
-                                  <button type="button" className="text-sm font-bold text-violet-700 underline-offset-2 hover:underline" onClick={() => setWebsiteOrderDetails(order.raw)}>{order.orderNumber}</button>
-                                ) : <b className="text-sm text-slate-900">{order.orderNumber}</b>}
+                                  <button type="button" className="text-sm font-bold text-violet-700 underline-offset-2 hover:underline" onClick={() => setWebsiteOrderDetails(order.raw)} title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</button>
+                                ) : <b className="text-sm text-slate-900" title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</b>}
                                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.source === 'website' ? 'bg-violet-50 text-violet-700' : 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]'}`}>
                                   {order.source === 'website' ? 'Website' : 'Shop'}
                                 </span>
@@ -4784,21 +4814,21 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             )}
                             <button
                               type="button"
-                              onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${order.orderNumber}` })}
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: invoiceTemplate, title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue)] px-3 py-2 text-xs font-bold text-white"
                             >
                               <Eye size={14} /> View Bill
                             </button>
                             <button
                               type="button"
-                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${order.orderNumber}` })}
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${shortOrderNumber(order.orderNumber)}` })}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
                             >
                               <FileText size={14} /> GST Invoice
                             </button>
                             <button
                               type="button"
-                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'kot', title: `KOT · ${order.orderNumber}` })}
+                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'kot', title: `KOT · ${shortOrderNumber(order.orderNumber)}` })}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
                             >
                               <Printer size={14} /> KOT
