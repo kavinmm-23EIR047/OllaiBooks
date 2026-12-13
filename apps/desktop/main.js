@@ -25,9 +25,10 @@ const UPDATE_FOCUS_THROTTLE_MS = 15 * 60 * 1000;
 /* folder on the laptop:  Documents/OlaiBooks/<Business>/...          */
 /* ------------------------------------------------------------------ */
 
-// Keep reading older OlaiBooks userData folders if present so saved bills are never lost.
+// Keep reading older userData folders if present so saved bills are never lost.
+// 'OolaiBooks' is the folder of installs made while the app briefly had that name.
 {
-  const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop']
+  const legacyDataDir = ['ollaiBooks Universal POS', 'ollaibooks-desktop', 'OlaiBooks', 'OolaiBooks']
     .map((name) => path.join(app.getPath('appData'), name))
     .find((dir) => fs.existsSync(dir));
   if (legacyDataDir) app.setPath('userData', legacyDataDir);
@@ -72,8 +73,27 @@ function safeSegment(value, fallback) {
   return cleaned || fallback;
 }
 
+// The shop folder in Documents is "OlaiBooks". Older versions used "ollaiBooks"
+// (and for a short time "OolaiBooks"); that folder is moved once (same disk, so
+// instant). If Windows refuses because a file in it is open (e.g. a CSV in
+// Excel), the old folder is used and the move is tried again next start.
+let shopFolderRoot = null;
+function documentsRoot() {
+  if (shopFolderRoot) return shopFolderRoot;
+  const documents = app.getPath('documents');
+  const current = path.join(documents, 'OlaiBooks');
+  shopFolderRoot = current;
+  if (!fs.existsSync(current)) {
+    const legacy = ['OolaiBooks', 'ollaiBooks'].map((name) => path.join(documents, name)).find((dir) => fs.existsSync(dir));
+    if (legacy) {
+      try { fs.renameSync(legacy, current); } catch { shopFolderRoot = legacy; }
+    }
+  }
+  return shopFolderRoot;
+}
+
 function dataPaths(business) {
-  const root = path.join(app.getPath('documents'), 'OlaiBooks', safeSegment(business, 'My Business'));
+  const root = path.join(documentsRoot(), safeSegment(business, 'My Business'));
   return {
     root,
     invoices: path.join(root, 'Invoices'),

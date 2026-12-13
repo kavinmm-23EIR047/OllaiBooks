@@ -97,7 +97,8 @@ export function createLocalBackupArchive(data: Record<string, any>): Uint8Array 
 
 export function restoreJsonFromLocalArchive(bytes: Uint8Array): Record<string, any> {
   const files = unzipSync(bytes);
-  const json = files['OlaiBooks-data.json'] || files['OllaiBooks-data.json'] || files['olaibooks-data.json'];
+  // Older backups: OllaiBooks, and OolaiBooks (the app's name for a short time).
+  const json = files['OlaiBooks-data.json'] || files['OolaiBooks-data.json'] || files['OllaiBooks-data.json'] || files['olaibooks-data.json'] || files['oolaibooks-data.json'];
   if (!json) throw new Error('This ZIP does not contain an OlaiBooks data backup.');
   return JSON.parse(strFromU8(json));
 }

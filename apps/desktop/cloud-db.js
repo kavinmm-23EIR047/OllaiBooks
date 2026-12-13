@@ -14,7 +14,21 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+/*
+ * For a short time one app version kept the tables in an "oolaibooks" schema.
+ * If a shop's database was moved there, it is renamed back: a schema rename
+ * moves every table with all of its rows in one step (and views the shop built
+ * on them keep working), so nothing synced is lost.
+ */
+const SCHEMA = 'olaibooks';
 const SCHEMA_SQL = `
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'oolaibooks')
+     AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'olaibooks') THEN
+    ALTER SCHEMA oolaibooks RENAME TO olaibooks;
+  END IF;
+END $$;
 CREATE SCHEMA IF NOT EXISTS olaibooks;
 CREATE TABLE IF NOT EXISTS olaibooks.workspaces (
   workspace_id text PRIMARY KEY,
@@ -143,12 +157,26 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
     return new Client({ connectionString: url.toString(), ssl, connectionTimeoutMillis: 10000, statement_timeout: 60000, application_name: 'OlaiBooks POS' });
   }
 
+  // A database moved to the "oolaibooks" schema is moved back on the first
+  // sync after an update (see SCHEMA_SQL). Checked once per app start.
+  let schemaReady = false;
+  async function ensureSchema(client) {
+    if (schemaReady) return;
+    const tables = ['workspaces', ...Object.keys(TABLES)].map((t) => `to_regclass('${SCHEMA}.${t}') IS NOT NULL`).join(' AND ');
+    const { rows } = await client.query(`SELECT ${tables} AS ready`);
+    if (!rows[0]?.ready) await client.query(SCHEMA_SQL);
+    schemaReady = true;
+  }
+
   async function withClient(fn) {
     const config = readJson(configFile, null);
     if (!config?.secret) throw new Error('No cloud database is connected.');
     const client = clientFor(decrypt(config.secret));
     await client.connect();
-    try { return await fn(client); } finally { await client.end().catch(() => {}); }
+    try {
+      await ensureSchema(client);
+      return await fn(client);
+    } finally { await client.end().catch(() => {}); }
   }
 
   // Serialise database work so two syncs never interleave.
@@ -218,7 +246,10 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
     return serial(async () => {
       const workspaceId = String(input?.workspaceId || '').slice(0, 120);
       if (!workspaceId) throw new Error('Workspace is not ready yet.');
-      const state = readJson(stateFile, {});
+      // A sync record made for another schema name makes this computer send
+      // everything once more, so all its rows are surely in this schema.
+      const saved = readJson(stateFile, {});
+      const state = saved.schema === SCHEMA ? saved : { schema: SCHEMA };
       const seen = state[workspaceId] || {};
       const nextSeen = {};
       const changed = {};

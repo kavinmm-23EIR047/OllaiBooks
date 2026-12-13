@@ -1,4 +1,5 @@
 import { detectGstState, numberToIndianWords } from './gst-utils';
+import { capitalizeFirst } from './text-case';
 
 /**
  * OlaiBooks print engine — Indian GST invoices (Rule 46, CGST Rules 2017),
@@ -48,7 +49,7 @@ export interface PrintableSale {
   customisationDescription?: string;
   customisationCharge?: number;
   customisationImage?: string;
-  items: Array<{ productId?: string; name: string; quantity: number; price: number; hsn?: string; unit?: string; note?: string }>;
+  items: Array<{ productId?: string; name: string; quantity: number; price: number; hsn?: string; unit?: string; note?: string; variant?: string; addons?: Array<{ name: string; price?: number }> }>;
   subtotal: number;
   discount: number;
   taxRate: number;
@@ -196,9 +197,38 @@ function documentKind(sale: PrintableSale, shop: PrintableShop) {
 /* GST computation — line level, discount pro-rated, rounding reconciled */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A cart line keeps everything in its name, e.g. "Simple square (2kg, Black Forest, Blue) + Candles".
+ * Bills print the item on its own line and what was picked under it:
+ *   Simple square
+ *   (2kg, Black Forest, Blue)
+ *   + Candles
+ * Names start with a capital letter. A line without picks prints as saved.
+ */
+export function splitItemName(item: { name?: string; variant?: string; addons?: Array<{ name?: string }> }): { title: string; details: string[] } {
+  const name = String(item.name || '').trim();
+  const endsWith = (text: string, tail: string) => text.toLowerCase().endsWith(tail.toLowerCase());
+  let title = name;
+  const details: string[] = [];
+  const addonNames = (Array.isArray(item.addons) ? item.addons : []).map((a) => String(a?.name || '').trim()).filter(Boolean);
+  const addonText = addonNames.map((n) => `+ ${n}`).join(' ');
+  const addonsInName = Boolean(addonText) && endsWith(title, ` ${addonText}`);
+  if (addonsInName) title = title.slice(0, title.length - addonText.length - 1).trim();
+  const variant = String(item.variant || '').trim();
+  if (variant && endsWith(title, ` (${variant})`)) {
+    title = title.slice(0, title.length - variant.length - 3).trim();
+    details.push(`(${variant.split(', ').map(capitalizeFirst).join(', ')})`);
+  }
+  if (addonsInName) details.push(addonNames.map((n) => `+ ${capitalizeFirst(n)}`).join(' '));
+  return { title: capitalizeFirst(title || name), details };
+}
+
 export interface GstLine {
   index: number;
   name: string;
+  /** Item name for the bill, and the picks / add-ons printed under it (see splitItemName). */
+  title: string;
+  details: string[];
   hsn: string;
   unit: string;
   note?: string;
@@ -263,6 +293,7 @@ export function computeGstBreakup(sale: PrintableSale): GstBreakup {
     return {
       index: idx + 1,
       name: item.name,
+      ...splitItemName(item),
       hsn: item.hsn || '',
       unit: item.unit || 'Nos',
       note: item.note,
@@ -383,13 +414,15 @@ function buildKotSectionHtml(order: any, shopName?: string) {
   const totalQty = items.reduce((s: number, i: any) => s + Number(i.quantity || 0), 0);
 
   const rows = items.map((item: any) => {
+    const { title, details } = splitItemName(item);
     const subParts = [
       item.note ? `Note: ${escapeHtml(item.note)}` : '',
     ].filter(Boolean);
     return `
       <tr>
         <td>
-          <div class="item-name">${escapeHtml(item.name)}</div>
+          <div class="item-name">${escapeHtml(title)}</div>
+          ${details.map((d) => `<div class="item-opt">${escapeHtml(d)}</div>`).join('')}
           ${subParts.length ? `<div class="item-sub">${subParts.join(' · ')}</div>` : ''}
         </td>
         <td class="right"><b>${escapeHtml(item.quantity)} ×</b></td>
@@ -465,7 +498,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const rows = breakup.lines.map((line, i) => `
     <tr>
       <td class="c-no">${i + 1}</td>
-      <td class="c-name">${escapeHtml(line.name)}${line.hsn ? `<div class="item-sub">HSN ${escapeHtml(line.hsn)}</div>` : ''}</td>
+      <td class="c-name">${escapeHtml(line.title)}${line.details.map((d) => `<div class="item-opt">${escapeHtml(d)}</div>`).join('')}${line.note ? `<div class="item-sub">“${escapeHtml(line.note)}”</div>` : ''}${line.hsn ? `<div class="item-sub">HSN ${escapeHtml(line.hsn)}</div>` : ''}</td>
       <td class="c-qty">${escapeHtml(Number(line.quantity.toFixed(3)))}</td>
       <td class="c-num">${num(line.rate)}</td>
       <td class="c-num">${num(line.gross)}</td>
@@ -599,6 +632,7 @@ function getThermalBaseCss(paperWidth: ThermalPaperWidth) {
     .c-qty{text-align:center !important;white-space:nowrap;padding:5px 2px !important}
     .c-num{text-align:right !important;white-space:nowrap;padding-left:3px !important}
     .item-sub{font-size:.88em}
+    .item-opt{font-size:.92em;line-height:1.3}
     .summary-head{text-align:center;font-weight:700;letter-spacing:1px;margin:4px 0 2px}
     .totals{padding:2px 0 4px;border-bottom:1.5px solid #000}
     .totals div,.pay div{display:flex;justify-content:flex-end;gap:10px;margin:2px 0}
@@ -699,7 +733,7 @@ function buildStandardGstInvoiceHtml(
   const itemRows = breakup.lines.map((l) => `
       <tr>
         <td class="c">${l.index}</td>
-        <td class="desc"><b>${escapeHtml(l.name)}</b>${l.note ? `<div class="mut">${escapeHtml(l.note)}</div>` : ''}</td>
+        <td class="desc"><b>${escapeHtml(l.title)}</b>${l.details.map((d) => `<div class="opt">${escapeHtml(d)}</div>`).join('')}${l.note ? `<div class="mut">${escapeHtml(l.note)}</div>` : ''}</td>
         <td class="c">${escapeHtml(l.hsn || '—')}</td>
         <td class="r">${escapeHtml(l.quantity)} <span class="mut">${escapeHtml(l.unit)}</span></td>
         <td class="r">${num(l.rate)}</td>
@@ -789,6 +823,7 @@ function buildStandardGstInvoiceHtml(
     b{font-weight:600}
     .r{text-align:right;white-space:nowrap}.c{text-align:center}
     .mut{color:#6b7280;font-size:10px;font-weight:400}
+    .opt{font-size:10.5px;font-weight:500;color:#111827}
     table{width:100%;border-collapse:collapse}
     .title{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-bottom:1px solid #111827;font-size:9.5px;letter-spacing:.6px;text-transform:uppercase;color:#4b5563}
     .title h2{margin:0;font-size:15px;letter-spacing:2px;color:${primary};font-weight:700}
