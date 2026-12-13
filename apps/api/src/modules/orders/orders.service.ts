@@ -117,4 +117,14 @@ export class OrdersService {
     }
     return invoice;
   }
+
+  async deleteOrder(tenantId: string, orderId: string) {
+    const existing = await this.prisma.order.findFirst({
+      where: { id: orderId, tenantId },
+      select: { id: true, orderNumber: true },
+    });
+    if (!existing) throw new NotFoundException('Order not found');
+    await this.prisma.order.delete({ where: { id: existing.id } });
+    return { deleted: true, id: existing.id, orderNumber: existing.orderNumber };
+  }
 }

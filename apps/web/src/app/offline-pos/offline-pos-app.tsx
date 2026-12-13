@@ -226,6 +226,7 @@ interface PendingWebsiteUpdate {
   orderStatus?: 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   paymentStatus?: 'PENDING' | 'PAID';
   generateInvoice?: boolean;
+  deleteOrder?: boolean;
   /** Shop bill number to use for the cloud invoice (one series for shop + website). */
   invoiceNumber?: string;
   createdAt: string;
@@ -759,6 +760,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   // bills saved at the same moment can never share a number.
   const salesRef = React.useRef<Sale[]>(sales);
   salesRef.current = sales;
+  const pendingWebsiteUpdatesRef = React.useRef<PendingWebsiteUpdate[]>(pendingWebsiteUpdates);
+  pendingWebsiteUpdatesRef.current = pendingWebsiteUpdates;
   /** Shop bill number already made for each website / imported order. */
   const billNumberByWebsiteOrder = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -1173,7 +1176,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const tenantId = activeTenantId;
     try {
       const data = await ApiClient.get<any>('/orders?limit=100');
-      const items = Array.isArray(data?.items) ? data.items : [];
+      const deletedIds = new Set(pendingWebsiteUpdatesRef.current.filter(item => item.deleteOrder).map(item => item.orderId));
+      const items = (Array.isArray(data?.items) ? data.items : []).filter((o: any) => !deletedIds.has(String(o?.id)));
       const savedAt = new Date().toISOString();
       setWebsiteOrders(items);
       setWebsiteOrdersSavedAt(savedAt);
@@ -1918,12 +1922,50 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     notify('success', `Bill ${target.number} deleted`, target.status === 'void' ? 'Removed from Orders.' : 'Removed from Orders and sales totals.');
   };
 
-  /** Removes an imported website order (only imported ones live on this device). */
-  const deleteImportedOrder = (orderId: string, label: string) => {
-    if (!window.confirm(`Delete imported order ${label}?\n\nIt will be removed from this device.`)) return;
-    setImportedWebsiteOrders(current => current.filter(o => o.id !== orderId));
-    notify('success', `Order ${label} deleted`, 'Removed from the imported orders on this device.');
-  };
+  /** Deletes an imported or synced website order (and removes synced orders on the server). */
+  const deleteWebsiteOrder = React.useCallback(async (orderId: string, label: string, totalAmount?: number): Promise<boolean> => {
+    if (isImportedOrderId(orderId)) {
+      if (!window.confirm(`Delete imported order ${label}?\n\nIt will be removed from this device.`)) return false;
+      setImportedWebsiteOrders(current => current.filter(o => o.id !== orderId));
+      notify('success', `Order ${label} deleted`, 'Removed from the imported orders on this device.');
+      return true;
+    }
+
+    const amountHint = typeof totalAmount === 'number' && Number.isFinite(totalAmount) ? ` (${money(totalAmount)})` : '';
+    if (!window.confirm(`Delete website order ${label}${amountHint}?\n\nIt will be removed from Website Orders and All Orders.`)) return false;
+
+    setWorkingWebsiteOrderId(orderId);
+    setWebsiteOrders(current => {
+      const next = current.filter(o => String(o.id) !== orderId);
+      void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+      return next;
+    });
+    setPendingWebsiteUpdates(prev => prev.filter(item => item.orderId !== orderId));
+    recordAudit('website_order.deleted', `Website order ${label} deleted`, { ref: label, ...(typeof totalAmount === 'number' ? { amount: totalAmount } : {}) });
+
+    if (!online || posSessionMode !== 'online') {
+      setPendingWebsiteUpdates(prev => [...prev.filter(item => item.orderId !== orderId), { id: makeId(), orderId, deleteOrder: true, createdAt: new Date().toISOString() }]);
+      setWorkingWebsiteOrderId(null);
+      notify('offline', `Order ${label} deleted locally`, 'It will also be removed from the server once internet returns.');
+      return true;
+    }
+
+    try {
+      await ApiClient.delete(`/orders/${orderId}`);
+      notify('success', `Order ${label} deleted`, 'Removed from Website Orders and All Orders.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/not found|404/i.test(msg)) {
+        notify('success', `Order ${label} deleted`, 'Removed from Website Orders and All Orders.');
+      } else {
+        setPendingWebsiteUpdates(prev => [...prev.filter(item => item.orderId !== orderId), { id: makeId(), orderId, deleteOrder: true, createdAt: new Date().toISOString() }]);
+        notify('warning', `Order ${label} removed locally`, msg || 'Will retry deleting from the server shortly.');
+      }
+    } finally {
+      setWorkingWebsiteOrderId(null);
+    }
+    return true;
+  }, [activeTenantId, money, notify, online, posSessionMode, recordAudit]);
 
   const voidSale = (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
@@ -2998,6 +3040,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const remaining: PendingWebsiteUpdate[] = [];
       for (const item of pendingWebsiteUpdates) {
         try {
+          if (item.deleteOrder) {
+            await ApiClient.delete(`/orders/${item.orderId}`).catch(err => {
+              if (err instanceof Error && /not found|404/i.test(err.message)) return;
+              throw err;
+            });
+            continue;
+          }
           if (item.generateInvoice) await ApiClient.post(`/orders/${item.orderId}/generate-invoice`, item.invoiceNumber ? { invoiceNumber: item.invoiceNumber } : undefined).catch(() => undefined);
           if (item.orderStatus || item.paymentStatus) {
             await ApiClient.patch(`/orders/${item.orderId}/status`, {
@@ -4801,7 +4850,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       sale && sale.status !== 'void' ? { label: 'Cancel bill', icon: <Ban size={14} />, divider: true, onClick: run(() => voidSale(sale.id)) } : null,
                       order.source === 'website' && webStatus !== 'CANCELLED' && webStatus !== 'DELIVERED' ? { label: 'Cancel order', icon: <Ban size={14} />, divider: true, onClick: run(() => void updateWebsiteOrderStatus(order.id, 'CANCELLED')) } : null,
                       sale ? { label: 'Delete bill', icon: <Trash2 size={14} />, danger: true, onClick: run(() => deleteSale(sale.id)) } : null,
-                      order.source === 'website' && isImportedOrderId(order.id) ? { label: 'Delete order', icon: <Trash2 size={14} />, danger: true, onClick: run(() => deleteImportedOrder(order.id, label)) } : null,
+                      order.source === 'website' ? { label: 'Delete order', icon: <Trash2 size={14} />, danger: true, onClick: run(() => { void deleteWebsiteOrder(order.id, label, order.total); }) } : null,
                     ];
                     return (
                       <>
@@ -4949,6 +4998,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                                     <Check size={14} /> {webStatus === 'PENDING' ? 'Confirm' : 'Mark Paid & Done'}
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void deleteWebsiteOrder(order.id, shortOrderNumber(order.orderNumber), order.total)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700"
+                                >
+                                  <Trash2 size={14} /> Delete
+                                </button>
                               </>
                             )}
                           </div>
@@ -8143,6 +8200,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           money={money}
           onClose={() => setWebsiteOrderDetails(null)}
           onBill={() => { const o = websiteOrderDetails; setWebsiteOrderDetails(null); billWebsiteOrderInPos(o); }}
+          onDelete={() => {
+            const o = websiteOrderDetails;
+            const id = String(o?.id || '');
+            if (!id) return;
+            void deleteWebsiteOrder(id, shortOrderNumber(o?.orderNumber || id), Number(o?.total || 0)).then(deleted => {
+              if (deleted) setWebsiteOrderDetails(null);
+            });
+          }}
         />
       )}
 

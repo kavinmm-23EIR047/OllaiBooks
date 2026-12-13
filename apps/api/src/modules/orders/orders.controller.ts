@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { TenantGuard } from '../../auth/tenant.guard';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
@@ -58,5 +58,14 @@ export class OrdersController {
     @Body(new ZodValidationPipe(UpdateOrderStatusSchema)) body: z.infer<typeof UpdateOrderStatusSchema>,
   ) {
     return this.ordersService.updateOrderStatus(tenantId, id, body);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('invoice:write')
+  async deleteOrder(
+    @CurrentTenantId() tenantId: string,
+    @Param('id') id: string,
+  ) {
+    return this.ordersService.deleteOrder(tenantId, id);
   }
 }
