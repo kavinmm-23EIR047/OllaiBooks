@@ -91,7 +91,7 @@ import {
 import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
 import {
   ItemOptionsModal, SplitPaymentEditor, TablesBoard, DayEndReportModal, BILLING_SHORTCUTS,
-  useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments,
+  useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments, billItemName,
   playNewOrderChime, OptionRowsEditor, optionRowsFrom, optionsFromRows,
   type ConfiguredItem, type ItemOption, type OptionRow, type PaymentPart, type RunningTable,
 } from './restaurant-tools';
@@ -123,6 +123,8 @@ export interface Product {
   variants?: ItemOption[];
   /** What the choose-one options are, e.g. Weight, Flavour, Colour. */
   variantLabel?: string;
+  /** https link to a product photo (shown when online; icon otherwise). */
+  imageUrl?: string;
   /** Optional extras that add to the price, e.g. Cheese +20. */
   addons?: ItemOption[];
 }
@@ -557,8 +559,22 @@ function getCategoryIcon(cat: string) {
   return <Tag size={13} className="text-slate-500" />;
 }
 
+function ProductPhoto({ src, fallback }: { src: string; fallback: React.ReactNode }) {
+  const [failed, setFailed] = React.useState(false);
+  if (failed) return <>{fallback}</>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="pos-product-photo" src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+}
+
 // Product Art Renderer with Multi-Tenant Lucide Icons
 function renderProductCardArt(p: Product) {
+  if (p.imageUrl && /^https:\/\//i.test(p.imageUrl)) {
+    return <ProductPhoto src={p.imageUrl} fallback={renderProductIcon(p)} />;
+  }
+  return renderProductIcon(p);
+}
+
+function renderProductIcon(p: Product) {
   const name = (p.name || '').toLowerCase();
   const cat = (p.category || '').toLowerCase();
 
@@ -898,6 +914,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [newProdExtra, setNewProdExtra] = React.useState('');
   const [newProdVariants, setNewProdVariants] = React.useState<OptionRow[]>([]);
   const [newProdVariantLabel, setNewProdVariantLabel] = React.useState('Weight');
+  const [newProdImage, setNewProdImage] = React.useState('');
   const [newProdAddons, setNewProdAddons] = React.useState<OptionRow[]>([]);
   const [newProdBill, setNewProdBill] = React.useState<Product['purchaseBill']>();
   const [editingProductId, setEditingProductId] = React.useState<string | null>(null);
@@ -1728,7 +1745,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       if (existing) {
         return prev.map(item => item === existing ? { ...item, quantity: item.quantity + step } : item);
       }
-      return [...prev, { productId: p.id, name: p.name, quantity: step, price: p.price, hsn: p.hsn, unit: p.stockUnit || 'pcs' }];
+      return [...prev, { productId: p.id, name: billItemName(p.name, p.weight), quantity: step, price: p.price, hsn: p.hsn, unit: p.stockUnit || 'pcs' }];
     });
   };
 
@@ -2309,6 +2326,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setNewProdExtra('');
     setNewProdVariants([]);
     setNewProdVariantLabel('Weight');
+    setNewProdImage('');
     setNewProdAddons([]);
     setNewProdBill(undefined);
   };
@@ -2328,6 +2346,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setNewProdWeight(product.weight || '');
     setNewProdExtra(product.extra || '');
     setNewProdVariants(optionRowsFrom(product.variants));
+    setNewProdImage(product.imageUrl || '');
     setNewProdVariantLabel(product.variantLabel ?? (product.variants?.length ? '' : 'Weight'));
     setNewProdAddons(optionRowsFrom(product.addons));
     setNewProdBill(product.purchaseBill);
@@ -2350,6 +2369,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       return;
     }
     const variantLabel = variantOptions.length ? (newProdVariantLabel.trim() || undefined) : undefined;
+    const imageUrl = /^https:\/\/\S+$/i.test(newProdImage.trim()) ? newProdImage.trim() : undefined;
+    if (newProdImage.trim() && !imageUrl) {
+      setToast('Photo link must start with https://');
+      return;
+    }
 
     if (editingProductId) {
       const existing = products.find(product => product.id === editingProductId);
@@ -2373,6 +2397,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         extra: newProdExtra.trim() || undefined,
         variants: variantOptions.length ? variantOptions : undefined,
         variantLabel,
+        imageUrl,
         addons: addonOptions.length ? addonOptions : undefined,
         purchaseBill: newProdBill,
       };
@@ -2400,6 +2425,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       weight: newProdWeight.trim() || undefined,
       extra: newProdExtra.trim() || undefined,
       ...(variantOptions.length ? { variants: variantOptions, ...(variantLabel ? { variantLabel } : {}) } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
       ...(addonOptions.length ? { addons: addonOptions } : {}),
       ...(newProdBill ? { purchaseBill: newProdBill } : {}),
       stockMovements: [],
@@ -2582,9 +2608,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   // Export Product Catalog to CSV
   const exportProductsCatalog = () => {
-    const header = ['Name', 'Category', 'Price', 'Unit', 'Weight', 'Option Type', 'Options', 'Add-ons', 'HSN', 'Purchase Date', 'Purchase Price', 'Extra', 'Purchase Bill'];
+    const header = ['Name', 'Category', 'Price', 'Unit', 'Weight', 'Option Type', 'Options', 'Add-ons', 'HSN', 'Purchase Date', 'Purchase Price', 'Extra', 'Image', 'Purchase Bill'];
     const optionText = (options?: ItemOption[]) => (options || []).map(o => `${o.name}:${o.price}`).join('; ');
-    const rows = products.map(p => [p.name, p.category, p.price, p.stockUnit || 'pcs', p.weight || '', p.variants?.length ? p.variantLabel || '' : '', optionText(p.variants), optionText(p.addons), p.hsn || '', p.purchaseDate || '', p.purchasePrice || 0, p.extra || '', p.purchaseBill?.name || '']);
+    const rows = products.map(p => [p.name, p.category, p.price, p.stockUnit || 'pcs', p.weight || '', p.variants?.length ? p.variantLabel || '' : '', optionText(p.variants), optionText(p.addons), p.hsn || '', p.purchaseDate || '', p.purchasePrice || 0, p.extra || '', p.imageUrl || '', p.purchaseBill?.name || '']);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
     download(`olaibooks-catalog-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Products catalogue exported to CSV');
@@ -2674,6 +2700,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       weight: row.weight ? row.weight.trim() : undefined,
       extra: row.extra ? row.extra.trim() : undefined,
       tracksStock: false,
+      ...(row.imageUrl ? { imageUrl: row.imageUrl } : {}),
       ...(row.variants?.length ? { variants: row.variants, ...(row.variantLabel ? { variantLabel: row.variantLabel } : {}) } : {}),
       ...(row.addons?.length ? { addons: row.addons } : {}),
       stockMovements: [],
@@ -2701,6 +2728,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         weight: product.weight ?? existing.weight,
         extra: product.extra ?? existing.extra,
         stockUnit: product.stockUnit || existing.stockUnit,
+        imageUrl: product.imageUrl ?? existing.imageUrl,
       });
     }
     const skipped = importedProducts.length - newProducts.length - updates.size;
@@ -7393,6 +7421,24 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </label>
               </div>
 
+              {(() => {
+                // Same category usually means the same choices (all birthday cakes: 500g–3kg).
+                const key = newProdCategory.trim().toLowerCase();
+                const template = !newProdVariants.length && key
+                  ? products.find(p => p.id !== editingProductId && !p.isArchived && p.category.trim().toLowerCase() === key && p.variants?.length)
+                  : undefined;
+                if (!template?.variants) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => { setNewProdVariants(optionRowsFrom(template.variants)); setNewProdVariantLabel(template.variantLabel || ''); }}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-dashed border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-3 py-2 text-left text-xs font-semibold text-[var(--brand-blue-hover)] hover:border-[var(--brand-blue)]"
+                  >
+                    <span>Use {newProdCategory.trim()} {(template.variantLabel || 'option').toLowerCase()}s like “{template.name}”</span>
+                    <span className="font-normal text-slate-500">{template.variants.slice(0, 3).map(v => v.name).join(', ')}{template.variants.length > 3 ? ` +${template.variants.length - 3}` : ''}</span>
+                  </button>
+                );
+              })()}
               <OptionRowsEditor
                 title="Options that change the price"
                 hint="Cashier picks one at billing, e.g. 500g / 1kg or a flavour"
@@ -7412,6 +7458,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 namePlaceholder="e.g. Message on cake"
                 pricePrefix="+₹"
               />
+
+              <label className="block font-semibold text-slate-700">
+                Photo link <span className="font-normal text-slate-400">(optional · https://… shows on the billing tile when online)</span>
+                <div className="mt-1 flex items-center gap-2">
+                  {/^https:\/\/\S+$/i.test(newProdImage.trim()) && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={newProdImage.trim()} alt="" className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover" referrerPolicy="no-referrer" />
+                  )}
+                  <input value={newProdImage} onChange={e => setNewProdImage(e.target.value)} placeholder="https://res.cloudinary.com/…/cake.webp" inputMode="url" className="w-full rounded-lg border border-slate-300 p-2.5 text-xs font-normal text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
+                </div>
+              </label>
 
               <label className="block font-semibold text-slate-700">
                 Extra details

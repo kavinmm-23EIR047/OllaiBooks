@@ -19,6 +19,8 @@ export interface ParsedCatalogRow {
   variantLabel?: string;
   /** Extras added on top, e.g. Candles:30. */
   addons?: Array<{ name: string; price: number }>;
+  /** https link to the product photo. */
+  imageUrl?: string;
 }
 
 export interface CatalogImportParseResult {
@@ -79,6 +81,7 @@ const EXTRA_KEYS = ['extra', 'extradetails', 'notes', 'remarks', 'sku', 'barcode
 const OPTION_KEYS = ['options', 'variants', 'optionprices', 'variantprices', 'weightprices', 'sizes'];
 const OPTION_TYPE_KEYS = ['optiontype', 'variantlabel', 'variantname', 'variantbasedon', 'variantby'];
 const ADDON_KEYS = ['addons', 'addon', 'extras'];
+const IMAGE_KEYS = ['image', 'imageurl', 'photo', 'photourl', 'picture', 'imagelink'];
 
 /** "500g:690; 1kg:1380" or "500g=690, 1kg=1380" → [{ name, price }]. Bad parts are skipped. */
 export function parseOptionList(raw: string | undefined): Array<{ name: string; price: number }> {
@@ -113,6 +116,8 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
   const variants = parseOptionList(firstNonEmpty(row, OPTION_KEYS));
   const variantLabel = firstNonEmpty(row, OPTION_TYPE_KEYS) || undefined;
   const addons = parseOptionList(firstNonEmpty(row, ADDON_KEYS));
+  const rawImage = firstNonEmpty(row, IMAGE_KEYS);
+  const imageUrl = /^https:\/\/\S+$/i.test(rawImage) ? rawImage : undefined;
 
   const price = variants.length && !parseNumberValue(rawPrice, 0) ? variants[0].price : parseNumberValue(rawPrice, 0);
   const { stock, unit } = extractStockAndUnit(rawStock, rawUnit);
@@ -133,6 +138,7 @@ export function mapRecordToCatalogRow(row: Record<string, string>, index: number
     hsn,
     ...(variants.length ? { variants, ...(variantLabel ? { variantLabel } : {}) } : {}),
     ...(addons.length ? { addons } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
   };
 }
 
@@ -149,10 +155,12 @@ export function parseCsvRecords(text: string): Record<string, string>[] {
   for (let i = 0; i < cleanText.length; i++) {
     const char = cleanText[i];
     if (char === '"') {
+      // Keep the quotes: parseRow below needs them so commas inside a quoted cell stay in that cell.
       if (inQuotes && cleanText[i + 1] === '"') {
-        current += '"';
+        current += '""';
         i++;
       } else {
+        current += '"';
         inQuotes = !inQuotes;
       }
     } else if ((char === '\r' || char === '\n') && !inQuotes) {

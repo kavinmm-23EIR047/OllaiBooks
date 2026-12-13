@@ -3913,3 +3913,8 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
 .pos-opt-summary span b { font-weight: 700; color: var(--ink, #0f172a); }
 .pos-opt-summary span.more { background: #f1f5f9; border-color: #e2e8f0; color: #475569; }
 @media (max-width: 480px) { .pos-opt-row { grid-template-columns: minmax(0, 1fr) 96px 30px; } .pos-opt-move { display: none; } }
+
+/* Product photos (from the imported image link) fill the tile art box */
+.pos-product-art { position: relative; overflow: hidden; }
+.pos-product-art > .pos-product-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.pos-product-art > i, .pos-product-art > .pos-card-qty-badge { z-index: 1; }

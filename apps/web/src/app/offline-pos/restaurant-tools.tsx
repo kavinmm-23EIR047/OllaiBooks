@@ -46,6 +46,14 @@ export function formatOptions(options?: ItemOption[]) {
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
+/** Adds a single-size weight to the bill name ("Choco Fudge 130g") unless the name already has it. */
+export function billItemName(name: string, weight?: string) {
+  const w = (weight || '').trim();
+  if (!w || w.length > 12) return name;
+  const squash = (v: string) => v.toLowerCase().replace(/\s+/g, '');
+  return squash(name).includes(squash(w)) ? name : `${name} ${w}`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Option rows editor (product form): Weight / Flavour / Size / Colour */
 /* ------------------------------------------------------------------ */
@@ -210,7 +218,7 @@ export function ItemOptionsModal({
   onAdd,
   onClose,
 }: {
-  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string };
+  product: { name: string; price: number; variants?: ItemOption[]; addons?: ItemOption[]; variantLabel?: string; weight?: string };
   money: (value: number) => string;
   onAdd: (item: ConfiguredItem) => void;
   onClose: () => void;
@@ -225,8 +233,10 @@ export function ItemOptionsModal({
   const variant = variants[variantIndex];
   const chosenAddons = addons.filter((_, index) => picked.has(index));
   const unitPrice = round2((variant ? variant.price : product.price) + chosenAddons.reduce((sum, a) => sum + a.price, 0));
+  // e.g. "Sweetheart 250g (Choco Truffle)" or "Black Forest (1kg)": the bill shows exactly what was sold.
+  const baseName = billItemName(product.name, product.variantLabel === 'Weight' ? undefined : product.weight);
   const displayName = [
-    variant ? `${product.name} (${variant.name})` : product.name,
+    variant ? `${baseName} (${variant.name})` : baseName,
     ...chosenAddons.map((a) => `+ ${a.name}`),
   ].join(' ');
 
