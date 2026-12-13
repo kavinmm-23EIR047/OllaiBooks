@@ -156,6 +156,8 @@ export interface Sale {
   discount: number;
   taxRate: number;
   gst: number;
+  deliveryCharge?: number;
+  convenienceFee?: number;
   total: number;
   paid: number;
   advanceAmount?: number;
@@ -2042,6 +2044,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         discount: printable.discount,
         taxRate: printable.taxRate,
         gst: printable.gst,
+        ...(printable.taxInclusive ? { taxInclusive: true } : {}),
+        ...(printable.deliveryCharge ? { deliveryCharge: printable.deliveryCharge } : {}),
+        ...(printable.convenienceFee ? { convenienceFee: printable.convenienceFee } : {}),
+        ...(printable.deliveryDate ? { deliveryDate: printable.deliveryDate } : {}),
         total,
         paid: printable.paid ? total : 0,
         method: printable.method,
