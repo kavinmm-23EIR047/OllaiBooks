@@ -175,10 +175,10 @@ function LoginFormContent() {
         await clearSavedLogin(emailInput);
       }
       
-      // Respect safe internal ?next= route (e.g. /web-offline), otherwise open counter in native app or CRM in browser.
+      // Respect safe internal ?next= route (e.g. /web-offline), otherwise open counter POS.
       const nextParam = searchParams.get('next');
       const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
-      router.replace(safeNext || (nativeApp ? '/offline-pos' : '/dashboard'));
+      router.replace(safeNext || (nativeApp ? '/offline-pos' : '/web-offline'));
     } catch (reason: any) {
       setError(reason.message || 'Could not reach the billing API.');
     } finally {
@@ -229,12 +229,12 @@ function LoginFormContent() {
           </span>
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'login' ? (nativeApp ? 'Sign in to OlaiBooks' : 'Sign in to your CRM') : 'Create a business workspace'}
+          {mode === 'login' ? 'Sign in to OlaiBooks' : 'Start your 15-day free trial'}
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {mode === 'login'
-            ? (nativeApp ? 'Billing works with or without internet. Your bills sync when you’re online.' : 'Access your sales pipeline, autonomous billing & AI telephonic agents.')
-            : 'Create your business account with a business name, email, and password. Your administrator manages subscription access.'}
+            ? 'Billing works with or without internet. Your bills sync when you’re online.'
+            : 'Create your business account for a 15-day free trial of OlaiBooks Offline POS. Your administrator manages subscription access.'}
         </p>
       </div>
 
@@ -387,8 +387,8 @@ function LoginFormContent() {
           {busy
             ? 'Authenticating Workspace…'
             : mode === 'login'
-            ? (nativeApp ? 'Sign in' : 'Sign in to CRM Workspace')
-            : 'Create Workspace & Launch CRM'}
+            ? (nativeApp ? 'Sign in' : 'Sign in to Offline POS')
+            : 'Start 15-Day Free Trial'}
         </button>
       </form>
 

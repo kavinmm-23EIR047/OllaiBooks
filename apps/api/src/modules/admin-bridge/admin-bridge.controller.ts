@@ -69,7 +69,7 @@ const CreateCustomerSchema = z.object({
 }).strict();
 const UpdateSubscriptionSchema = z.object({
   planCode: z.string().trim().min(2).max(40),
-  status: z.enum(['ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID']),
+  status: z.enum(['TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID']),
   periodDays: z.number().int().min(1).max(366).optional(),
 }).strict();
 const UpdateLoginSchema = z.object({
@@ -199,12 +199,40 @@ export class AdminBridgeController {
   }
 
   private async ensureDefaultPlans() {
-    const plans = [
-      { code: 'STARTER', name: 'Starter', description: 'Essential billing and customer management', tier: 'STARTER' as const, priceMonthly: 999, priceAnnual: 9990, maxWebsites: 1, maxInvoicesMonthly: 500, maxWhatsAppMonthly: 1000, maxEmailsMonthly: 2000, maxVoiceMinutesMonthly: 0, maxStaff: 2, aiAssistant: false, voiceAgent: false, customBranding: false, advancedAnalytics: false },
-      { code: 'GROWTH', name: 'Growth', description: 'Connected orders, WhatsApp and automations', tier: 'GROWTH' as const, priceMonthly: 2499, priceAnnual: 24990, maxWebsites: 3, maxInvoicesMonthly: 2500, maxWhatsAppMonthly: 5000, maxEmailsMonthly: 10000, maxVoiceMinutesMonthly: 0, maxStaff: 10, aiAssistant: true, voiceAgent: false, customBranding: false, advancedAnalytics: true },
-      { code: 'BUSINESS_AI', name: 'Business AI', description: 'Advanced AI, voice and analytics tools', tier: 'BUSINESS_AI' as const, priceMonthly: 4999, priceAnnual: 49990, maxWebsites: 100, maxInvoicesMonthly: 50000, maxWhatsAppMonthly: 50000, maxEmailsMonthly: 50000, maxVoiceMinutesMonthly: 300, maxStaff: 100, aiAssistant: true, voiceAgent: true, customBranding: true, advancedAnalytics: true },
-    ];
-    for (const plan of plans) await this.prisma.subscriptionPlan.upsert({ where: { code: plan.code }, create: plan, update: {} });
+    await this.prisma.subscriptionPlan.upsert({
+      where: { code: 'STARTER' },
+      create: {
+        code: 'STARTER',
+        name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
+        description: '₹7,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
+        tier: 'STARTER',
+        priceMonthly: 1200,
+        priceAnnual: 14400,
+        maxWebsites: 1,
+        maxInvoicesMonthly: 50000,
+        maxWhatsAppMonthly: 1000,
+        maxEmailsMonthly: 2000,
+        maxVoiceMinutesMonthly: 0,
+        maxStaff: 5,
+        aiAssistant: false,
+        voiceAgent: false,
+        customBranding: true,
+        advancedAnalytics: true,
+        isActive: true,
+      },
+      update: {
+        name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
+        description: '₹7,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
+        priceMonthly: 1200,
+        priceAnnual: 14400,
+        isActive: true,
+      },
+    });
+    // Legacy web CRM tiers remain hidden so only Offline POS pricing is active.
+    await this.prisma.subscriptionPlan.updateMany({
+      where: { code: { in: ['GROWTH', 'BUSINESS_AI'] } },
+      data: { isActive: false },
+    });
   }
 
   @Get('overview')
@@ -297,7 +325,8 @@ export class AdminBridgeController {
     const slugBase = businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'business';
     const slug = `${slugBase}-${randomBytes(3).toString('hex')}`;
     const now = new Date();
-    const periodEnd = new Date(now.getTime() + Math.max(1, Math.min(366, body.periodDays || 30)) * 86400000);
+    const periodDays = Math.max(1, Math.min(366, body.periodDays || 15));
+    const periodEnd = new Date(now.getTime() + periodDays * 86400000);
     const passwordHash = await bcrypt.hash(password, 12);
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -308,7 +337,7 @@ export class AdminBridgeController {
           ...(body.appConfig ? { appConfig: body.appConfig as Prisma.InputJsonValue } : {}),
           businessProfile: { create: { legalName: businessName, tradeName: businessName, email, phone: body.phone?.trim() || '', streetAddress: '', city: '', state: '', postalCode: '', invoicePrefix: 'INV-', invoiceNextNumber: 1001 } },
           members: { create: { userId: user.id, role: 'OWNER', permissions: ['*'] } },
-          subscriptions: { create: { planId: plan.id, status: 'ACTIVE', billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } },
+          subscriptions: { create: { planId: plan.id, status: periodDays <= 15 ? 'TRIALING' : 'ACTIVE', billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } },
         },
       });
       return { tenantId: tenant.id, tenantName: tenant.name, slug: tenant.slug, customerEmail: user.email, plan: plan.name, periodEnd };
@@ -325,7 +354,7 @@ export class AdminBridgeController {
     @Headers('authorization') authHeader?: string,
   ) {
     await this.verifyAdminAccess(providedKey, authHeader);
-    if (!['ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].includes(body.status)) throw new ForbiddenException('Invalid subscription status');
+    if (!['TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].includes(body.status)) throw new ForbiddenException('Invalid subscription status');
     const plan = await this.prisma.subscriptionPlan.findFirst({ where: { code: body.planCode, isActive: true } });
     if (!plan) throw new NotFoundException('Choose an active subscription plan');
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });

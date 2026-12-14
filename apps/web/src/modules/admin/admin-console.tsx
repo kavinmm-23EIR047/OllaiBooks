@@ -851,7 +851,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
   const [subForm, setSubForm] = React.useState({ planCode: 'STARTER', status: 'ACTIVE', periodDays: 30 });
   const [createOpen, setCreateOpen] = React.useState(false);
   const [deletingTenantId, setDeletingTenantId] = React.useState<string | null>(null);
-  const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30, category: 'general' as BusinessCategoryPreset });
+  const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 15, category: 'general' as BusinessCategoryPreset });
 
   const saveSub = async () => {
     try {
@@ -886,7 +886,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
         body: JSON.stringify({ ...rest, phone: c.phone || undefined, appConfig: defaultConfigForCategory(category) }),
       });
       notify('success', 'Business created', `${c.businessName} (${BUSINESS_CATEGORY_PRESETS[c.category].title}) can sign in with ${c.email}.`);
-      setCreateOpen(false); setC({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30, category: 'general' });
+      setCreateOpen(false); setC({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 15, category: 'general' });
       await reload();
     } catch (e) { notify('error', 'Couldn’t create business', (e as Error).message); }
   };
@@ -903,12 +903,12 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
               <td className="px-4 py-2.5"><div className="font-semibold">{tn.name}</div><div className="text-[12px] text-silver-600">{tn.slug}</div></td>
               <td className="px-4 py-2.5 text-[12px]">{owner ? <>{owner.firstName} {owner.lastName}<div className="text-silver-500">{owner.email}</div></> : '—'}</td>
               <td className="px-4 py-2.5">{sub ? <Pill tone="blue">{sub.plan?.name}</Pill> : <Pill>None</Pill>}</td>
-              <td className="px-4 py-2.5">{tn.isSuspended ? <Pill tone="red">Suspended</Pill> : sub ? <Pill tone={sub.status === 'ACTIVE' ? 'green' : 'amber'}>{sub.status}</Pill> : '—'}</td>
+              <td className="px-4 py-2.5">{tn.isSuspended ? <Pill tone="red">Suspended</Pill> : sub ? <Pill tone={sub.status === 'ACTIVE' ? 'green' : sub.status === 'TRIALING' ? 'blue' : 'amber'}>{sub.status === 'TRIALING' ? '15-Day Trial' : sub.status}</Pill> : '—'}</td>
               <td className="px-4 py-2.5 text-[12px]">{sub ? <><div>{new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div><div className={daysLeft !== null && daysLeft < 7 ? 'font-semibold text-rose-600' : 'text-silver-500'}>{daysLeft !== null && daysLeft < 0 ? 'Expired' : `${daysLeft} days left`}</div></> : '—'}</td>
               <td className="px-4 py-2.5 text-[12px] text-silver-600">{tn._count?.invoices ?? 0} invoices · {tn._count?.customers ?? 0} customers</td>
               <td className="px-4 py-2.5 text-right">
                 <div className="flex justify-end gap-1.5">
-                  <Btn className="h-8" onClick={() => { setEdit(tn); setSubForm({ planCode: sub?.plan?.code || plans[0]?.code || 'STARTER', status: sub?.status === 'TRIALING' ? 'ACTIVE' : sub?.status || 'ACTIVE', periodDays: 30 }); }}>Edit plan</Btn>
+                  <Btn className="h-8" onClick={() => { setEdit(tn); setSubForm({ planCode: plans.some((p) => p.code === sub?.plan?.code) ? sub.plan.code : (plans[0]?.code || 'STARTER'), status: sub?.status || 'ACTIVE', periodDays: 30 }); }}>Edit plan</Btn>
                   <Btn className="h-8" variant={tn.isSuspended ? 'secondary' : 'danger'} onClick={() => void toggle(tn)}>{tn.isSuspended ? 'Reactivate' : 'Suspend'}</Btn>
                   <Btn className="h-8" variant="danger" disabled={deletingTenantId === tn.id} onClick={() => void removeTenant(tn)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
                 </div>
@@ -921,9 +921,9 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
       <SidePanel open={Boolean(edit)} onClose={() => setEdit(null)} title={edit?.name} subtitle="Change plan or extend the subscription" footer={<><Btn onClick={() => setEdit(null)}>Cancel</Btn><Btn variant="primary" onClick={() => void saveSub()}>Save</Btn></>}>
         <div className="space-y-3 rounded-xl border border-silver-200 bg-white p-4 shadow-sm">
           <Field label="Plan"><select className={inputCls} value={subForm.planCode} onChange={(e) => setSubForm({ ...subForm, planCode: e.target.value })}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name} · ₹{Number(p.priceMonthly).toLocaleString('en-IN')}/month</option>)}</select></Field>
-          <Field label="Status"><select className={inputCls} value={subForm.status} onChange={(e) => setSubForm({ ...subForm, status: e.target.value })}>{['ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].map((s) => <option key={s}>{s}</option>)}</select></Field>
-          <Field label="Valid for (days from today)" hint="The member’s offline app access also follows this date."><input className={inputCls} type="number" min={1} max={366} value={subForm.periodDays} onChange={(e) => setSubForm({ ...subForm, periodDays: Number(e.target.value) })} /></Field>
-          <div className="flex flex-wrap gap-1.5">{[30, 90, 180, 365].map((d) => <button key={d} type="button" onClick={() => setSubForm({ ...subForm, periodDays: d })} className={cn('rounded-full px-3 py-1 text-[12px] font-semibold ring-1', subForm.periodDays === d ? 'bg-blue-600 text-white ring-blue-600' : 'ring-silver-300 hover:bg-silver-50')}>{d === 365 ? '1 year' : `${d} days`}</button>)}</div>
+          <Field label="Status"><select className={inputCls} value={subForm.status} onChange={(e) => setSubForm({ ...subForm, status: e.target.value })}>{['TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].map((s) => <option key={s}>{s}</option>)}</select></Field>
+          <Field label="Valid for (days from today)" hint="First 15 days = Free trial · Then ₹7,000 Offline POS setup + ₹1,200/month maintenance."><input className={inputCls} type="number" min={1} max={366} value={subForm.periodDays} onChange={(e) => setSubForm({ ...subForm, periodDays: Number(e.target.value) })} /></Field>
+          <div className="flex flex-wrap gap-1.5">{[15, 30, 90, 180, 365].map((d) => <button key={d} type="button" onClick={() => setSubForm({ ...subForm, periodDays: d })} className={cn('rounded-full px-3 py-1 text-[12px] font-semibold ring-1', subForm.periodDays === d ? 'bg-blue-600 text-white ring-blue-600' : 'ring-silver-300 hover:bg-silver-50')}>{d === 15 ? '15-day trial' : d === 365 ? '1 year' : `${d} days`}</button>)}</div>
         </div>
       </SidePanel>
 
@@ -943,7 +943,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
             </select>
           </Field>
           <Field label="Plan"><select className={inputCls} value={c.planCode} onChange={(e) => setC({ ...c, planCode: e.target.value })}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select></Field>
-          <Field label="Days"><input className={inputCls} type="number" min={1} max={366} value={c.periodDays} onChange={(e) => setC({ ...c, periodDays: Number(e.target.value) })} /></Field>
+          <Field label="Days (15 = free trial)"><input className={inputCls} type="number" min={1} max={366} value={c.periodDays} onChange={(e) => setC({ ...c, periodDays: Number(e.target.value) })} /></Field>
         </div>
       </SidePanel>
     </SectionCard>

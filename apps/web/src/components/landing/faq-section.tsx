@@ -8,9 +8,9 @@ export function FaqSection() {
 
   const faqs = [
     {
-      question: 'How do I access the CRM after signing in?',
+      question: 'How does OlaiBooks Offline POS pricing work?',
       answer:
-        'When you click "Sign In to CRM" or "Get Started Free", you enter your business credentials. Once authenticated, OlaiBooks immediately routes you straight into the full CRM workspace (/dashboard). There you can manage deals, dispatch invoices, monitor real-time cash flow, configure AI telephony bots, and track customer payments.',
+        'You start with a completely free 15-day trial with no credit card required. After the trial, the Offline POS setup & license is ₹7,000 one-time, plus ₹1,200 per month for ongoing maintenance, software updates, and cloud backup support.',
     },
     {
       question: 'How fast does OlaiBooks generate and send an invoice?',
@@ -33,9 +33,9 @@ export function FaqSection() {
         'Yes. OlaiBooks connects smoothly with your physical store POS and online website. When an order comes in, OlaiBooks immediately creates the GST invoice and updates your inventory automatically. We also integrate out of the box with Razorpay, BillDesk, Stripe, Cashfree, and UPI.',
     },
     {
-      question: 'Can I test OlaiBooks before committing?',
+      question: 'Can I test OlaiBooks before paying?',
       answer:
-        'Absolutely. You can sign up for a 14-day free trial with no credit card required. You get complete access to the CRM, smart invoicing engine, visual automations, and AI copilot right out of the box.',
+        'Absolutely. Your first 15 days are completely free with no credit card required. Try billing, thermal/A4 GST receipts, stock tracking, and Setting Cloud Postgres backup before choosing the ₹7,000 setup + ₹1,200/month maintenance plan.',
     },
   ];
 

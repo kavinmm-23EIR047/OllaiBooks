@@ -30,7 +30,7 @@ export function HeroSection() {
             <span className="font-bold">OlaiBooks</span>
             <span className="hidden sm:inline text-slate-300">|</span>
             <span className="hidden sm:inline text-slate-600 dark:text-slate-300">
-              Smart GST Invoicing, Offline POS &amp; Automated CRM
+              Smart GST Invoicing &amp; Offline POS · 15-Day Free Trial
             </span>
           </div>
         </div>
@@ -38,7 +38,7 @@ export function HeroSection() {
         {/* Main Hero Copy */}
         <div className="mx-auto mt-6 max-w-4xl text-center">
           <h1 className="text-3xl font-black tracking-tight text-slate-950 sm:text-5xl lg:text-[54px] lg:leading-[1.1] dark:text-white">
-            Billing, Accounting &amp; CRM Built for{' '}
+            GST Billing &amp; Offline POS Built for{' '}
             <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
               Effortless Speed
             </span>
@@ -66,10 +66,10 @@ export function HeroSection() {
           <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4">
             {isLoggedIn ? (
               <Link
-                href="/dashboard"
+                href="/web-offline"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
               >
-                <span>Enter CRM Workspace</span>
+                <span>Open Offline POS</span>
                 <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
               </Link>
             ) : (
@@ -78,7 +78,7 @@ export function HeroSection() {
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
               >
                 <Sparkles className="h-4 w-4 text-sky-200" />
-                <span>Start 14-Day Free Trial</span>
+                <span>Start 15-Day Free Trial</span>
                 <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
               </Link>
             )}

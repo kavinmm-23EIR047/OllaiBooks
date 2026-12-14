@@ -3889,17 +3889,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             {shop.name} <span>/</span> <b>{navItems.find(n => n.id === navIdFor(tab))?.label}</b>
           </div>
 
-          {webMode && (
-            <button
-              type="button"
-              onClick={() => router.push('/dashboard')}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 whitespace-nowrap"
-              title="Return to main web CRM dashboard"
-            >
-              <ChevronLeft size={15} /> Dashboard
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setNativeModalOpen(true)}

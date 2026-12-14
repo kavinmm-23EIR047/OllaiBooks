@@ -208,13 +208,13 @@ export function FeaturesShowcase() {
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-blue-200">
-                UNIFIED ENTERPRISE WORKSPACE
+                UNIFIED STORE BILLING
               </span>
               <h3 className="mt-1 text-2xl font-bold">
-                Run Your Entire Business From A Single Cockpit
+                Run Your Store Billing With or Without Internet
               </h3>
               <p className="mt-1 text-sm text-blue-100 max-w-xl">
-                Log into OlaiBooks and access invoicing, CRM pipelines, AI voice telephony, and multi-tenant management without tab-switching.
+                Start your 15-day free trial of OlaiBooks Offline POS on Windows, Android, or Web — print GST receipts, track stock, and sync securely to your own Setting Cloud database.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
@@ -222,14 +222,14 @@ export function FeaturesShowcase() {
                 href="/login?mode=register"
                 className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-blue-700 shadow-md hover:bg-blue-50 active:scale-95 transition-all"
               >
-                <span>Start Free Trial</span>
+                <span>Start 15-Day Free Trial</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                href="/login"
+                href="/web-offline"
                 className="inline-flex items-center gap-2 rounded-xl border border-blue-400/80 bg-blue-700/50 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 active:scale-95 transition-all"
               >
-                <span>Access CRM Workspace</span>
+                <span>Open Offline POS</span>
               </Link>
             </div>
           </div>
