@@ -303,6 +303,7 @@ export function IntegrationsPanel({
             const conn = getConnectionMeta(site);
             const verifiedAt = site.lastVerifiedAt || site.lastSyncAt || site.lastWebhookAt;
             const pingUrl = site.pingUrl || (site.webhookUrl ? `${site.webhookUrl}/ping` : '');
+            const unresolvedFailedCount = conn.tone === 'ok' ? 0 : (site.failedEventsCount ?? 0);
             return (
             <div key={site.id} className="pos-data-card pos-int-site">
               <div className="pos-data-heading">
@@ -317,7 +318,7 @@ export function IntegrationsPanel({
                   <div><span>Orders received</span><b>{site._count?.orders ?? site.totalOrdersSynced ?? 0}</b></div>
                   <div><span>Last verified</span><b>{verifiedAt ? new Date(verifiedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not verified'}</b></div>
                   <div><span>Last order</span><b>{site.lastWebhookAt ? new Date(site.lastWebhookAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not yet'}</b></div>
-                  <div><span>Failed</span><b className={site.failedEventsCount ? 'text-rose-600' : ''}>{site.failedEventsCount ?? 0}</b></div>
+                  <div><span>Failed</span><b className={unresolvedFailedCount ? 'text-rose-600' : ''}>{unresolvedFailedCount}</b></div>
                 </div>
                 {conn.tone === 'warn' && !site.lastError && (
                   <p className="pos-int-alert warn"><AlertCircle size={14} /> Not verified yet — no signed ping or order has reached OlaiBooks from this website. Send a signed POST to the Ping URL (or place a test order), then click Check status.</p>
