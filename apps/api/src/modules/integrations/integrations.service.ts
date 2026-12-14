@@ -105,6 +105,7 @@ export class IntegrationsService {
     }
     return {
       ...website,
+      failedEventsCount: hasUnresolvedFailure ? website.failedEventsCount : 0,
       webhookUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}`,
       pingUrl: `${baseUrl}/api/v1/integrations/webhooks/${website.id}/ping`,
       connectionState,
@@ -219,7 +220,7 @@ export class IntegrationsService {
     const checkedAt = new Date();
     await this.prisma.connectedWebsite.update({
       where: { id: website.id },
-      data: { lastSyncAt: checkedAt },
+      data: { lastSyncAt: checkedAt, failedEventsCount: 0 },
     });
     if (this.prisma.auditLog?.create) {
       await this.prisma.auditLog
@@ -254,8 +255,22 @@ export class IntegrationsService {
     const eventKey = `${website.id}:${payload.eventId || `order:${payload.externalOrderId}`}`;
     const duplicate = await this.prisma.webhookEvent.findUnique({ where: { idempotencyKey: eventKey } });
     if (duplicate) {
-      this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
-      return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
+      const existingOrder = this.prisma.order?.findFirst
+        ? await this.prisma.order.findFirst({
+            where: {
+              websiteId: website.id,
+              ...(duplicate.externalEventId ? { id: duplicate.externalEventId } : { externalOrderId: payload.externalOrderId }),
+            },
+            select: { id: true },
+          })
+        : { id: duplicate.externalEventId };
+      if (existingOrder) {
+        this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
+        return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
+      }
+      if (duplicate.id && this.prisma.webhookEvent?.delete) {
+        await this.prisma.webhookEvent.delete({ where: { id: duplicate.id } }).catch(() => undefined);
+      }
     }
 
     try {
@@ -413,7 +428,7 @@ export class IntegrationsService {
           });
           await tx.connectedWebsite.update({
             where: { id: website.id },
-            data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), totalOrdersSynced: { increment: 1 } },
+            data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), totalOrdersSynced: { increment: 1 }, failedEventsCount: 0 },
           });
           await tx.auditLog.create({
             data: { tenantId: website.tenantId, action: 'WEB_ORDER_IMPORTED', entityType: 'order', entityId: order.id, details: { websiteId: website.id, externalOrderId: payload.externalOrderId, warnings } },
@@ -457,7 +472,7 @@ export class IntegrationsService {
         });
         await tx.connectedWebsite.update({
           where: { id: website.id },
-          data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), totalOrdersSynced: { increment: 1 } },
+          data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), totalOrdersSynced: { increment: 1 }, failedEventsCount: 0 },
         });
         await tx.auditLog.create({
           data: {

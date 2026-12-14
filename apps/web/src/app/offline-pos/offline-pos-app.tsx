@@ -3346,6 +3346,26 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (cloudBusy !== 'idle') return;
     setCloudBusy('backup');
     try {
+      const api = getDesktopBridge()?.cloudDb;
+      if (api) {
+        const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
+        if (pulled?.ok && pulled.data) {
+          const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = pulled.data;
+          const localSaleIds = new Set(sales.map((s) => s.id));
+          const localProdIds = new Set(products.map((p) => p.id));
+          const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
+            || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
+            || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || Boolean(settings)));
+          if (hasIncoming) {
+            mergeRemoteCopy(
+              { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+              (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
+              true,
+              'Setting Cloud',
+            );
+          }
+        }
+      }
       const ok = await pushToOwnDatabase(true);
       if (ok) recordAudit('sync.success', 'Setting Cloud backup: sales, invoices, reports & workspace synced compressed');
     } finally {
@@ -3471,11 +3491,28 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       setCloudDbInput('');
       setShop((prev) => ({ ...prev, cloudStorage: 'cloud', cloudSync: prev.cloudSync || 'manual' }));
       recordAudit('settings.updated', `Cloud database connected (${result.host})`);
+      const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
+      if (pulled?.ok && pulled.data) {
+        const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = pulled.data;
+        const localSaleIds = new Set(sales.map((s) => s.id));
+        const localProdIds = new Set(products.map((p) => p.id));
+        const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
+          || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
+          || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || Boolean(settings)));
+        if (hasIncoming) {
+          mergeRemoteCopy(
+            { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+            (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
+            true,
+            'Setting Cloud',
+          );
+        }
+      }
       if (syncMode === 'auto') {
-        notify('success', 'Database connected', `${result.host} · compressing & syncing your data now…`);
+        notify('success', 'Database connected', `${result.host} · syncing your data now…`);
         await pushToOwnDatabase(true);
       } else {
-        notify('success', 'Database connected (Manual sync)', `${result.host} · click "Sync now" whenever you want to upload.`);
+        notify('success', 'Database connected', `${result.host} · synced existing database records. Click "Sync now" anytime to upload changes.`);
       }
     } catch (error) {
       notify('error', 'Could not connect', error instanceof Error ? error.message : 'Check the connection string.');
