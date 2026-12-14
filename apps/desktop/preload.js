@@ -34,6 +34,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUpdateStatus: () => ipcRenderer.invoke('ob:get-update-status'),
   checkForUpdates: () => ipcRenderer.invoke('ob:check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('ob:install-update'),
+  getZoom: () => ipcRenderer.invoke('ob:get-zoom'),
+  setZoom: (factor) => ipcRenderer.invoke('ob:set-zoom', Number(factor || 1)),
+  onZoomChanged: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, factor) => callback(factor);
+    ipcRenderer.on('ob:zoom-changed', handler);
+    return () => ipcRenderer.removeListener('ob:zoom-changed', handler);
+  },
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, state) => callback(state);

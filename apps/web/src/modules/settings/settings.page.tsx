@@ -35,18 +35,15 @@ export function SettingsPage() {
       })
       .catch((reason) => setError(reason.message));
 
-    Promise.allSettled([
-      ApiClient.get<{ data: any }>('/offline-pos/snapshot'),
-      loadOfflinePosData(),
-    ]).then(([snapRes, localRes]) => {
-      const remoteSeries = snapRes.status === 'fulfilled' ? snapRes.value?.data?.shop?.billSeries : undefined;
-      const localSeries = localRes.status === 'fulfilled' ? (localRes.value?.data?.shop as any)?.billSeries : undefined;
-      const active = (remoteSeries || localSeries) as BillSeries | undefined;
-      if (active && typeof active.format === 'string') {
-        setBillSeries({ ...DEFAULT_BILL_SERIES, ...active });
-        if (active.startNext) setBillStartNextInput(String(active.startNext));
-      }
-    }).catch(() => undefined);
+    loadOfflinePosData()
+      .then((localRes) => {
+        const active = (localRes?.data?.shop as any)?.billSeries as BillSeries | undefined;
+        if (active && typeof active.format === 'string') {
+          setBillSeries({ ...DEFAULT_BILL_SERIES, ...active });
+          if (active.startNext) setBillStartNextInput(String(active.startNext));
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   // Autonomous Agent Listeners for Settings & GST Configuration
@@ -102,18 +99,12 @@ export function SettingsPage() {
       };
       setBillSeries(normalizedSeries);
 
-      // Keep POS bill numbering (April 1 reset + continue number) synced to snapshot & local vault
-      const snap = await ApiClient.get<{ data: any }>('/offline-pos/snapshot').catch(() => null);
-      const existingShop = snap?.data?.shop && typeof snap.data.shop === 'object' ? snap.data.shop : {};
-      await ApiClient.put('/offline-pos/snapshot', {
-        data: { shop: { ...existingShop, billSeries: normalizedSeries } },
-        updatedAt: new Date().toISOString(),
-      }).catch(() => undefined);
+      // Keep POS bill numbering (April 1 reset + continue number) in local device vault (synced only to Setting Cloud Postgres)
       const local = await loadOfflinePosData().catch(() => null);
-      if (local?.data && !local.unreadable) {
+      if (local && !local.unreadable) {
         await saveOfflinePosData({
-          ...local.data,
-          shop: { ...(local.data.shop || {}), billSeries: normalizedSeries },
+          ...(local.data || {}),
+          shop: { ...(local.data?.shop || {}), billSeries: normalizedSeries },
         }).catch(() => undefined);
       }
 

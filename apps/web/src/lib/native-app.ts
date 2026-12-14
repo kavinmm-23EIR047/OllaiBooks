@@ -81,6 +81,9 @@ export interface DesktopBridge {
   getUpdateStatus?: () => Promise<DesktopUpdateState>;
   checkForUpdates?: () => Promise<DesktopUpdateState>;
   installUpdate?: () => Promise<{ ok: boolean }>;
+  getZoom?: () => Promise<{ ok: boolean; zoomFactor: number }>;
+  setZoom?: (factor: number) => Promise<{ ok: boolean; zoomFactor: number }>;
+  onZoomChanged?: (callback: (factor: number) => void) => () => void;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => () => void;
 }
 

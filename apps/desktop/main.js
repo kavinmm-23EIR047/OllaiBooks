@@ -533,6 +533,31 @@ function registerUpdateHandlers() {
   });
 }
 
+function clampZoomFactor(factor) {
+  const numeric = Number(factor);
+  if (!Number.isFinite(numeric)) return 1;
+  return Math.min(1.5, Math.max(0.65, Math.round(numeric * 100) / 100));
+}
+
+function setWindowZoomFactor(factor) {
+  if (!mainWindow || mainWindow.isDestroyed()) return 1;
+  const clamped = clampZoomFactor(factor);
+  mainWindow.webContents.setZoomFactor(clamped);
+  mainWindow.webContents.send('ob:zoom-changed', clamped);
+  return clamped;
+}
+
+function registerZoomHandlers() {
+  ipcMain.handle('ob:get-zoom', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: true, zoomFactor: 1 };
+    return { ok: true, zoomFactor: clampZoomFactor(mainWindow.webContents.getZoomFactor()) };
+  });
+  ipcMain.handle('ob:set-zoom', (_e, factor) => ({
+    ok: true,
+    zoomFactor: setWindowZoomFactor(factor),
+  }));
+}
+
 function verifyPortAvailable(port) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -661,15 +686,27 @@ function createWindow() {
         { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() },
       ],
     },
-    {
+      {
       label: 'View',
       submenu: [
         { role: 'reload' },
         { role: 'forceReload' },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        {
+          label: 'Reset Zoom',
+          accelerator: 'CmdOrCtrl+0',
+          click: () => setWindowZoomFactor(1),
+        },
+        {
+          label: 'Zoom In',
+          accelerator: 'CmdOrCtrl+Plus',
+          click: () => setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) + 0.1),
+        },
+        {
+          label: 'Zoom Out',
+          accelerator: 'CmdOrCtrl+-',
+          click: () => setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) - 0.1),
+        },
         { type: 'separator' },
         {
           label: 'Kiosk Mode (Billing Counter)',
@@ -697,6 +734,25 @@ function createWindow() {
 
   const menu = Menu.buildFromTemplate(menuTemplate);
   Menu.setApplicationMenu(menu);
+
+  mainWindow.webContents.on('zoom-changed', (_event, direction) => {
+    const step = direction === 'in' ? 0.1 : -0.1;
+    setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) + step);
+  });
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+    if (input.key === '=' || input.key === '+' || input.code === 'NumpadAdd') {
+      event.preventDefault();
+      setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) + 0.1);
+    } else if (input.key === '-' || input.code === 'NumpadSubtract') {
+      event.preventDefault();
+      setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) - 0.1);
+    } else if (input.key === '0' || input.code === 'Numpad0') {
+      event.preventDefault();
+      setWindowZoomFactor(1);
+    }
+  });
 
   mainWindow.on('focus', () => {
     if (Date.now() - lastUpdateCheckAt >= UPDATE_FOCUS_THROTTLE_MS) {
@@ -749,6 +805,7 @@ app.whenReady().then(() => {
   registerPermissionHandlers();
   registerFileHandlers();
   registerUpdateHandlers();
+  registerZoomHandlers();
   createWindow();
 
   setTimeout(() => { void checkForDesktopUpdates({ manual: false }); }, 4000);

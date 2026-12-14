@@ -10,11 +10,12 @@ import {
   Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Trash2, Wifi, WifiOff, X,
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
   QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
-  Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
+  Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator, ZoomIn, ZoomOut,
   ExternalLink, Copy, Monitor, Share2, Database, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { capitalizeFirst } from '@/lib/text-case';
+import { useAppZoom } from '@/lib/app-zoom';
 import {
   clearPosSession,
   getPosSessionMode,
@@ -743,6 +744,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [calculatorOperator, setCalculatorOperator] = React.useState<string | null>(null);
   const [calculatorReplaceDisplay, setCalculatorReplaceDisplay] = React.useState(false);
   const [calculatorHistory, setCalculatorHistory] = React.useState('');
+  const { zoomPercent, changeZoom, zoomIn, zoomOut, resetZoom } = useAppZoom();
   const saleInProgress = React.useRef(false);
   // Scrollbars follow the theme. The page scrollbar belongs to <html>, so the
   // setting is put there (and removed when the POS closes).
@@ -1416,71 +1418,60 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     }));
     return Array.from(totals.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
   }, [dashSales]);
-  const cloudAuto = (shop.cloudSync ?? 'manual') === 'auto';
-  const pendingCount = sales.filter(s => s.sync === 'pending').length;
-  const pendingSales = React.useMemo(() => sales.filter(sale => sale.sync === 'pending'), [sales]);
+  const cloudAuto = Boolean(cloudDb?.configured);
+  const pendingSales = React.useMemo(() => (cloudDb?.configured ? sales.filter(sale => sale.sync === 'pending') : []), [cloudDb?.configured, sales]);
+  const pendingCount = pendingSales.length;
+  const pushToOwnDatabaseRef = React.useRef<(manual?: boolean) => Promise<boolean>>(async () => false);
   const syncPendingSales = React.useCallback(async (manual = false) => {
-    if (syncingSales || !online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || !pendingSales.length) return;
-    const tenantId = activeTenantId;
+    if (syncingSales || !online || !ready || loadedTenantId !== activeTenantId) return;
+    if (!cloudDb?.configured) {
+      if (manual) {
+        notify('info', 'Local-only mode', 'Main cloud stores login & subscription only. Connect your own Postgres database in Settings or Backup & Help to sync sales & reports.');
+      }
+      return;
+    }
     setSyncingSales(true);
     try {
-      const result = await ApiClient.post<{ syncedIds: string[] }>('/offline-pos/sync', {
-        sales: pendingSales.slice(0, 100).map(sale => ({ id: sale.id, sale, updatedAt: sale.date })),
-      });
-      if (sessionStorage.getItem('billpilot_active_tenant_id') !== tenantId) return;
-      const syncedIds = new Set(result.syncedIds || []);
-      if (syncedIds.size) {
-        const at = new Date().toISOString();
-        setSales(current => current.map(sale => syncedIds.has(sale.id) ? { ...sale, sync: 'synced', syncedAt: at } : sale));
-        setLastSyncedAt(at);
-        setSyncMessage(`${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} safely copied to your cloud workspace.`);
-        recordAudit('sync.success', `${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} synced to cloud`);
-        if (manual) notify('success', 'All caught up', `${syncedIds.size} bill${syncedIds.size === 1 ? ' is' : 's are'} now in your cloud workspace.`);
-      } else if (manual) {
-        notify('warning', 'Nothing was accepted', 'The server didn’t confirm any bills. They stay safe here and we’ll retry.');
+      const ok = await pushToOwnDatabaseRef.current(manual);
+      if (ok) {
+        setSyncMessage('All bills, invoices, and reports are compressed & synced to your Setting Cloud database.');
+        setSyncAttempt(0);
+      } else {
+        setSyncAttempt(current => current + 1);
       }
-      setSyncAttempt(0);
-    } catch {
-      setSyncMessage('Couldn’t reach the cloud just now. Your bills are safe on this device — we’ll retry shortly.');
-      if (manual || syncAttempt === 0) recordAudit('sync.failed', `Sync attempt failed for ${pendingSales.length} bill(s)`);
-      if (manual) notify('error', 'Sync didn’t go through', 'Your bills are still saved on this device. We’ll keep retrying automatically.');
-      setSyncAttempt(current => current + 1);
     } finally {
       setSyncingSales(false);
     }
-  }, [syncingSales, online, authReady, ready, loadedTenantId, activeTenantId, posSessionMode, pendingSales, syncAttempt, recordAudit, notify]);
+  }, [syncingSales, online, ready, loadedTenantId, activeTenantId, cloudDb?.configured, notify]);
 
-  /** User clicked "Sync" — always explain what happens, especially when offline. */
+  /** User clicked "Sync" — syncs only to Setting Cloud (client's own Postgres). */
   const requestSync = () => {
+    if (!cloudDb?.configured) {
+      notify(
+        'info',
+        'Local device only · Setting Cloud not connected',
+        'Main cloud only stores your account & subscription. Connect your own Postgres database in Backup & Help or Settings → Tax & Excel to store sales, invoices & reports in the cloud.',
+        { duration: 8000, action: { label: 'Open Cloud DB', onClick: () => { setTab('help'); setHelpTab('backup'); } } },
+      );
+      return;
+    }
     if (!online) {
       notify(
         'offline',
         'You’re offline right now',
         pendingCount
-          ? `${pendingCount} bill${pendingCount === 1 ? ' is' : 's are'} safely saved and encrypted on this device. We’ll sync ${pendingCount === 1 ? 'it' : 'them'} automatically as soon as the internet is back.`
-          : 'All your bills are already synced. New bills will be saved here and synced when you reconnect.',
+          ? `${pendingCount} bill${pendingCount === 1 ? ' is' : 's are'} safely saved and encrypted on this device. They will sync to your Setting Cloud database once online.`
+          : 'Your data stays safely on this device and will sync to your Setting Cloud database when online.',
         { duration: 7000 },
       );
       recordAudit('sync.blocked_offline', `Sync requested while offline (${pendingCount} waiting)`);
       return;
     }
-    if (posSessionMode === 'offline') {
-      notify('warning', 'Signed in with offline login', 'To send bills to the cloud, sign in once with internet. Your bills stay safe here till then.', {
-        duration: 7000,
-        action: { label: 'Sign in online', onClick: () => { clearPosSession(); router.replace(`/login?next=${encodedRoute}`); } },
-      });
-      recordAudit('sync.blocked_offline', 'Sync requested in offline-login session');
+    if (syncingSales || cloudDbBusy === 'sync') {
+      notify('sync', 'Sync already running', 'Compressing and sending data to your Setting Cloud database…');
       return;
     }
-    if (!pendingCount) {
-      notify('success', 'Everything is synced', lastSyncedAt ? `Last synced ${new Date(lastSyncedAt).toLocaleString('en-IN')}.` : 'There are no bills waiting to sync.');
-      return;
-    }
-    if (syncingSales) {
-      notify('sync', 'Sync already running', 'Hang on — we’re sending your bills right now.');
-      return;
-    }
-    notify('sync', `Syncing ${pendingCount} bill${pendingCount === 1 ? '' : 's'}…`, 'You can keep billing while this runs.', { duration: 2500 });
+    notify('sync', 'Syncing to Setting Cloud…', 'Compressing sales, invoices, and reports for your Postgres database.', { duration: 2500 });
     void syncPendingSales(true);
   };
 
@@ -1546,7 +1537,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       if (cancelled || !upgraded) return;
       setPosSessionMode('online');
       upgradeHandlers.current.recordAudit('sync.success', 'Internet is back — switched to online session');
-      upgradeHandlers.current.notify('success', 'Back online', 'Your bills will now sync to the cloud automatically.');
+      upgradeHandlers.current.notify('success', 'Back online', 'Account subscription verified online.');
     };
     void attempt();
     // The API can be slow to wake up, so keep retrying while online.
@@ -1555,11 +1546,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, [online, authReady, posSessionMode]);
 
   React.useEffect(() => {
-    if (!cloudAuto || !online || !authReady || !ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || pendingCount === 0) return;
+    if (!cloudAuto || !online || !ready || loadedTenantId !== activeTenantId || pendingCount === 0) return;
     const delay = Math.min(30000, syncAttempt === 0 ? 1000 : 1000 * 2 ** Math.min(syncAttempt, 5));
     const timer = window.setTimeout(() => { void syncPendingSales(); }, delay);
     return () => window.clearTimeout(timer);
-  }, [cloudAuto, online, authReady, ready, loadedTenantId, activeTenantId, posSessionMode, pendingCount, syncAttempt, syncPendingSales]);
+  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pendingCount, syncAttempt, syncPendingSales]);
 
   const orderBook = React.useMemo(() => buildOrderBook(sales, websiteOrders), [sales, websiteOrders]);
   const salesAuditRows = React.useMemo<AuditBillRow[]>(() => sales.map(sale => ({
@@ -2110,25 +2101,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setInvoiceViewer({ sale: bill, mode: 'thermal', title: `Bill · ${bill.number}` });
     if (isImportedOrderId(orderId)) return;
 
-    // Cloud copy of the invoice, with the same bill number.
-    setWorkingWebsiteOrderId(orderId);
-    if (!online || posSessionMode !== 'online') {
-      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, generateInvoice: true, invoiceNumber: bill.number, createdAt: new Date().toISOString() }]);
-      notify('offline', `Bill ${bill.number} saved`, 'The cloud copy is sent automatically when you are back online.');
-      setWorkingWebsiteOrderId(null);
-      return;
-    }
-    try {
-      await ApiClient.post<any>(`/orders/${orderId}/generate-invoice`, { invoiceNumber: bill.number });
-      await refreshWebsiteOrders();
-      notify('success', `Bill ${bill.number} ready`, 'Linked to your website order.');
-    } catch (err) {
-      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, generateInvoice: true, invoiceNumber: bill.number, createdAt: new Date().toISOString() }]);
-      notify('warning', `Bill ${bill.number} saved on this device`, err instanceof Error ? err.message : 'The cloud copy will be retried.');
-    } finally {
-      setWorkingWebsiteOrderId(null);
-    }
-  }, [online, posSessionMode, invoiceTemplate, refreshWebsiteOrders, notify, shop.billSeries]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Website order marked as invoiced locally; Main Cloud does not store invoices.
+    if (isImportedOrderId(orderId)) return;
+    notify('success', `Bill ${bill.number} ready`, 'Saved on this device (and Setting Cloud if connected).');
+  }, [invoiceTemplate, notify, shop.billSeries]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const billWebsiteOrderInPos = (order: any) => {
     const orderItems = Array.isArray(order?.items) ? order.items : [];
@@ -2300,12 +2276,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         return next;
       });
       if (online && posSessionMode === 'online') {
-        void Promise.allSettled([
-          ApiClient.post(`/orders/${linkedWebsiteId}/generate-invoice`, { invoiceNumber: number }),
-          ApiClient.patch(`/orders/${linkedWebsiteId}/status`, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' }),
-        ]).then(() => refreshWebsiteOrders());
+        void ApiClient.patch(`/orders/${linkedWebsiteId}/status`, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' })
+          .then(() => refreshWebsiteOrders())
+          .catch(() => undefined);
       } else {
-        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: linkedWebsiteId, orderStatus: 'DELIVERED', paymentStatus: 'PAID', generateInvoice: true, invoiceNumber: number, createdAt: date }]);
+        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId: linkedWebsiteId, orderStatus: 'DELIVERED', paymentStatus: 'PAID', createdAt: date }]);
       }
     }
     notify(
@@ -2933,11 +2908,12 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
   };
-  const pushToOwnDatabase = React.useCallback(async (manual = false) => {
+  const pushToOwnDatabase = React.useCallback(async (manual = false): Promise<boolean> => {
     const api = getDesktopBridge()?.cloudDb;
-    if (!api) return;
+    if (!api) return false;
     if (manual) setCloudDbBusy('sync');
     try {
+      const normalizedSales = sales.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const } : s));
       const result = await api.push({
         workspaceId: cloudDbWorkspaceId,
         settings: {
@@ -2950,12 +2926,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           pendingWebsiteUpdates,
           deletedProductIds,
         },
-        sales,
+        sales: normalizedSales,
         products,
         purchases,
         stock: inventory,
         deletedProductIds,
       });
+      const syncedAt = result.lastSyncAt || new Date().toISOString();
       setCloudDb((prev) => prev
         ? {
             ...prev,
@@ -2965,6 +2942,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             lastError: result.ok ? null : (result.error || 'Sync failed'),
           }
         : prev);
+      if (result.ok) {
+        setSales(current => (current.some(s => s.sync === 'pending')
+          ? current.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const, syncedAt } : s))
+          : current));
+        setLastSyncedAt(syncedAt);
+        setCloudBackupAt(syncedAt);
+        setCloudBackupError(null);
+      } else {
+        setCloudBackupError(result.error || 'Setting Cloud sync failed. Your data stays safe on this device.');
+      }
       if (manual) {
         if (result.ok) {
           const stats = result.lastStats;
@@ -2973,23 +2960,27 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             : '';
           notify(
             'success',
-            'Synced to your database',
+            'Synced to your Setting Cloud',
             result.sent
               ? `${result.sent} changed record${result.sent === 1 ? '' : 's'} sent.${savedNote}`
               : 'Everything was already up to date.',
           );
         } else {
-          notify('error', 'Database sync failed', `${result.error || 'Unknown error'} Your data is safe on this computer.`);
+          notify('error', 'Setting Cloud sync failed', `${result.error || 'Unknown error'} Your data is safe on this computer.`);
         }
       }
+      return Boolean(result.ok);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Sync failed';
       setCloudDb((prev) => prev ? { ...prev, lastError: message } : prev);
-      if (manual) notify('error', 'Database sync failed', `${message} Your data is safe on this computer.`);
+      setCloudBackupError(message);
+      if (manual) notify('error', 'Setting Cloud sync failed', `${message} Your data is safe on this computer.`);
+      return false;
     } finally {
       if (manual) setCloudDbBusy('idle');
     }
   }, [cloudDbWorkspaceId, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
+  pushToOwnDatabaseRef.current = pushToOwnDatabase;
 
   const exportBackup = async (options?: { silent?: boolean }) => {
     const bridge = getDesktopBridge();
@@ -3163,19 +3154,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   };
 
   // ---------------------------------------------------------------------------
-  // Cloud copy: bills (per bill) + full workspace copy (products, purchases,
-  // stock, shop, settings, reminders, audit log). The device is always the main copy; the
-  // cloud is for backup, sync and moving to a new device.
+  // Setting Cloud copy: all bills, invoices, reports, products, purchases,
+  // stock, shop settings, reminders, held orders & audit log sync ONLY to the
+  // client's own Postgres (Setting Cloud). Main cloud holds login & subscription only.
   // ---------------------------------------------------------------------------
-  const cloudPayload = React.useMemo(
-    () => ({ shop, products, deletedProductIds, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog: auditLog.slice(-5000) }),
-    [shop, products, deletedProductIds, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, taxEnabled, taxRate, auditLog],
-  );
-  const lastCloudPayload = React.useRef<string | null>(null);
-  // Set once the cloud copy was checked/restored for this workspace. Until then an
-  // empty device must never upload, or it would overwrite a good cloud copy.
   const cloudChecked = React.useRef<string | null>(null);
-  const cloudReady = online && posSessionMode === 'online' && authReady && ready && loadedTenantId === activeTenantId;
 
   const [savingProfileCloud, setSavingProfileCloud] = React.useState(false);
 
@@ -3257,68 +3240,22 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   }, [shop, resolvedShopState, online, posSessionMode, notify, recordAudit]);
 
   const pushWorkspaceCopy = React.useCallback(async (manual = false) => {
-    if (!cloudReady) return false;
-    if (!products.length && !sales.length && !deletedProductIds.length && cloudChecked.current !== activeTenantId) return false;
-    const body = JSON.stringify(cloudPayload);
-    if (!manual && body === lastCloudPayload.current) return true;
-    if (body.length > 9_500_000) {
-      setCloudBackupError('This workspace is too large for a cloud backup. Your data is still saved on this device.');
-      notify('warning', 'Cloud copy is too large', 'Remove very large logo or purchase-bill photos. Everything is still safe on this device.');
-      return false;
-    }
-    try {
-      const result = await ApiClient.put<{ savedAt: string }>('/offline-pos/snapshot', { data: cloudPayload, updatedAt: new Date().toISOString() });
-      void syncBusinessProfileToCloud(false);
-      lastCloudPayload.current = body;
-      setCloudBackupAt(result?.savedAt || new Date().toISOString());
-      setCloudBackupError(null);
-      return true;
-    } catch {
-      setCloudBackupError('The latest cloud backup did not complete. Your data is still saved on this device.');
-      if (manual) notify('error', 'Cloud backup didn’t go through', 'Everything is still saved on this device. Try again when the internet is stable.');
-      return false;
-    }
-  }, [cloudReady, cloudPayload, products.length, sales.length, deletedProductIds.length, activeTenantId, notify, syncBusinessProfileToCloud]);
+    if (!cloudDb?.configured) return false;
+    return pushToOwnDatabase(manual);
+  }, [cloudDb?.configured, pushToOwnDatabase]);
 
-  // Automatic mode: keep the cloud copy current ~20s after changes.
-  React.useEffect(() => {
-    if (!cloudAuto || !cloudReady) return;
-    const timer = window.setTimeout(() => { void pushWorkspaceCopy(); }, 20000);
-    return () => window.clearTimeout(timer);
-  }, [cloudAuto, cloudReady, pushWorkspaceCopy]);
-
-  /** Uploads every bill still waiting (in batches), then the workspace copy. */
+  /** Uploads sales, invoices, reports, products & settings ONLY to Setting Cloud (client's own Postgres). */
   const syncEverything = async () => {
-    if (!online) { notify('offline', 'You’re offline', 'Everything is saved on this device. Sync again when you’re online.'); return; }
-    if (posSessionMode !== 'online') { requestSync(); return; }
-    if (cloudBusy !== 'idle') return;
-    if (!products.length && !sales.length && !deletedProductIds.length && cloudChecked.current !== activeTenantId) {
-      void restoreFromCloud(false);
+    if (!cloudDb?.configured) {
+      notify('info', 'Connect Setting Cloud first', 'Main cloud stores login & subscription only. Paste your Postgres connection string below to sync sales, invoices & reports.');
       return;
     }
+    if (!online) { notify('offline', 'You’re offline', 'Everything is saved on this device. Sync again when you’re online.'); return; }
+    if (cloudBusy !== 'idle') return;
     setCloudBusy('backup');
     try {
-      const waiting = sales.filter(sale => sale.sync === 'pending');
-      const syncedIds = new Set<string>();
-      for (let i = 0; i < waiting.length; i += 100) {
-        const result = await ApiClient.post<{ syncedIds: string[] }>('/offline-pos/sync', {
-          sales: waiting.slice(i, i + 100).map(sale => ({ id: sale.id, sale, updatedAt: sale.date })),
-        });
-        (result.syncedIds || []).forEach(id => syncedIds.add(id));
-      }
-      const at = new Date().toISOString();
-      if (syncedIds.size) {
-        setSales(current => current.map(sale => syncedIds.has(sale.id) ? { ...sale, sync: 'synced', syncedAt: at } : sale));
-        setLastSyncedAt(at);
-      }
-      const copied = await pushWorkspaceCopy(true);
-      if (copied) {
-        recordAudit('sync.success', `Cloud backup: ${syncedIds.size} bill(s) uploaded, workspace copy saved`);
-        notify('success', 'Cloud backup complete', `${syncedIds.size ? `${syncedIds.size} bill${syncedIds.size === 1 ? '' : 's'} uploaded. ` : ''}Products, stock, settings and reminders are backed up.`);
-      }
-    } catch {
-      recordAudit('sync.failed', 'Manual cloud backup failed');
-      notify('error', 'Sync didn’t go through', 'Everything is still saved on this device. Try again in a moment.');
+      const ok = await pushToOwnDatabase(true);
+      if (ok) recordAudit('sync.success', 'Setting Cloud backup: sales, invoices, reports & workspace synced compressed');
     } finally {
       setCloudBusy('idle');
     }
@@ -3381,26 +3318,32 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   }, [products, deletedProductIds, sales, notify, recordAudit]);
 
   const restoreFromCloud = React.useCallback(async (automatic = false) => {
-    if (!cloudReady || cloudBusy !== 'idle') return;
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api || !cloudDb?.configured || cloudBusy !== 'idle') {
+      if (!automatic) notify('info', 'Connect Setting Cloud first', 'Main cloud stores login & subscription only. Connect your Postgres database in Settings to restore sales, invoices & reports.');
+      return;
+    }
     setCloudBusy('restore');
     try {
-      const snapshot = await ApiClient.get<{ data: any; billCount: number }>('/offline-pos/snapshot');
-      const cloudSales: Sale[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: { items: Sale[]; nextCursor: string | null } = await ApiClient.get(`/offline-pos/sales${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
-        cloudSales.push(...(page.items || []).map(sale => ({ ...sale, sync: 'synced' as const })));
-        cursor = page.nextCursor;
-      } while (cursor);
-      const data = snapshot?.data || {};
+      const result = await api.pull(cloudDbWorkspaceId);
+      if (!result.ok || !result.data) {
+        if (!automatic) notify('error', 'Couldn’t restore from Setting Cloud', result.error || 'Check your internet and database connection.');
+        return;
+      }
+      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = result.data;
       cloudChecked.current = activeTenantId;
-      mergeRemoteCopy(data, cloudSales, automatic, 'the cloud');
+      mergeRemoteCopy(
+        { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+        (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
+        automatic,
+        'Setting Cloud',
+      );
     } catch {
-      if (!automatic) notify('error', 'Couldn’t restore from the cloud', 'Check your internet and try again. Nothing on this device was changed.');
+      if (!automatic) notify('error', 'Couldn’t restore from Setting Cloud', 'Check your internet and try again. Nothing on this device was changed.');
     } finally {
       setCloudBusy('idle');
     }
-  }, [cloudReady, cloudBusy, activeTenantId, notify, mergeRemoteCopy]);
+  }, [cloudDb?.configured, cloudBusy, cloudDbWorkspaceId, activeTenantId, notify, mergeRemoteCopy]);
 
   React.useEffect(() => {
     const api = getDesktopBridge()?.cloudDb;
@@ -3466,9 +3409,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = result.data;
       mergeRemoteCopy(
         { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
-        (dbSales as Sale[]).map((sale) => ({ ...sale })),
+        (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
         false,
-        'your database',
+        'your Setting Cloud database',
       );
     } catch (error) {
       notify('error', 'Could not restore', error instanceof Error ? error.message : 'Check your internet and database connection.');
@@ -3549,13 +3492,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     </div>
   );
 
-  // New or reset device: if this workspace is empty here, bring the cloud copy back automatically.
+  // New or reset device: if Setting Cloud is connected and this device is empty, bring Setting Cloud data back automatically.
   const autoRestoreTried = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!cloudAuto || !cloudReady || autoRestoreTried.current === activeTenantId) return;
+    if (!cloudDb?.configured || !online || !ready || loadedTenantId !== activeTenantId || autoRestoreTried.current === activeTenantId) return;
     autoRestoreTried.current = activeTenantId;
     if (!products.length && !sales.length) void restoreFromCloud(true);
-  }, [cloudAuto, cloudReady, activeTenantId, products.length, sales.length, restoreFromCloud]);
+  }, [cloudDb?.configured, online, ready, loadedTenantId, activeTenantId, products.length, sales.length, restoreFromCloud]);
 
   const currentResetOnApril1 = shop.billSeries?.resetOnApril1 !== false;
   React.useEffect(() => {
@@ -3926,6 +3869,38 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <Calculator size={15} /> <span className="pos-btn-label">Calculator</span>
           </button>
 
+          <div className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden whitespace-nowrap" role="group" aria-label="App zoom controls">
+            <button
+              type="button"
+              onClick={zoomOut}
+              disabled={zoomPercent <= 70}
+              className="inline-flex h-9 w-8 items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              title="Zoom out (Ctrl + -)"
+              aria-label="Zoom out"
+            >
+              <ZoomOut size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={resetZoom}
+              className="inline-flex h-9 min-w-[46px] items-center justify-center border-x border-slate-200 px-1.5 text-[11px] font-bold tabular-nums text-slate-700 hover:bg-slate-50"
+              title="Reset zoom to 100% (Ctrl + 0)"
+              aria-label={`Reset zoom (${zoomPercent}%)`}
+            >
+              {zoomPercent}%
+            </button>
+            <button
+              type="button"
+              onClick={zoomIn}
+              disabled={zoomPercent >= 150}
+              className="inline-flex h-9 w-8 items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              title="Zoom in (Ctrl + +)"
+              aria-label="Zoom in"
+            >
+              <ZoomIn size={14} />
+            </button>
+          </div>
+
           {hasCounterPin && (
             <button
               type="button"
@@ -3953,18 +3928,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           <button
             type="button"
             onClick={requestSync}
-            className={`pos-connection ${!online || posSessionMode === 'offline' ? 'disconnected' : pendingCount || syncingSales ? 'pending' : 'connected'}`}
+            className={`pos-connection ${!online ? 'disconnected' : !cloudDb?.configured ? 'connected' : pendingCount || syncingSales ? 'pending' : 'connected'}`}
             title={
               !online
                 ? 'Offline mode — bills are saved locally on this device'
-                : posSessionMode === 'offline'
-                  ? (canAutoUpgradeToOnline() ? 'Internet is back — switching to online and syncing your bills' : 'Internet is back — sign in online once to sync your bills')
-                  : 'Click to sync bills to the cloud now'
+                : !cloudDb?.configured
+                  ? 'Local-only mode · Main cloud holds login & subscription only. Connect your own Postgres in Settings for cloud backup.'
+                  : 'Click to sync compressed sales, invoices & reports to your Setting Cloud database'
             }
           >
-            {!online || posSessionMode === 'offline' ? (
+            {!online ? (
               <WifiOff size={15} />
-            ) : syncingSales ? (
+            ) : !cloudDb?.configured ? (
+              <ShieldCheck size={15} />
+            ) : syncingSales || cloudDbBusy === 'sync' ? (
               <RefreshCw size={15} className="animate-spin" />
             ) : pendingCount ? (
               <Cloud size={15} />
@@ -3974,15 +3951,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <span>
               {!online
                 ? 'Offline · Saved on device'
-                : posSessionMode === 'offline'
-                  ? (canAutoUpgradeToOnline() ? 'Offline login · Connecting to cloud…' : 'Offline login · Sign in to sync')
-                  : syncingSales
-                    ? 'Online · Syncing…'
+                : !cloudDb?.configured
+                  ? 'Online · Local Vault'
+                  : syncingSales || cloudDbBusy === 'sync'
+                    ? 'Setting Cloud · Syncing…'
                     : pendingCount
-                      ? 'Online · Pending Sync'
-                      : 'Online · Synced'}
+                      ? 'Setting Cloud · Pending'
+                      : 'Setting Cloud · Synced'}
             </span>
-            {pendingCount > 0 && <i className="pos-connection-count">{pendingCount}</i>}
+            {cloudDb?.configured && pendingCount > 0 && <i className="pos-connection-count">{pendingCount}</i>}
           </button>
 
           <div className="pos-date">
@@ -4136,37 +4113,31 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <button type="button" className="pos-secondary-action" onClick={() => void exportBackup()}>Back up now</button>
             </div>
 
-            <div className={`pos-backup-status ${cloudBackupError || !cloudBackupAt ? 'warn' : 'ok'} mb-4`} role="status">
-              {cloudBusy === 'backup' ? <RefreshCw className="animate-spin" size={18} /> : cloudBackupError || !cloudBackupAt ? <CloudOff size={18} /> : <CheckCircle2 size={18} />}
+            <div className={`pos-backup-status ${cloudDb?.lastError || cloudBackupError ? 'warn' : 'ok'} mb-4`} role="status">
+              {cloudBusy === 'backup' || cloudDbBusy === 'sync' ? <RefreshCw className="animate-spin" size={18} /> : cloudDb?.lastError || cloudBackupError ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
               <div>
                 <b>
-                  {cloudBusy === 'backup'
-                    ? 'Backing up your data…'
-                    : cloudBackupError
-                      ? 'Cloud backup needs attention'
-                    : (shop.cloudSync ?? 'manual') === 'manual'
-                      ? 'Cloud backup is off · local-only mode'
-                      : cloudBackupAt
-                        ? `Last successful cloud backup: ${new Date(cloudBackupAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-                        : 'No cloud backup yet'}
+                  {cloudBusy === 'backup' || cloudDbBusy === 'sync'
+                    ? 'Compressing & syncing to your Setting Cloud…'
+                    : cloudDb?.lastError || cloudBackupError
+                      ? 'Setting Cloud needs attention'
+                      : !cloudDb?.configured
+                        ? 'Local-only mode · Main cloud stores login & subscription only'
+                        : cloudDb.lastSyncAt
+                          ? `Setting Cloud synced: ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+                          : 'Setting Cloud connected · ready to sync'}
                 </b>
                 <span>
-                  {cloudBackupError || (cloudBackupAt
-                    ? (shop.cloudSync ?? 'manual') === 'manual'
-                      ? 'Cloud backup is manual. Use Account, Data & Help → Sync & back up now after making changes.'
-                      : !online
-                      ? 'You’re offline. New changes are saved on this device until it reconnects.'
+                  {cloudDb?.lastError || cloudBackupError || (!cloudDb?.configured
+                    ? 'Sales, invoices & reports stay on this device. Connect your own Postgres in Settings or Backup & Help if you want compressed cloud storage.'
+                    : !online
+                      ? 'You’re offline. New changes stay safe on this device and sync to your Setting Cloud when online.'
                       : pendingCount
-                        ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} still need to sync.`
-                        : 'Your last cloud backup completed successfully.'
-                    : (shop.cloudSync ?? 'manual') === 'manual'
-                      ? 'Your workspace stays on this computer. Turn on Cloud sync in settings if you want a cloud copy.'
-                      : online
-                      ? 'Your data is saved on this device. Open backup settings to create a cloud copy.'
-                      : 'You’re offline. Your data is saved on this device, but no cloud backup has been confirmed yet.')}
+                        ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} waiting to sync to your Setting Cloud.`
+                        : 'All sales, invoices & reports are stored compressed in your own Setting Cloud database.')}
                 </span>
               </div>
-              <button type="button" className="pos-secondary-action" onClick={() => setTab('help')}>Backup status</button>
+              <button type="button" className="pos-secondary-action" onClick={() => { setTab('help'); setHelpTab('backup'); }}>Cloud settings</button>
             </div>
             </>)}
 
@@ -5626,47 +5597,22 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <button type="button" className="pos-primary-action mt-3" onClick={() => void exportBackup()}><ArrowDownToLine size={14} /> Back up now</button>
               </div>
 
-              {/* Cloud backup & sync */}
+              {/* Cloud architecture policy: Main cloud = login & subscription only; Setting Cloud = all sales, invoices & reports */}
               <div className="pos-data-card pos-help-card">
-                <div className="pos-data-heading"><div><h2>Cloud backup &amp; sync</h2><span>A copy of everything in your OlaiBooks account</span></div><Cloud size={20} /></div>
-                <div className="flex flex-wrap gap-2">
-                  {([['manual', 'Local device only', 'Recommended · nothing leaves this computer until you enable cloud'], ['auto', 'Cloud sync on', 'Syncs whenever you’re online']] as const).map(([value, label, hint]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setShop(prev => ({ ...prev, cloudSync: value }))}
-                      className={`flex-1 min-w-[150px] rounded-lg border px-3 py-2 text-left text-xs transition ${((shop.cloudSync ?? 'manual') === value) ? 'border-[var(--brand-blue)] bg-[var(--brand-blue-soft)] text-[var(--brand-blue-hover)]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
-                    >
-                      <b className="block text-[13px]">{label}</b>
-                      <span>{hint}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className={`pos-backup-status ${pendingCount ? 'warn' : 'ok'} mt-3`}>
-                  {pendingCount ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+                <div className="pos-data-heading"><div><h2>Cloud data separation</h2><span>Main cloud = login &amp; subscription only · Sales &amp; reports = Setting Cloud only</span></div><ShieldCheck size={20} /></div>
+                <div className="pos-backup-status ok">
+                  <CheckCircle2 size={18} />
                   <div>
-                    <b>{(shop.cloudSync ?? 'manual') === 'manual' ? 'Cloud backup is off · local-only mode' : cloudBackupAt ? `Cloud copy saved ${new Date(cloudBackupAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Cloud backup is enabled · no copy confirmed yet'}</b>
-                    <span>{pendingCount ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} only on this device so far.` : 'No bills are waiting to sync. The timestamp shows the last workspace backup.'}</span>
+                    <b>{cloudDb?.configured ? `Setting Cloud active · ${cloudDb.host} / ${cloudDb.database}` : 'Local-only storage · zero sales uploaded to main cloud'}</b>
+                    <span>
+                      Main OlaiBooks server stores only your client tenant ID, email, password &amp; subscription. All sales, invoices, reports, products, purchases &amp; stock stay on this device and sync only to your Setting Cloud Postgres below.
+                    </span>
                   </div>
                 </div>
                 <ul className="pos-help-list">
-                  <li>Bills, products &amp; stock, shop details, tax, reminders and the activity log are all included.</li>
-                  <li>This device is always the main copy and works fully offline.</li>
-                  <li>Restoring <b>adds</b> what’s missing here and never deletes anything on this device.</li>
+                  <li><b>Main Cloud:</b> Account login (tenant ID, email, password) and subscription status only.</li>
+                  <li><b>Setting Cloud (Your own Postgres):</b> Compressed storage for all sales, bills/invoices, reports, purchases, stock, products, reminders, and settings.</li>
                 </ul>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" className="pos-primary-action" disabled={cloudBusy !== 'idle'} onClick={() => void syncEverything()}>
-                    <RefreshCw size={14} className={cloudBusy === 'backup' ? 'animate-spin' : ''} /> {cloudBusy === 'backup' ? 'Backing up…' : 'Sync & back up now'}
-                  </button>
-                  <button
-                    type="button"
-                    className="pos-secondary-action"
-                    disabled={cloudBusy !== 'idle' || !online || posSessionMode !== 'online'}
-                    onClick={() => { if (window.confirm('Bring the cloud copy onto this device? Missing bills, products and reminders are added; nothing here is deleted.')) void restoreFromCloud(false); }}
-                  >
-                    <ArrowDownToLine size={14} /> {cloudBusy === 'restore' ? 'Restoring…' : 'Restore from cloud'}
-                  </button>
-                </div>
               </div>
 
               {/* Optional: the shop's own Postgres database (Neon or any Postgres) */}
@@ -6056,6 +6002,40 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <button type="button" className="pos-secondary-action" onClick={() => setShop({ ...shop, appAccentColor: undefined, appSidebarColor: undefined, appScrollbar: undefined })}>
                     Reset to OlaiBooks blue
                   </button>
+                </div>
+
+                <div className="pos-data-card pos-settings-card">
+                  <div className="pos-data-heading">
+                    <div>
+                      <h2>Display Zoom</h2>
+                      <span>Scale the entire app to fit small laptops or large POS monitors ({zoomPercent}%)</span>
+                    </div>
+                    <ZoomIn size={21} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className="pos-secondary-action" disabled={zoomPercent <= 70} onClick={() => changeZoom(zoomPercent - 10)}>
+                      <ZoomOut size={14} /> Zoom out
+                    </button>
+                    <button type="button" className="pos-secondary-action font-mono font-bold" onClick={() => changeZoom(100)}>
+                      {zoomPercent}% · Reset
+                    </button>
+                    <button type="button" className="pos-secondary-action" disabled={zoomPercent >= 150} onClick={() => changeZoom(zoomPercent + 10)}>
+                      <ZoomIn size={14} /> Zoom in
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[80, 90, 100, 110, 125, 140].map(pct => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => changeZoom(pct)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${zoomPercent === pct ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                  <p className="pos-help-note">Shortcuts: <b>Ctrl +</b> to zoom in, <b>Ctrl -</b> to zoom out, and <b>Ctrl 0</b> to reset to 100%.</p>
                 </div>
                 </>)}
 
@@ -6539,7 +6519,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             OlaiBooks POS · {shop.name}
           </span>
           <span>
-            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {pendingCount ? `${pendingCount} to sync` : 'All synced'}
+            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {cloudDb?.configured ? (pendingCount ? `${pendingCount} to sync (Setting Cloud)` : 'Setting Cloud synced') : 'Local only'}
           </span>
         </footer>
       </section>

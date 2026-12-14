@@ -76,30 +76,21 @@ export function OrdersPage() {
   }, [mergeLocalAndCloudShopOrders]);
 
   const load = React.useCallback(() => {
-    Promise.allSettled([
-      ApiClient.get<any>('/orders?limit=100'),
-      ApiClient.get<{ items: any[] }>('/offline-pos/sales'),
-    ]).then(async ([ordersRes, posSalesRes]) => {
-      if (ordersRes.status === 'fulfilled') {
-        const items = ordersRes.value.items || [];
+    ApiClient.get<any>('/orders?limit=100')
+      .then(async (value) => {
+        const items = value?.items || [];
         setOrders(items);
         void saveEncryptedCache('website-orders', { items, savedAt: new Date().toISOString() }).catch(() => undefined);
         clearOfflineCache('orders');
         setIsOnline(true);
-      } else {
+      })
+      .catch(async (reason) => {
         const cached = await loadEncryptedCache<{ items: any[] } | null>('website-orders', null);
         setOrders(cached?.items || getOfflineCache<any[]>('orders', []));
-        const reason = ordersRes.reason;
         if (!navigator.onLine || reason instanceof TypeError) setIsOnline(false);
         else setError(reason?.message || 'Could not load orders.');
-      }
-
-      if (posSalesRes.status === 'fulfilled' && Array.isArray(posSalesRes.value?.items)) {
-        const cloudPosSales = posSalesRes.value.items.map((sale: any) => ({ ...sale, sync: 'synced' }));
-        setShopOrders(prev => mergeLocalAndCloudShopOrders(prev, cloudPosSales));
-      }
-    });
-  }, [mergeLocalAndCloudShopOrders]);
+      });
+  }, []);
 
   React.useEffect(() => {
     load();

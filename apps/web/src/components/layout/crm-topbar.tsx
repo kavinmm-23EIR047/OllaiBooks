@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart2, Bell, Briefcase, CalendarCheck, ChevronDown, Cloud, CloudOff, CreditCard, FileText,
   LayoutGrid, LogOut, Menu, MessageSquare, Mic, Package, Plus, RefreshCw, Search, Settings2,
-  ShieldCheck, ShoppingCart, Store, Target, Users, X, Zap, Plug, Repeat,
+  ShieldCheck, ShoppingCart, Store, Target, Users, X, Zap, Plug, Repeat, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AiSymbol } from '../ui/ai-symbol';
@@ -14,6 +14,7 @@ import { BrandLogo } from '../ui/brand-logo';
 import { AiCopilotModal } from '../ai/ai-copilot-modal';
 import { useNotify } from '../ui/toast-provider';
 import { syncCrm, useCrm, useOnlineStatus } from '@/lib/crm-store';
+import { useAppZoom } from '@/lib/app-zoom';
 
 type Tab = { name: string; href: string; icon: React.ComponentType<{ className?: string }> };
 
@@ -109,6 +110,23 @@ function GlobalSearch() {
         </div>
       )}
     </div>
+  );
+}
+
+function ZoomControlsBar() {
+  const { zoomPercent, zoomIn, zoomOut, resetZoom } = useAppZoom();
+  return (
+    <>
+      <button type="button" onClick={zoomOut} disabled={zoomPercent <= 70} title="Zoom out (Ctrl + -)" aria-label="Zoom out" className="grid h-9 w-8 place-items-center hover:bg-white/10 disabled:opacity-40">
+        <ZoomOut className="h-3.5 w-3.5" />
+      </button>
+      <button type="button" onClick={resetZoom} title="Reset zoom to 100% (Ctrl + 0)" aria-label={`Reset zoom (${zoomPercent}%)`} className="h-9 min-w-[44px] border-x border-white/15 px-1.5 text-[11px] font-bold tabular-nums hover:bg-white/10">
+        {zoomPercent}%
+      </button>
+      <button type="button" onClick={zoomIn} disabled={zoomPercent >= 150} title="Zoom in (Ctrl + +)" aria-label="Zoom in" className="grid h-9 w-8 place-items-center hover:bg-white/10 disabled:opacity-40">
+        <ZoomIn className="h-3.5 w-3.5" />
+      </button>
+    </>
   );
 }
 
@@ -213,6 +231,10 @@ export function CrmTopbar() {
           </div>
 
           <SyncPill />
+
+          <div className="hidden sm:inline-flex h-9 items-center overflow-hidden rounded-md border border-white/15 bg-white/10 text-white" role="group" aria-label="App zoom controls">
+            <ZoomControlsBar />
+          </div>
 
           <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('billpilot:open-voice'))} className="hidden h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold hover:bg-white/10 sm:flex" title="AI Voice">
             <Mic className="h-4 w-4" /><span className="hidden xl:inline">Voice</span>
