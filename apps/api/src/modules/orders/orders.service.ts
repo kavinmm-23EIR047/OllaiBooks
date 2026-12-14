@@ -121,11 +121,26 @@ export class OrdersService {
   async deleteOrder(tenantId: string, orderId: string) {
     const existing = await this.prisma.order.findFirst({
       where: { id: orderId, tenantId },
-      select: { id: true, orderNumber: true, websiteId: true },
+      select: { id: true, orderNumber: true, websiteId: true, externalOrderId: true },
     });
     if (!existing) throw new NotFoundException('Order not found');
     await this.prisma.order.delete({ where: { id: existing.id } });
     if (existing.websiteId) {
+      await this.prisma.webhookEvent.deleteMany({
+        where: {
+          tenantId,
+          websiteId: existing.websiteId,
+          OR: [
+            { externalEventId: existing.id },
+            ...(existing.externalOrderId
+              ? [
+                  { idempotencyKey: `${existing.websiteId}:order-${existing.externalOrderId}-paid` },
+                  { idempotencyKey: `${existing.websiteId}:order:${existing.externalOrderId}` },
+                ]
+              : []),
+          ],
+        },
+      }).catch(() => undefined);
       const remaining = await this.prisma.order.count({
         where: { tenantId, websiteId: existing.websiteId },
       });
