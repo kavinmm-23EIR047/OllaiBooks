@@ -2,9 +2,16 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, Download, HardDrive, Laptop, ShieldCheck, Smartphone, Sparkles, WifiOff } from 'lucide-react';
 import { SUPPORT } from '@/lib/native-app';
 import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
+import {
+  downloadPlatformInstaller,
+  fetchFreshNativeDownloads,
+  hasActiveDownloadAuth,
+  type NativePlatform,
+} from '@/lib/native-download-client';
 
 type Downloads = { windows?: { name: string; url: string }; mac?: { name: string; url: string }; android?: { name: string; url: string }; ios?: { name: string; url: string } };
 
@@ -13,13 +20,15 @@ type Downloads = { windows?: { name: string; url: string }; mac?: { name: string
  * The browser stays online-only; offline billing lives in the installed app.
  */
 export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offline-billing' | 'offline-login' }) {
+  const router = useRouter();
   const [downloads, setDownloads] = React.useState<Downloads | null>(null);
   const [releaseVersion, setReleaseVersion] = React.useState<string>(APP_VERSION);
   const [unavailable, setUnavailable] = React.useState(false);
+  const [statusMessage, setStatusMessage] = React.useState('');
+  const [downloading, setDownloading] = React.useState<NativePlatform | null>(null);
 
   React.useEffect(() => {
-    fetch('/api/native-downloads')
-      .then((r) => r.json())
+    fetchFreshNativeDownloads()
       .then((d) => {
         setDownloads(d.downloads || {});
         if (typeof d?.release?.version === 'string' && d.release.version.trim()) {
@@ -30,20 +39,36 @@ export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offl
       .catch(() => setUnavailable(true));
   }, []);
 
-  const card = (icon: React.ReactNode, title: string, sub: string, asset?: { name: string; url: string }) => (
-    <a
-      href={asset?.url || '#'}
-      onClick={(e) => { if (!asset) e.preventDefault(); }}
+  const handleDownload = async (platform: NativePlatform) => {
+    if (reason !== 'offline-login' && !hasActiveDownloadAuth()) {
+      router.push('/login?next=%2Foffline-pos');
+      return;
+    }
+    setDownloading(platform);
+    setStatusMessage('');
+    try {
+      const res = await downloadPlatformInstaller(platform);
+      if (!res.ok) setStatusMessage(res.message || 'Installer is currently unavailable.');
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const card = (platform: NativePlatform, icon: React.ReactNode, title: string, sub: string, asset?: { name: string; url: string }) => (
+    <button
+      type="button"
+      onClick={() => void handleDownload(platform)}
+      disabled={!asset || downloading === platform}
       aria-disabled={!asset}
-      className={`flex items-center gap-3 rounded-xl border p-4 transition-all ${asset ? 'border-silver-200 bg-white hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-lg' : 'cursor-not-allowed border-dashed border-silver-300 bg-silver-50 opacity-70'}`}
+      className={`flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-all ${asset ? 'border-silver-200 bg-white hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-lg cursor-pointer' : 'cursor-not-allowed border-dashed border-silver-300 bg-silver-50 opacity-70'}`}
     >
       <span className="grid h-11 w-11 flex-shrink-0 place-items-center rounded-lg bg-gradient-to-br from-blue-600 to-navy-800 text-white">{icon}</span>
       <span className="min-w-0 flex-1">
         <b className="block text-[14px] text-slate-900">{title}</b>
-        <span className="block truncate text-[12px] text-silver-600">{asset ? asset.name : sub}</span>
+        <span className="block truncate text-[12px] text-silver-600">{downloading === platform ? 'Preparing download…' : asset ? asset.name : sub}</span>
       </span>
       {asset && <Download className="h-5 w-5 text-blue-600" />}
-    </a>
+    </button>
   );
 
   return (
@@ -76,11 +101,12 @@ export function DownloadAppGate({ reason = 'offline-billing' }: { reason?: 'offl
         </div>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          {card(<Laptop className="h-5 w-5" />, 'Windows', 'Coming soon', downloads?.windows)}
-          {card(<Smartphone className="h-5 w-5" />, 'Android', 'Coming soon', downloads?.android)}
-          {card(<Laptop className="h-5 w-5" />, 'macOS', 'Coming soon', downloads?.mac)}
-          {card(<Smartphone className="h-5 w-5" />, 'iOS', 'Coming soon', downloads?.ios)}
+          {card('windows', <Laptop className="h-5 w-5" />, 'Windows', 'Coming soon', downloads?.windows)}
+          {card('android', <Smartphone className="h-5 w-5" />, 'Android', 'Coming soon', downloads?.android)}
+          {card('mac', <Laptop className="h-5 w-5" />, 'macOS', 'Coming soon', downloads?.mac)}
+          {card('ios', <Smartphone className="h-5 w-5" />, 'iOS', 'Coming soon', downloads?.ios)}
         </div>
+        {statusMessage && <p className="mt-3 text-[12px] font-medium text-amber-700">{statusMessage}</p>}
         {unavailable && <p className="mt-3 text-[12px] text-silver-600">Couldn’t load download links right now. Check your internet, or ask our team for the installer.</p>}
 
         <ul className="mt-6 grid gap-2 rounded-xl bg-silver-50 p-4 text-[13px] text-slate-700 sm:grid-cols-3">
