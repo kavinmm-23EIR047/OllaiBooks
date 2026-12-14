@@ -4,8 +4,8 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { forgetOfflineLogins, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, WifiOff } from 'lucide-react';
+import { forgetOfflineLogins, hasOfflineIdentity, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
 import { clearSavedLogin, loadSavedLogins, saveDeviceLogin, type SavedLoginAccount } from '@/lib/saved-credentials';
 import { isNativeApp } from '@/lib/native-app';
 import { DownloadAppGate } from '@/components/native/download-app-gate';
@@ -31,6 +31,7 @@ function LoginFormContent() {
   const [webOffline, setWebOffline] = React.useState(false);
   const [isOnline, setIsOnline] = React.useState(true);
   const lockReason = searchParams.get('reason');
+  const canOfflineSignIn = nativeApp && mode === 'login' && hasOfflineIdentity(emailInput);
   // New accounts are created on the website only (online). The app and any
   // offline screen show sign-in only.
   const canRegister = !nativeApp && isOnline;
@@ -78,6 +79,29 @@ function LoginFormContent() {
     if (!canRegister && mode === 'register') setMode('login');
   }, [canRegister, mode]);
 
+  async function completeOfflineLogin() {
+    await loginOffline(emailInput, passwordInput);
+    if (savePassword) await saveDeviceLogin(emailInput, passwordInput);
+    else await clearSavedLogin(emailInput);
+    router.replace('/offline-pos');
+  }
+
+  async function handleDirectOfflineLogin() {
+    setError('');
+    if (passwordInput.length < PASSWORD_MIN) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await completeOfflineLogin();
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not sign in offline.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
@@ -99,10 +123,7 @@ function LoginFormContent() {
         if (mode !== 'login') throw new Error('Create your account while connected to the internet.');
         // Browser = online only. Offline sign-in is available inside the installed app.
         if (!nativeApp) { setWebOffline(true); return; }
-        await loginOffline(emailInput, passwordInput);
-        if (savePassword) await saveDeviceLogin(emailInput, passwordInput);
-        else await clearSavedLogin(emailInput);
-        router.replace('/offline-pos');
+        await completeOfflineLogin();
         return;
       }
 
@@ -111,20 +132,35 @@ function LoginFormContent() {
       let response: Response;
       try {
         const apiBase = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
-        response = await fetch(`${apiBase}/auth/${mode === 'login' ? 'login' : 'register'}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = nativeApp && controller ? window.setTimeout(() => controller.abort(), 8000) : null;
+        try {
+          response = await fetch(`${apiBase}/auth/${mode === 'login' ? 'login' : 'register'}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+        } finally {
+          if (timeoutId !== null) window.clearTimeout(timeoutId);
+        }
       } catch {
         if (mode !== 'login') throw new Error('Could not reach the billing API. Connect to the internet and try again.');
         if (!nativeApp) throw new Error('Can’t reach OlaiBooks right now. Check your internet connection and try again.');
-        await loginOffline(emailInput, passwordInput);
-        if (savePassword) await saveDeviceLogin(emailInput, passwordInput);
-        else await clearSavedLogin(emailInput);
-        router.replace('/offline-pos');
+        await completeOfflineLogin();
         return;
       }
+
+      // If the API / local proxy returns 5xx (e.g. API unreachable while Windows Wi-Fi is on), fall back seamlessly to offline login inside the installed app.
+      if (mode === 'login' && nativeApp && response.status >= 500) {
+        try {
+          await completeOfflineLogin();
+          return;
+        } catch (offlineErr: any) {
+          throw new Error(offlineErr?.message || `The login service returned an error (${response.status}).`);
+        }
+      }
+
       const responseText = await response.text();
       let data: any;
       try {
@@ -390,6 +426,18 @@ function LoginFormContent() {
             ? (nativeApp ? 'Sign in' : 'Sign in to Offline POS')
             : 'Start 15-Day Free Trial'}
         </button>
+
+        {canOfflineSignIn && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDirectOfflineLogin()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Sign in offline (use saved device login)</span>
+          </button>
+        )}
       </form>
 
       {/* Switch Mode Toggle (website + online only; the app signs in only) */}

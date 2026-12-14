@@ -72,6 +72,15 @@ function readIdentities(): OfflineIdentity[] {
   } catch { return []; }
 }
 
+/** True when this device has a valid unexpired offline pass (for this email or any saved email). */
+export function hasOfflineIdentity(emailInput?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const now = Date.now();
+  const normalized = emailInput?.trim().toLowerCase();
+  const valid = readIdentities().filter((item) => item.expiresAt > now);
+  return normalized ? valid.some((item) => item.email === normalized) : valid.length > 0;
+}
+
 export async function rememberOfflineIdentity(input: {
   email: string; password: string; user: OfflineIdentity['user']; workspace: Workspace;
 }) {
