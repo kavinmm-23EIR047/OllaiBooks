@@ -16,6 +16,7 @@ import {
   type TenantFeatureToggles,
 } from '@/lib/tenant-config';
 import { cn } from '@/lib/utils';
+import { clearSavedLogin, loadSavedLogins, saveDeviceLogin } from '@/lib/saved-credentials';
 import { ToastProvider, useNotify } from '@/components/ui/toast-provider';
 import { Avatar, Btn, EmptyState, Field, inputCls, Pill, relativeTime, SidePanel, StatStrip } from '@/components/crm/crm-ui';
 
@@ -86,8 +87,22 @@ function downloadJson(name: string, data: unknown) {
 function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
   const [adminId, setAdminId] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const [saveLogin, setSaveLogin] = React.useState(false);
+  const [hasSaved, setHasSaved] = React.useState(false);
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void loadSavedLogins('admin').then((accounts) => {
+      if (cancelled || !accounts.length) return;
+      setAdminId((prev) => prev || accounts[0].email);
+      setPassword((prev) => prev || accounts[0].password);
+      setSaveLogin(true);
+      setHasSaved(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,6 +113,8 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
       const res = await fetch(`${ADMIN_API_BASE}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ adminId: adminId.trim(), password }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || 'Could not sign in.');
+      if (saveLogin) await saveDeviceLogin(adminId.trim(), password, 'admin');
+      else await clearSavedLogin(undefined, 'admin');
       const session: AdminSession = { token: data.token, adminId: data.adminId, expiresAt: data.expiresAt };
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       onLogin(session);
@@ -110,7 +127,7 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
 
   return (
     <main className="grid min-h-screen place-items-center bg-gradient-to-br from-navy-900 via-navy-800 to-blue-700 px-4 py-10">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
+      <form onSubmit={submit} autoComplete="on" className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
         <div className="mb-6 flex items-center gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-navy-800 text-white shadow-lg"><ShieldCheck className="h-5 w-5" /></span>
           <div>
@@ -119,8 +136,29 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
           </div>
         </div>
         <div className="space-y-3">
-          <Field label="Admin ID"><input className={inputCls} value={adminId} onChange={(e) => setAdminId(e.target.value)} autoComplete="username" autoFocus required /></Field>
+          <Field label="Admin ID"><input name="username" className={inputCls} value={adminId} onChange={(e) => setAdminId(e.target.value)} autoComplete="username" autoFocus required /></Field>
           <Field label="Password"><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="At least 8 characters" /></Field>
+          <div className="flex items-center justify-between pt-0.5 text-[12px]">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-700 select-none">
+              <input type="checkbox" checked={saveLogin} onChange={(e) => setSaveLogin(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+              <span>Save login on this browser</span>
+            </label>
+            {hasSaved && (
+              <button
+                type="button"
+                onClick={() => {
+                  void clearSavedLogin(undefined, 'admin').then(() => {
+                    setHasSaved(false);
+                    setSaveLogin(false);
+                    setPassword('');
+                  });
+                }}
+                className="font-semibold text-rose-600 hover:underline"
+              >
+                Forget saved
+              </button>
+            )}
+          </div>
         </div>
         {error && <p role="alert" className="mt-3 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-700"><AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />{error}</p>}
         <Btn type="submit" variant="primary" disabled={busy || !adminId || !password} className="mt-5 h-10 w-full">{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />} Sign in securely</Btn>
@@ -315,6 +353,7 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
   const [editing, setEditing] = React.useState<any>(null);
   const [form, setForm] = React.useState({ email: '', firstName: '', lastName: '', phone: '', password: '', isActive: true });
   const [saving, setSaving] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   const list = members.filter((m) => {
     const text = `${m.firstName} ${m.lastName} ${m.email} ${m.tenants?.map((t: any) => t.name).join(' ')}`.toLowerCase();
@@ -350,6 +389,22 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
     }
   };
 
+  const removeMember = async (m: any) => {
+    const warn = m.isPlatformAdmin ? '\n\nWarning: this user is marked Platform admin.' : '';
+    if (!window.confirm(`Delete member ${m.firstName} ${m.lastName} (${m.email})?\n\nThis permanently removes their sign-in account.${warn}`)) return;
+    setDeletingId(m.id);
+    try {
+      const res = await call<any>(`/users/${m.id}`, { method: 'DELETE' });
+      notify('success', 'Member deleted', res.message || `${m.email} deleted.`);
+      if (editing?.id === m.id) setEditing(null);
+      await reload();
+    } catch (e) {
+      notify('error', 'Delete failed', (e as Error).message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <SectionCard
       title={`${list.length} member${list.length === 1 ? '' : 's'}`}
@@ -378,7 +433,12 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
                 <td className="px-4 py-2.5 text-[12px]">{m.lastLoginAt ? <span className="inline-flex items-center gap-1"><Wifi className="h-3.5 w-3.5 text-emerald-600" />{relativeTime(m.lastLoginAt)}</span> : <span className="text-silver-400">Never</span>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{m.usesOfflineApp ? <span className="inline-flex flex-col"><span className="inline-flex items-center gap-1 font-semibold text-amber-700"><CloudOff className="h-3.5 w-3.5" />{t?.offline?.bills || 0} bills synced</span><span className="text-silver-500">last {relativeTime(m.lastOfflineSyncAt)}</span></span> : <span className="text-silver-400">Not used</span>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{sub ? <><Pill tone={sub.status === 'ACTIVE' ? 'blue' : 'amber'}>{sub.plan?.name} · {sub.status}</Pill><div className="mt-0.5 text-silver-500">till {new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN')}</div></> : '—'}</td>
-                <td className="px-4 py-2.5 text-right"><Btn className="h-8" onClick={() => open(m)}><UserCog className="h-3.5 w-3.5" /> Edit sign-in</Btn></td>
+                <td className="px-4 py-2.5 text-right">
+                  <div className="flex justify-end gap-1.5">
+                    <Btn className="h-8" onClick={() => open(m)}><UserCog className="h-3.5 w-3.5" /> Edit sign-in</Btn>
+                    <Btn className="h-8" variant="danger" disabled={deletingId === m.id} onClick={() => void removeMember(m)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
+                  </div>
+                </td>
               </tr>
             );
           })}
@@ -790,6 +850,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
   const [edit, setEdit] = React.useState<any>(null);
   const [subForm, setSubForm] = React.useState({ planCode: 'STARTER', status: 'ACTIVE', periodDays: 30 });
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [deletingTenantId, setDeletingTenantId] = React.useState<string | null>(null);
   const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30, category: 'general' as BusinessCategoryPreset });
 
   const saveSub = async () => {
@@ -802,6 +863,19 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
   const toggle = async (tn: any) => {
     if (!window.confirm(`${tn.isSuspended ? 'Reactivate' : 'Suspend'} ${tn.name}?`)) return;
     try { const r = await call<any>(`/tenants/${tn.id}/toggle-status`, { method: 'POST' }); notify('success', r.message); await reload(); } catch (e) { notify('error', 'Couldn’t change status', (e as Error).message); }
+  };
+  const removeTenant = async (tn: any) => {
+    if (!window.confirm(`Permanently delete business "${tn.name}"?\n\nThis removes its subscription, products, customers, invoices, and Main Cloud records. This cannot be undone.`)) return;
+    setDeletingTenantId(tn.id);
+    try {
+      const r = await call<any>(`/tenants/${tn.id}`, { method: 'DELETE' });
+      notify('success', 'Business deleted', r.message || `${tn.name} deleted.`);
+      await reload();
+    } catch (e) {
+      notify('error', 'Delete failed', (e as Error).message);
+    } finally {
+      setDeletingTenantId(null);
+    }
   };
   const create = async () => {
     if (!PASSWORD_RULES(c.password).every((r) => r.ok)) { notify('warning', 'Password too weak', 'Use 8+ characters with a letter and a number.'); return; }
@@ -836,6 +910,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
                 <div className="flex justify-end gap-1.5">
                   <Btn className="h-8" onClick={() => { setEdit(tn); setSubForm({ planCode: sub?.plan?.code || plans[0]?.code || 'STARTER', status: sub?.status === 'TRIALING' ? 'ACTIVE' : sub?.status || 'ACTIVE', periodDays: 30 }); }}>Edit plan</Btn>
                   <Btn className="h-8" variant={tn.isSuspended ? 'secondary' : 'danger'} onClick={() => void toggle(tn)}>{tn.isSuspended ? 'Reactivate' : 'Suspend'}</Btn>
+                  <Btn className="h-8" variant="danger" disabled={deletingTenantId === tn.id} onClick={() => void removeTenant(tn)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
                 </div>
               </td>
             </tr>

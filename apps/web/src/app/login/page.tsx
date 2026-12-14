@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { forgetOfflineLogins, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
+import { clearSavedLogin, loadSavedLogins, saveDeviceLogin, type SavedLoginAccount } from '@/lib/saved-credentials';
 import { isNativeApp } from '@/lib/native-app';
 import { DownloadAppGate } from '@/components/native/download-app-gate';
 
@@ -24,6 +25,8 @@ function LoginFormContent() {
   const [emailInput, setEmailInput] = React.useState('');
   const [passwordInput, setPasswordInput] = React.useState('');
   const [showPassword, setShowPassword] = React.useState(false);
+  const [savePassword, setSavePassword] = React.useState(true);
+  const [savedLogins, setSavedLogins] = React.useState<SavedLoginAccount[]>([]);
   const [nativeApp, setNativeApp] = React.useState(false);
   const [webOffline, setWebOffline] = React.useState(false);
   const [isOnline, setIsOnline] = React.useState(true);
@@ -44,7 +47,25 @@ function LoginFormContent() {
     update();
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+
+    let cancelled = false;
+    void loadSavedLogins().then((accounts) => {
+      if (cancelled) return;
+      setSavedLogins(accounts);
+      if (accounts.length > 0) {
+        setEmailInput((prev) => prev || accounts[0].email);
+        setPasswordInput((prev) => prev || accounts[0].password);
+        setSavePassword(true);
+      } else {
+        setSavePassword(native);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -79,6 +100,8 @@ function LoginFormContent() {
         // Browser = online only. Offline sign-in is available inside the installed app.
         if (!nativeApp) { setWebOffline(true); return; }
         await loginOffline(emailInput, passwordInput);
+        if (savePassword) await saveDeviceLogin(emailInput, passwordInput);
+        else await clearSavedLogin(emailInput);
         router.replace('/offline-pos');
         return;
       }
@@ -97,6 +120,8 @@ function LoginFormContent() {
         if (mode !== 'login') throw new Error('Could not reach the billing API. Connect to the internet and try again.');
         if (!nativeApp) throw new Error('Can’t reach OlaiBooks right now. Check your internet connection and try again.');
         await loginOffline(emailInput, passwordInput);
+        if (savePassword) await saveDeviceLogin(emailInput, passwordInput);
+        else await clearSavedLogin(emailInput);
         router.replace('/offline-pos');
         return;
       }
@@ -143,6 +168,11 @@ function LoginFormContent() {
           user: data.user,
           workspace: activeWorkspace,
         });
+      }
+      if (savePassword) {
+        await saveDeviceLogin(emailInput, passwordInput);
+      } else if (mode === 'login') {
+        await clearSavedLogin(emailInput);
       }
       
       // Respect safe internal ?next= route (e.g. /web-offline), otherwise open counter in native app or CRM in browser.
@@ -209,7 +239,31 @@ function LoginFormContent() {
       </div>
 
       {/* Auth Form */}
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} autoComplete="on" className="space-y-4">
+        {mode === 'login' && savedLogins.length > 1 && (
+          <div className="space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-500">Saved logins on this device</span>
+            <div className="flex flex-wrap gap-1.5">
+              {savedLogins.map((item) => {
+                const selected = item.email === emailInput.trim().toLowerCase();
+                return (
+                  <button
+                    key={item.email}
+                    type="button"
+                    onClick={() => { setEmailInput(item.email); setPasswordInput(item.password); setSavePassword(true); setError(''); }}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
+                      selected
+                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-300'
+                    }`}
+                  >
+                    {item.email}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {mode === 'register' && (
           <>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -233,7 +287,15 @@ function LoginFormContent() {
             type="email"
             required
             value={emailInput}
-            onChange={(e) => setEmailInput(e.target.value)}
+            onChange={(e) => {
+              const nextEmail = e.target.value;
+              setEmailInput(nextEmail);
+              const matched = savedLogins.find((s) => s.email === nextEmail.trim().toLowerCase());
+              if (matched && !passwordInput) {
+                setPasswordInput(matched.password);
+                setSavePassword(true);
+              }
+            }}
             autoComplete="email"
             placeholder="you@business.in"
             className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
@@ -281,6 +343,36 @@ function LoginFormContent() {
             )}
           </div>
         </div>
+
+        {mode === 'login' && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 select-none">
+              <input
+                type="checkbox"
+                checked={savePassword}
+                onChange={(e) => setSavePassword(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              <span>Save password on this device</span>
+            </label>
+            {savedLogins.some((s) => s.email === emailInput.trim().toLowerCase()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = emailInput.trim().toLowerCase();
+                  void clearSavedLogin(target).then(() => {
+                    setSavedLogins((prev) => prev.filter((s) => s.email !== target));
+                    setPasswordInput('');
+                    setSavePassword(false);
+                  });
+                }}
+                className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
+              >
+                Forget saved
+              </button>
+            )}
+          </div>
+        )}
 
         {error && (
           <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-medium text-rose-700 border border-rose-200">

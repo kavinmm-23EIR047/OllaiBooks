@@ -29,19 +29,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     push: (payload) => ipcRenderer.invoke('ob:cloud-db-push', payload),
     pull: (workspaceId) => ipcRenderer.invoke('ob:cloud-db-pull', String(workspaceId || '')),
   },
+  savedCredentials: {
+    get: () => ipcRenderer.invoke('ob:saved-login-get'),
+    save: (input) => ipcRenderer.invoke('ob:saved-login-save', {
+      email: String(input?.email || ''),
+      password: String(input?.password || ''),
+    }),
+    clear: (email) => ipcRenderer.invoke('ob:saved-login-clear', email ? String(email) : undefined),
+  },
   listBackups: (business) => ipcRenderer.invoke('ob:list-backups', String(business || '')),
   openFolder: (target, business) => ipcRenderer.invoke('ob:open-folder', ['invoices', 'backups', 'data', 'root'].includes(target) ? target : 'root', String(business || '')),
   getUpdateStatus: () => ipcRenderer.invoke('ob:get-update-status'),
   checkForUpdates: () => ipcRenderer.invoke('ob:check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('ob:install-update'),
-  getZoom: () => ipcRenderer.invoke('ob:get-zoom'),
-  setZoom: (factor) => ipcRenderer.invoke('ob:set-zoom', Number(factor || 1)),
-  onZoomChanged: (callback) => {
-    if (typeof callback !== 'function') return () => {};
-    const handler = (_event, factor) => callback(factor);
-    ipcRenderer.on('ob:zoom-changed', handler);
-    return () => ipcRenderer.removeListener('ob:zoom-changed', handler);
-  },
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, state) => callback(state);

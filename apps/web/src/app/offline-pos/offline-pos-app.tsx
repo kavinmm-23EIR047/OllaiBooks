@@ -10,12 +10,11 @@ import {
   Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Trash2, Wifi, WifiOff, X,
   Building2, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw,
   QrCode, CreditCard, Laptop, Shirt, Coffee, Tag, Boxes, Layers, Store,
-  Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator, ZoomIn, ZoomOut,
+  Smartphone, User, Clock, Receipt, ShieldCheck, Pencil, Calculator,
   ExternalLink, Copy, Monitor, Share2, Database, Lock, KeyRound, Eye, Calendar, MapPin, Image as ImageIcon
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { capitalizeFirst } from '@/lib/text-case';
-import { useAppZoom } from '@/lib/app-zoom';
 import {
   clearPosSession,
   getPosSessionMode,
@@ -737,8 +736,13 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [calculatorOperator, setCalculatorOperator] = React.useState<string | null>(null);
   const [calculatorReplaceDisplay, setCalculatorReplaceDisplay] = React.useState(false);
   const [calculatorHistory, setCalculatorHistory] = React.useState('');
-  const { zoomPercent, changeZoom, zoomIn, zoomOut, resetZoom } = useAppZoom();
   const saleInProgress = React.useRef(false);
+  // Keep UI scale locked at default 100% (clear any previously saved zoom factor).
+  React.useEffect(() => {
+    try { localStorage.removeItem('olaibooks:zoom-percent:v1'); } catch {}
+    const docStyle = document.documentElement.style as CSSStyleDeclaration & { zoom?: string };
+    if (docStyle.zoom) docStyle.zoom = '';
+  }, []);
   // Scrollbars follow the theme. The page scrollbar belongs to <html>, so the
   // setting is put there (and removed when the POS closes).
   React.useEffect(() => {
@@ -3911,38 +3915,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             </button>
           )}
 
-          <div className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden whitespace-nowrap" role="group" aria-label="App zoom controls">
-            <button
-              type="button"
-              onClick={zoomOut}
-              disabled={zoomPercent <= 70}
-              className="inline-flex h-9 w-8 items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-              title="Zoom out (Ctrl + -)"
-              aria-label="Zoom out"
-            >
-              <ZoomOut size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={resetZoom}
-              className="inline-flex h-9 min-w-[46px] items-center justify-center border-x border-slate-200 px-1.5 text-[11px] font-bold tabular-nums text-slate-700 hover:bg-slate-50"
-              title="Reset zoom to 100% (Ctrl + 0)"
-              aria-label={`Reset zoom (${zoomPercent}%)`}
-            >
-              {zoomPercent}%
-            </button>
-            <button
-              type="button"
-              onClick={zoomIn}
-              disabled={zoomPercent >= 150}
-              className="inline-flex h-9 w-8 items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-              title="Zoom in (Ctrl + +)"
-              aria-label="Zoom in"
-            >
-              <ZoomIn size={14} />
-            </button>
-          </div>
-
           {hasCounterPin && (
             <button
               type="button"
@@ -6055,40 +6027,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <button type="button" className="pos-secondary-action" onClick={() => setShop({ ...shop, appAccentColor: undefined, appSidebarColor: undefined, appScrollbar: undefined })}>
                     Reset to OlaiBooks blue
                   </button>
-                </div>
-
-                <div className="pos-data-card pos-settings-card">
-                  <div className="pos-data-heading">
-                    <div>
-                      <h2>Display Zoom</h2>
-                      <span>Scale the entire app to fit small laptops or large POS monitors ({zoomPercent}%)</span>
-                    </div>
-                    <ZoomIn size={21} />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" className="pos-secondary-action" disabled={zoomPercent <= 70} onClick={() => changeZoom(zoomPercent - 10)}>
-                      <ZoomOut size={14} /> Zoom out
-                    </button>
-                    <button type="button" className="pos-secondary-action font-mono font-bold" onClick={() => changeZoom(100)}>
-                      {zoomPercent}% · Reset
-                    </button>
-                    <button type="button" className="pos-secondary-action" disabled={zoomPercent >= 150} onClick={() => changeZoom(zoomPercent + 10)}>
-                      <ZoomIn size={14} /> Zoom in
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {[80, 90, 100, 110, 125, 140].map(pct => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => changeZoom(pct)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${zoomPercent === pct ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
-                  </div>
-                  <p className="pos-help-note">Shortcuts: <b>Ctrl +</b> to zoom in, <b>Ctrl -</b> to zoom out, and <b>Ctrl 0</b> to reset to 100%.</p>
                 </div>
                 </>)}
 

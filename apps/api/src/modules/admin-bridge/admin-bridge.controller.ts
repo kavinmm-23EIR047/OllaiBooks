@@ -413,6 +413,22 @@ export class AdminBridgeController {
     };
   }
 
+  @Delete('tenants/:id')
+  async deleteTenant(
+    @Param('id') tenantId: string,
+    @Headers('x-ak-admin-key') providedKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    await this.verifyAdminAccess(providedKey, authHeader);
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
+    if (!tenant) throw new NotFoundException('Business workspace not found');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.order.updateMany({ where: { tenantId, invoiceId: { not: null } }, data: { invoiceId: null } });
+      await tx.tenant.delete({ where: { id: tenantId } });
+    });
+    return { success: true, message: `${tenant.name} deleted.` };
+  }
+
   @Post('tenants')
   async createTenant(
     @Body() body: { name: string; slug: string; currency?: string },
@@ -529,6 +545,19 @@ export class AdminBridgeController {
       member: updated,
       message: body.password ? 'Password reset. The member must sign in online once so the offline app picks up the new password.' : 'Member updated.',
     };
+  }
+
+  @Delete('users/:id')
+  async deleteUser(
+    @Param('id') userId: string,
+    @Headers('x-ak-admin-key') providedKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    await this.verifyAdminAccess(providedKey, authHeader);
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+    if (!user) throw new NotFoundException('Member not found');
+    await this.prisma.user.delete({ where: { id: userId } });
+    return { success: true, message: `Member ${user.email} deleted.` };
   }
 
   /* ---------------- Version control: app releases ---------------- */

@@ -77,13 +77,16 @@ export interface DesktopBridge {
     push: (payload: CloudDbPayload) => Promise<{ ok: boolean; sent?: number; lastSyncAt?: string | null; lastStats?: CloudDbCompressionStats | null; error?: string }>;
     pull: (workspaceId: string) => Promise<{ ok: boolean; data?: CloudDbData; error?: string }>;
   };
+  /** Encrypted OS credential storage for desktop "Save password" option. */
+  savedCredentials?: {
+    get: () => Promise<{ ok: boolean; accounts: Array<{ email: string; password: string; updatedAt: number }>; error?: string }>;
+    save: (input: { email: string; password: string }) => Promise<{ ok: boolean; error?: string }>;
+    clear: (email?: string) => Promise<{ ok: boolean; error?: string }>;
+  };
   listBackups?: (business?: string) => Promise<Array<{ name: string; size: number; modifiedAt: string }>>;
   getUpdateStatus?: () => Promise<DesktopUpdateState>;
   checkForUpdates?: () => Promise<DesktopUpdateState>;
   installUpdate?: () => Promise<{ ok: boolean }>;
-  getZoom?: () => Promise<{ ok: boolean; zoomFactor: number }>;
-  setZoom?: (factor: number) => Promise<{ ok: boolean; zoomFactor: number }>;
-  onZoomChanged?: (callback: (factor: number) => void) => () => void;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => () => void;
 }
 

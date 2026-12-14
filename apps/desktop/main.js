@@ -139,6 +139,89 @@ function getCloudDb() {
   return cloudDb;
 }
 
+/* Saved desktop sign-in credentials (encrypted with Windows DPAPI / OS keychain via safeStorage). */
+const MAX_SAVED_LOGINS = 5;
+function savedLoginsFile() {
+  return path.join(app.getPath('userData'), 'saved-logins.json');
+}
+
+function readSavedLoginStore() {
+  const file = savedLoginsFile();
+  if (!fs.existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(parsed?.accounts) ? parsed.accounts : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedLoginStore(accounts) {
+  const file = savedLoginsFile();
+  if (!accounts.length) {
+    try { fs.rmSync(file, { force: true }); } catch {}
+    return;
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, JSON.stringify({ version: 1, accounts }, null, 2));
+}
+
+function registerSavedLoginHandlers() {
+  ipcMain.handle('ob:saved-login-get', () => {
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return { ok: true, accounts: [] };
+      const accounts = [];
+      for (const item of readSavedLoginStore()) {
+        if (typeof item?.email !== 'string' || typeof item?.encryptedPassword !== 'string') continue;
+        try {
+          const password = safeStorage.decryptString(Buffer.from(item.encryptedPassword, 'base64'));
+          accounts.push({ email: item.email, password, updatedAt: Number(item.updatedAt) || 0 });
+        } catch {
+          // Skip entries encrypted by another OS user/profile
+        }
+      }
+      return { ok: true, accounts };
+    } catch (error) {
+      return { ok: false, accounts: [], error: error.message };
+    }
+  });
+
+  ipcMain.handle('ob:saved-login-save', (_e, input) => {
+    try {
+      const email = String(input?.email || '').trim().toLowerCase();
+      const password = String(input?.password || '');
+      if (!email || !password) throw new Error('Email and password are required');
+      if (!safeStorage.isEncryptionAvailable()) {
+        throw new Error('Secure OS password encryption is unavailable on this computer.');
+      }
+      const encryptedPassword = safeStorage.encryptString(password).toString('base64');
+      const next = [
+        { email, encryptedPassword, updatedAt: Date.now() },
+        ...readSavedLoginStore().filter((item) => String(item?.email || '').trim().toLowerCase() !== email),
+      ].slice(0, MAX_SAVED_LOGINS);
+      writeSavedLoginStore(next);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle('ob:saved-login-clear', (_e, emailInput) => {
+    try {
+      const email = String(emailInput || '').trim().toLowerCase();
+      if (!email) {
+        writeSavedLoginStore([]);
+        return { ok: true };
+      }
+      const remaining = readSavedLoginStore().filter((item) => String(item?.email || '').trim().toLowerCase() !== email);
+      writeSavedLoginStore(remaining);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+}
+
 function registerCloudDbHandlers() {
   const wrap = (fn) => async (...args) => {
     try { return { ok: true, ...(await fn(...args)) }; } catch (error) { return { ok: false, error: error.message }; }
@@ -158,6 +241,7 @@ function registerCloudDbHandlers() {
 
 function registerFileHandlers() {
   registerCloudDbHandlers();
+  registerSavedLoginHandlers();
   ipcMain.handle('ob:get-paths', (_e, business) => dataPaths(business));
 
   ipcMain.handle('ob:save-invoice', async (_e, input) => {
@@ -533,31 +617,6 @@ function registerUpdateHandlers() {
   });
 }
 
-function clampZoomFactor(factor) {
-  const numeric = Number(factor);
-  if (!Number.isFinite(numeric)) return 1;
-  return Math.min(1.5, Math.max(0.65, Math.round(numeric * 100) / 100));
-}
-
-function setWindowZoomFactor(factor) {
-  if (!mainWindow || mainWindow.isDestroyed()) return 1;
-  const clamped = clampZoomFactor(factor);
-  mainWindow.webContents.setZoomFactor(clamped);
-  mainWindow.webContents.send('ob:zoom-changed', clamped);
-  return clamped;
-}
-
-function registerZoomHandlers() {
-  ipcMain.handle('ob:get-zoom', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return { ok: true, zoomFactor: 1 };
-    return { ok: true, zoomFactor: clampZoomFactor(mainWindow.webContents.getZoomFactor()) };
-  });
-  ipcMain.handle('ob:set-zoom', (_e, factor) => ({
-    ok: true,
-    zoomFactor: setWindowZoomFactor(factor),
-  }));
-}
-
 function verifyPortAvailable(port) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -648,6 +707,12 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.setZoomFactor(1);
+    void mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
+  });
+
   getPosUrl().then((targetUrl) => mainWindow && mainWindow.loadURL(targetUrl)).catch((err) => {
     console.error('Could not start the offline POS.', err.message);
     if (!mainWindow) return;
@@ -693,22 +758,6 @@ function createWindow() {
         { role: 'forceReload' },
         { type: 'separator' },
         {
-          label: 'Reset Zoom',
-          accelerator: 'CmdOrCtrl+0',
-          click: () => setWindowZoomFactor(1),
-        },
-        {
-          label: 'Zoom In',
-          accelerator: 'CmdOrCtrl+Plus',
-          click: () => setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) + 0.1),
-        },
-        {
-          label: 'Zoom Out',
-          accelerator: 'CmdOrCtrl+-',
-          click: () => setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) - 0.1),
-        },
-        { type: 'separator' },
-        {
           label: 'Kiosk Mode (Billing Counter)',
           accelerator: 'F11',
           click: () => mainWindow.setKiosk(!mainWindow.isKiosk()),
@@ -734,25 +783,6 @@ function createWindow() {
 
   const menu = Menu.buildFromTemplate(menuTemplate);
   Menu.setApplicationMenu(menu);
-
-  mainWindow.webContents.on('zoom-changed', (_event, direction) => {
-    const step = direction === 'in' ? 0.1 : -0.1;
-    setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) + step);
-  });
-
-  mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
-    if (input.key === '=' || input.key === '+' || input.code === 'NumpadAdd') {
-      event.preventDefault();
-      setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) + 0.1);
-    } else if (input.key === '-' || input.code === 'NumpadSubtract') {
-      event.preventDefault();
-      setWindowZoomFactor((mainWindow?.webContents.getZoomFactor() || 1) - 0.1);
-    } else if (input.key === '0' || input.code === 'Numpad0') {
-      event.preventDefault();
-      setWindowZoomFactor(1);
-    }
-  });
 
   mainWindow.on('focus', () => {
     if (Date.now() - lastUpdateCheckAt >= UPDATE_FOCUS_THROTTLE_MS) {
@@ -805,7 +835,6 @@ app.whenReady().then(() => {
   registerPermissionHandlers();
   registerFileHandlers();
   registerUpdateHandlers();
-  registerZoomHandlers();
   createWindow();
 
   setTimeout(() => { void checkForDesktopUpdates({ manual: false }); }, 4000);
