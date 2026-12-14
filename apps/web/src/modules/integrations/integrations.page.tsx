@@ -297,7 +297,7 @@ export function IntegrationsPage() {
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-3 border-t border-slate-100">
-                  <span>Orders synced: <b>{site.totalOrdersSynced ?? 0}</b> · Failed: <b>{site.failedEventsCount ?? 0}</b></span>
+                  <span>Orders synced: <b>{site._count?.orders ?? site.totalOrdersSynced ?? 0}</b> · Failed: <b>{site.failedEventsCount ?? 0}</b></span>
                   <div className="flex items-center gap-3">
                     <button
                       onClick={() => void checkStatus(site.id)}

@@ -314,7 +314,7 @@ export function IntegrationsPanel({
               </div>
               <div className="space-y-3 p-4 pt-0">
                 <div className="pos-int-stats">
-                  <div><span>Orders received</span><b>{site.totalOrdersSynced ?? site._count?.orders ?? 0}</b></div>
+                  <div><span>Orders received</span><b>{site._count?.orders ?? site.totalOrdersSynced ?? 0}</b></div>
                   <div><span>Last verified</span><b>{verifiedAt ? new Date(verifiedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not verified'}</b></div>
                   <div><span>Last order</span><b>{site.lastWebhookAt ? new Date(site.lastWebhookAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not yet'}</b></div>
                   <div><span>Failed</span><b className={site.failedEventsCount ? 'text-rose-600' : ''}>{site.failedEventsCount ?? 0}</b></div>
