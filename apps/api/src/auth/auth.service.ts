@@ -146,7 +146,7 @@ export class AuthService {
       include: {
         tenantMemberships: {
           include: {
-            tenant: { select: { id: true, name: true, slug: true, isActive: true, isSuspended: true, subscriptions: true } },
+            tenant: { select: { id: true, name: true, slug: true, isActive: true, isSuspended: true, appConfig: true, subscriptions: true } },
           },
         },
       },
@@ -180,12 +180,13 @@ export class AuthService {
       permissions: m.permissions,
       tenantName: m.tenant.name,
       tenantSlug: m.tenant.slug,
+      appConfig: m.tenant.appConfig ?? null,
       subscriptionEndsAt: m.tenant.subscriptions
         .filter((sub) => ['ACTIVE', 'TRIALING'].includes(sub.status) && sub.currentPeriodEnd > new Date())
         .sort((a, b) => b.currentPeriodEnd.getTime() - a.currentPeriodEnd.getTime())[0]?.currentPeriodEnd.toISOString(),
     }));
     if (user.isPlatformAdmin && memberships.length === 0) {
-      memberships.push({ tenantId: '', role: 'ADMIN' as any, permissions: ['*'], tenantName: 'Platform Admin', tenantSlug: 'platform-admin', subscriptionEndsAt: undefined });
+      memberships.push({ tenantId: '', role: 'ADMIN' as any, permissions: ['*'], tenantName: 'Platform Admin', tenantSlug: 'platform-admin', appConfig: null, subscriptionEndsAt: undefined });
     }
 
     const token = this.generateJwt({

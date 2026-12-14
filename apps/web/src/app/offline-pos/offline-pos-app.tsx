@@ -23,9 +23,14 @@ import {
   canAutoUpgradeToOnline,
   upgradeOfflineSessionToOnline,
   applyServerSubscription,
+  applyServerWorkspaceConfig,
   revokeWorkspaceAccess,
   checkLocalSubscription,
 } from '@/lib/offline-auth';
+import {
+  resolveTenantAppConfig,
+  type TenantAppConfig,
+} from '@/lib/tenant-config';
 import {
   loadOfflinePosData,
   requestPersistentStorage,
@@ -499,6 +504,7 @@ export interface WorkspaceItem {
   tenantId: string;
   tenantName: string;
   tenantSlug: string;
+  appConfig?: TenantAppConfig | null;
 }
 
 const roundMoney = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -516,42 +522,21 @@ const makeId = () => typeof crypto !== 'undefined' && 'randomUUID' in crypto
   ? crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-type IndustryKey = 'bakery' | 'salon' | 'restaurant' | 'general';
-
-function getIndustryProfile(businessType: string): {
-  key: IndustryKey;
-  title: string;
-  catalogTitle: string;
-  itemSingular: string;
-  itemPlural: string;
-  dateLabel: string;
-  dateTitle: string;
-  notesLabel: string;
-  notesPlaceholder: string;
-  orderTypes: string[];
-  customerLabel: string;
-  searchPlaceholder: string;
-} {
-  const type = businessType.toLowerCase();
-  if (/salon|spa|beauty|barber/.test(type)) return {
-    key: 'salon', title: 'Salon & Spa', catalogTitle: 'Services & products', itemSingular: 'service or product', itemPlural: 'services and products',
-    dateLabel: 'Appointment time', dateTitle: 'Appointment date and time', notesLabel: 'Service notes', notesPlaceholder: 'Stylist, treatment, or customer instructions',
-    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Client', searchPlaceholder: 'Search service, product, or code…',
-  };
-  if (/restaurant|cafe|café|hotel|food service/.test(type)) return {
-    key: 'restaurant', title: 'Restaurant', catalogTitle: 'Menu & dishes', itemSingular: 'menu item', itemPlural: 'menu items',
-    dateLabel: 'Pickup / delivery time', dateTitle: 'Pickup or delivery time', notesLabel: 'Kitchen notes', notesPlaceholder: 'Dietary requests or kitchen instructions',
-    orderTypes: ['Counter sale', 'Preorder sale', 'Dine-in', 'Delivery'], customerLabel: 'Guest', searchPlaceholder: 'Search menu or item code…',
-  };
-  if (/bakery|confectionery|patisserie|cake/.test(type)) return {
-    key: 'bakery', title: 'Bakery', catalogTitle: 'Bakery products', itemSingular: 'bakery item', itemPlural: 'bakery items',
-    dateLabel: 'Pickup / due time', dateTitle: 'Cake pickup or delivery time', notesLabel: 'Order details', notesPlaceholder: 'Cake message, flavor, size, or pickup notes',
-    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Customer', searchPlaceholder: 'Search bakery item or code…',
-  };
+function getIndustryProfile(businessType: string, adminConfig?: TenantAppConfig | null) {
+  const { config, preset, hasAdminOverride } = resolveTenantAppConfig(adminConfig, businessType);
   return {
-    key: 'general', title: businessType.trim() || 'General business', catalogTitle: 'Products & services', itemSingular: 'item', itemPlural: 'items',
-    dateLabel: 'Delivery / due', dateTitle: 'Delivery or due time', notesLabel: 'Order notes / reference', notesPlaceholder: 'Special instructions or bill notes',
-    orderTypes: ['Counter sale', 'Preorder sale'], customerLabel: 'Customer', searchPlaceholder: 'Search item name or code…',
+    ...preset,
+    key: preset.id,
+    title: hasAdminOverride ? (config.categoryLabel || preset.title) : (businessType.trim() || preset.title),
+    catalogTitle: config.labels?.catalogTitle || preset.catalogTitle,
+    dateLabel: config.labels?.dateLabel || preset.dateLabel,
+    notesLabel: config.labels?.notesLabel || preset.notesLabel,
+    notesPlaceholder: config.labels?.notesPlaceholder || preset.notesPlaceholder,
+    orderTypes: config.labels?.orderTypes?.length ? config.labels.orderTypes : preset.orderTypes,
+    features: config.features,
+    extraCategories: config.labels?.extraCategories || [],
+    hiddenCategories: config.labels?.hiddenCategories || [],
+    hasAdminOverride,
   };
 }
 
@@ -634,7 +619,15 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     gstin: '29ABCDE1234F1Z5',
     businessType: 'Retail & E-Commerce',
   });
-  const industry = React.useMemo(() => getIndustryProfile(shop.businessType), [shop.businessType]);
+  const activeWorkspace = React.useMemo(
+    () => workspaces.find(w => w.tenantId === activeTenantId) || workspaces[0],
+    [workspaces, activeTenantId],
+  );
+  const industry = React.useMemo(
+    () => getIndustryProfile(shop.businessType, activeWorkspace?.appConfig),
+    [shop.businessType, activeWorkspace?.appConfig],
+  );
+  const features = industry.features;
 
   // POS Inventory, Cart & Sales
   const [products, setProducts] = React.useState<Product[]>([]);
@@ -1041,9 +1034,28 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, []);
 
   React.useEffect(() => {
-    setOrderType(industry.orderTypes[0] || 'Counter sale');
-    setTableNumber('');
-  }, [industry.key]);
+    setOrderType(prev => (industry.orderTypes.includes(prev) ? prev : (industry.orderTypes[0] || 'Counter sale')));
+    if (!features.tables) setTableNumber('');
+  }, [industry.key, industry.orderTypes, features.tables]);
+
+  React.useEffect(() => {
+    const allowedByTab: Partial<Record<typeof tab, boolean>> = {
+      billing: features.billing,
+      'all-orders': features.orders || features.websiteOrders,
+      'shop-orders': features.orders,
+      'website-orders': features.websiteOrders,
+      purchases: features.purchases,
+      inventory: features.inventory,
+      products: features.products,
+      'sales-report': features.reports,
+      'purchase-report': features.reports,
+      settings: features.settings,
+      integrations: features.websiteOrders,
+    };
+    if (allowedByTab[tab] === false) {
+      setTab(features.billing ? 'billing' : 'dashboard');
+    }
+  }, [tab, features]);
 
   // 2. Load Tenant-specific Offline Data from IndexedDB. Never filter or rewrite
   // user records here: names can match sample data and must still be preserved.
@@ -1278,21 +1290,44 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     notify('info', `Switched to ${targetWp?.tenantName || 'new store'}`, 'Each store keeps its own bills, stock and settings on this device.');
   };
 
-  // Dynamic Categories from Products
+  // Dynamic Categories from Products + Admin added/hidden categories
   const activeProducts = React.useMemo(() => products.filter(product => !product.isArchived), [products]);
+  const hiddenCategorySet = React.useMemo(
+    () => new Set(industry.hiddenCategories.map(c => c.trim().toLowerCase()).filter(Boolean)),
+    [industry.hiddenCategories],
+  );
 
   const categories = React.useMemo(() => {
-    const list = Array.from(new Set(activeProducts.map(p => p.category).filter(Boolean)));
+    const combined = [
+      ...industry.extraCategories,
+      ...activeProducts.map(p => p.category),
+    ].map(c => String(c || '').trim()).filter(Boolean);
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const c of combined) {
+      const lower = c.toLowerCase();
+      if (hiddenCategorySet.has(lower) || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(c);
+    }
     return ['All items', ...list];
-  }, [activeProducts]);
+  }, [activeProducts, industry.extraCategories, hiddenCategorySet]);
+
+  React.useEffect(() => {
+    if (category !== 'All items' && !categories.some(c => c.toLowerCase() === category.toLowerCase())) {
+      setCategory('All items');
+    }
+  }, [category, categories]);
 
   const filteredProducts = React.useMemo(() => {
     return activeProducts.filter(p => {
-      const matchCat = category === 'All items' || p.category.toLowerCase() === category.toLowerCase();
+      const catLower = String(p.category || '').trim().toLowerCase();
+      if (hiddenCategorySet.has(catLower)) return false;
+      const matchCat = category === 'All items' || catLower === category.toLowerCase();
       const matchQuery = p.name.toLowerCase().includes(query.toLowerCase()) || (p.hsn && p.hsn.includes(query));
       return matchCat && matchQuery;
     });
-  }, [activeProducts, category, query]);
+  }, [activeProducts, category, query, hiddenCategorySet]);
 
   const [nativeModalOpen, setNativeModalOpen] = React.useState(false);
   const [activePlatformTab, setActivePlatformTab] = React.useState<'android' | 'windows' | 'mac' | 'ios'>('android');
@@ -1346,7 +1381,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     [shop, customerState, customerGstinClean],
   );
   const subtotal = roundMoney(cart.reduce((sum, item) => sum + item.price * item.quantity, 0));
-  const isPreorder = /preorder|pre-order/i.test(orderType);
+  const isPreorder = features.preorders && /preorder|pre-order|custom stitching|alteration|appointment/i.test(orderType);
   const customisationChargeAmount = isPreorder ? (parseInt(sanitizeIntDigits(customisationCharge), 10) || 0) : 0;
   const grossSubtotal = roundMoney(subtotal + customisationChargeAmount);
   const discountAmount = discountMode === 'percent'
@@ -1355,10 +1390,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const taxable = roundMoney(grossSubtotal - discountAmount);
   // GST-inclusive prices: the tax is the part of the price above its base
   // value (price × rate / (100 + rate)); exclusive prices add it on top.
+  const effectiveTaxEnabled = features.gst && taxEnabled;
   const simpleGstOnly = Boolean(shop.hideGstBreakup);
-  const taxInclusive = taxEnabled && (Boolean(shop.taxInclusive) || simpleGstOnly);
+  const taxInclusive = effectiveTaxEnabled && (Boolean(shop.taxInclusive) || simpleGstOnly);
   const effectiveTaxRate = simpleGstOnly ? 0 : taxRate;
-  const gst = taxEnabled
+  const gst = effectiveTaxEnabled
     ? roundMoney(taxInclusive ? (taxable * effectiveTaxRate) / (100 + effectiveTaxRate) : (taxable * effectiveTaxRate) / 100)
     : 0;
   const exactTotal = roundMoney(taxInclusive ? taxable : taxable + gst);
@@ -1495,11 +1531,15 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       if (local !== 'ok') { lock(local); return; }
       if (posSessionMode !== 'online' || !navigator.onLine) return;
       try {
-        const me = await ApiClient.get<{ user?: { tenantMemberships?: Array<{ tenantId: string; subscriptionEndsAt?: string }> } }>('/auth/me');
+        const me = await ApiClient.get<{ user?: { tenantMemberships?: Array<{ tenantId: string; subscriptionEndsAt?: string; appConfig?: TenantAppConfig | null }> } }>('/auth/me');
         if (cancelled) return;
         const membership = me?.user?.tenantMemberships?.find((m) => m.tenantId === activeTenantId);
         if (!membership) { revokeWorkspaceAccess(activeTenantId); lock('revoked'); return; }
         applyServerSubscription(activeTenantId, membership.subscriptionEndsAt);
+        if (membership.appConfig !== undefined) {
+          applyServerWorkspaceConfig(activeTenantId, membership.appConfig);
+          setWorkspaces(prev => prev.map(w => (w.tenantId === activeTenantId ? { ...w, appConfig: membership.appConfig ?? null } : w)));
+        }
         if (checkLocalSubscription() === 'expired') lock('expired');
       } catch (error) {
         const message = error instanceof Error ? error.message : '';
@@ -1749,7 +1789,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   };
 
   const addToCart = (p: Product) => {
-    if (p.variants?.length || p.addons?.length || p.choices?.length) {
+    if (features.variants && (p.variants?.length || p.addons?.length || p.choices?.length)) {
       setOptionsProduct(p);
       return;
     }
@@ -3652,27 +3692,27 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     F10: () => setDayEndOpen(true),
   }, authReady && ready);
 
-  // Sidebar: grouped, merged tabs. Orders = website + shop + all; Reports = sales + purchases.
-  const navGroups = [
-    { label: 'SELL', items: [
-      { id: 'dashboard', label: 'Dashboard', icon: Activity },
-      { id: 'billing', label: industry.key === 'salon' ? 'Appointments' : 'New Bill', icon: ShoppingCart },
-      { id: 'all-orders', label: 'Orders', icon: Receipt },
-    ] },
-    { label: 'BUY & STOCK', items: [
-      { id: 'purchases', label: 'Purchases', icon: ShoppingBag },
-      { id: 'inventory', label: 'Stock', icon: Boxes },
-      { id: 'products', label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : 'Products', icon: Package },
-    ] },
-    { label: 'INSIGHTS', items: [
-      { id: 'sales-report', label: 'Reports', icon: FileSpreadsheet },
-    ] },
-    { label: 'SETUP', items: [
-      { id: 'settings', label: 'Settings', icon: Settings2 },
-      { id: 'integrations', label: 'Integrations', icon: Plug },
-      { id: 'help', label: 'Backup & Help', icon: CircleHelp },
-    ] },
-  ] as const;
+  // Sidebar: grouped, merged tabs filtered by Admin feature toggles.
+  const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = [
+    { label: 'SELL', items: ([
+      { id: 'dashboard' as const, label: 'Dashboard', icon: Activity, visible: true },
+      { id: 'billing' as const, label: industry.key === 'salon' ? 'Appointments' : 'New Bill', icon: ShoppingCart, visible: features.billing },
+      { id: 'all-orders' as const, label: 'Orders', icon: Receipt, visible: features.orders || features.websiteOrders },
+    ]).filter(item => item.visible) },
+    { label: 'BUY & STOCK', items: ([
+      { id: 'purchases' as const, label: 'Purchases', icon: ShoppingBag, visible: features.purchases },
+      { id: 'inventory' as const, label: 'Stock', icon: Boxes, visible: features.inventory },
+      { id: 'products' as const, label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'boutique' ? 'Collection' : 'Products', icon: Package, visible: features.products },
+    ]).filter(item => item.visible) },
+    { label: 'INSIGHTS', items: ([
+      { id: 'sales-report' as const, label: 'Reports', icon: FileSpreadsheet, visible: features.reports },
+    ]).filter(item => item.visible) },
+    { label: 'SETUP', items: ([
+      { id: 'settings' as const, label: 'Settings', icon: Settings2, visible: features.settings },
+      { id: 'integrations' as const, label: 'Integrations', icon: Plug, visible: features.websiteOrders },
+      { id: 'help' as const, label: 'Backup & Help', icon: CircleHelp, visible: true },
+    ]).filter(item => item.visible) },
+  ].filter(group => group.items.length > 0);
   const navItems: ReadonlyArray<{ id: string; label: string }> = navGroups.flatMap(group => [...group.items] as Array<{ id: string; label: string }>);
   /** Which sidebar item a tab belongs to (merged tabs share one item). */
   const navIdFor = (t: typeof tab) =>
@@ -3865,9 +3905,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <Download size={15} /> <span className="pos-btn-label">Get App</span>
           </button>
 
-          <button type="button" onClick={() => setCalculatorOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 whitespace-nowrap" aria-label="Open calculator">
-            <Calculator size={15} /> <span className="pos-btn-label">Calculator</span>
-          </button>
+          {features.calculator && (
+            <button type="button" onClick={() => setCalculatorOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 whitespace-nowrap" aria-label="Open calculator">
+              <Calculator size={15} /> <span className="pos-btn-label">Calculator</span>
+            </button>
+          )}
 
           <div className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden whitespace-nowrap" role="group" aria-label="App zoom controls">
             <button
@@ -3991,14 +4033,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         {/* Mobile Quick-Switch Strip (1-tap access on phone/tablet) */}
         <div className="pos-mobile-quick-tabs md:hidden" role="navigation" aria-label="Quick tabs">
           {([
-            { id: 'billing', label: 'New Bill' },
-            { id: 'all-orders', label: `Orders (${scopedOrderBook.length})` },
-            { id: 'purchases', label: 'Purchases' },
-            { id: 'inventory', label: 'Stock' },
-            { id: 'products', label: 'Products' },
-            { id: 'sales-report', label: 'Reports' },
-            { id: 'help', label: 'Backup' },
-          ] as const).map(item => (
+            { id: 'billing', label: 'New Bill', visible: features.billing },
+            { id: 'all-orders', label: `Orders (${scopedOrderBook.length})`, visible: features.orders || features.websiteOrders },
+            { id: 'purchases', label: 'Purchases', visible: features.purchases },
+            { id: 'inventory', label: 'Stock', visible: features.inventory },
+            { id: 'products', label: industry.key === 'boutique' ? 'Collection' : 'Products', visible: features.products },
+            { id: 'sales-report', label: 'Reports', visible: features.reports },
+            { id: 'help', label: 'Backup', visible: true },
+          ] as const).filter(item => item.visible).map(item => (
             <button
               key={item.id}
               type="button"
@@ -4306,7 +4348,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <span><b>{todaySales.length}</b> bill{todaySales.length === 1 ? '' : 's'}</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {industry.key === 'restaurant' && (
+                {features.tables && (
                   <button type="button" className={`pos-secondary-action ${showTables ? 'pos-rt-active' : ''}`} onClick={() => setShowTables(v => !v)} title="Tables (F6)">
                     <LayoutGrid size={15} /> Tables{runningTables.length ? ` (${runningTables.length})` : ''}
                   </button>
@@ -4320,7 +4362,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <details className="pos-keys-pop">
                   <summary className="pos-secondary-action" title="Keyboard shortcuts">⌨ <span className="pos-btn-label">Keys</span></summary>
                   <div className="pos-keys-list">
-                    {BILLING_SHORTCUTS.filter(([key]) => key !== 'F6' || industry.key === 'restaurant').map(([key, label]) => (
+                    {BILLING_SHORTCUTS.filter(([key]) => key !== 'F6' || features.tables).map(([key, label]) => (
                       <span key={key}><kbd>{key}</kbd>{label}</span>
                     ))}
                   </div>
@@ -4328,7 +4370,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               </div>
             </div>
 
-            {industry.key === 'restaurant' && showTables && (
+            {features.tables && showTables && (
               <TablesBoard
                 tableCount={shop.tableCount || 12}
                 running={runningTables}
@@ -4374,18 +4416,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                         >
                           {h.label} · {h.items.length} item{h.items.length === 1 ? '' : 's'} · {money(heldTotal)}
                         </button>
-                        <button
-                          type="button"
-                          title="Print KOT"
-                          onClick={() => {
-                            try {
-                              printKitchenOrderTicket({ orderNumber: h.label, orderDate: h.createdAt, customer: { name: h.customer || 'Walk-in' }, orderType: h.orderType, tableNumber: h.tableNumber, items: h.items, note: h.note }, { paperWidth, shopName: shop.name });
-                            } catch { /* ignore */ }
-                          }}
-                          className="rounded p-1 text-amber-700 hover:bg-amber-50"
-                        >
-                          <Printer size={13} />
-                        </button>
+                        {features.kot && (
+                          <button
+                            type="button"
+                            title="Print KOT"
+                            onClick={() => {
+                              try {
+                                printKitchenOrderTicket({ orderNumber: h.label, orderDate: h.createdAt, customer: { name: h.customer || 'Walk-in' }, orderType: h.orderType, tableNumber: h.tableNumber, items: h.items, note: h.note }, { paperWidth, shopName: shop.name });
+                              } catch { /* ignore */ }
+                            }}
+                            className="rounded p-1 text-amber-700 hover:bg-amber-50"
+                          >
+                            <Printer size={13} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           title="Remove held bill"
@@ -4553,7 +4597,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     ))}
                   </div>
 
-                  {industry.key === 'restaurant' && orderType === 'Dine-in' && (
+                  {features.tables && /dine-in/i.test(orderType) && (
                     <label className="pos-field-label">
                       <span>Table number</span>
                       <input value={tableNumber} onChange={e => setTableNumber(e.target.value)} placeholder="e.g. Table 4" />
@@ -4680,7 +4724,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </div>
                     </>
                   )}
-                  {taxEnabled && (
+                  {effectiveTaxEnabled && (
                   <div>
                     {simpleGstOnly ? (
                       <><span>GST</span><b>Inclusive of GST</b></>
@@ -4696,23 +4740,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
 
                 {/* Petpooja-style Action Row: Hold / KOT / Save & Bill */}
-                <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className={`mt-2 grid ${features.kot ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
                   <button
                     type="button"
                     disabled={!hasBillableItems}
                     onClick={() => holdCurrentBill(false)}
                     className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-45 transition"
                   >
-                    <PauseCircle size={15} /> Hold / Table
+                    <PauseCircle size={15} /> {features.tables ? 'Hold / Table' : 'Hold Bill'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={!hasBillableItems}
-                    onClick={() => holdCurrentBill(true)}
-                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-45 transition"
-                  >
-                    <Printer size={15} /> KOT &amp; Hold
-                  </button>
+                  {features.kot && (
+                    <button
+                      type="button"
+                      disabled={!hasBillableItems}
+                      onClick={() => holdCurrentBill(true)}
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-45 transition"
+                    >
+                      <Printer size={15} /> KOT &amp; Hold
+                    </button>
+                  )}
                 </div>
 
                 {/* Submit Checkout Button */}
@@ -4998,7 +5044,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     const items: Array<{ label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; divider?: boolean } | null> = [
                       { label: 'View bill', icon: <Eye size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${label}` })) },
                       { label: 'GST invoice (A4)', icon: <FileText size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${label}` })) },
-                      { label: 'Print KOT', icon: <Printer size={14} />, onClick: run(() => { try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }) },
+                      features.kot ? { label: 'Print KOT', icon: <Printer size={14} />, onClick: run(() => { try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }) } : null,
                       { label: 'Order details', icon: <Receipt size={14} />, onClick: run(() => (sale ? openOrderDetails(sale) : setWebsiteOrderDetails(order.raw))) },
                       sale && sale.status !== 'void' && balance > 0.01 ? { label: `Collect balance (${money(balance)})`, icon: <BadgeIndianRupee size={14} />, divider: true, onClick: run(() => { setCollectBalanceSale(sale); setCollectBalanceAmount(roundMoney(balance)); setCollectBalanceMethod('UPI'); }) } : null,
                       order.source === 'website' ? { label: 'Bill in POS', icon: <ShoppingCart size={14} />, divider: true, onClick: run(() => billWebsiteOrderInPos(order.raw)) } : null,
@@ -5119,13 +5165,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             >
                               <FileText size={14} /> GST Invoice
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setInvoiceViewer({ sale: printable, mode: 'kot', title: `KOT · ${shortOrderNumber(order.orderNumber)}` })}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
-                            >
-                              <Printer size={14} /> KOT
-                            </button>
+                            {features.kot && (
+                              <button
+                                type="button"
+                                onClick={() => setInvoiceViewer({ sale: printable, mode: 'kot', title: `KOT · ${shortOrderNumber(order.orderNumber)}` })}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
+                              >
+                                <Printer size={14} /> KOT
+                              </button>
+                            )}
                             {order.source === 'shop' && (order.raw as Sale).status !== 'void' && (
                               <button
                                 type="button"
@@ -5735,10 +5783,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   />
                 </label>
                 <label>
-                  Business type & offline template
+                  Business type &amp; offline template
                   <input list="billdesk-industry-types" value={shop.businessType} onChange={e => setShop({ ...shop, businessType: e.target.value })} placeholder="Type your business type" />
                   <datalist id="billdesk-industry-types">
                     <option value="Bakery & Confectionery" />
+                    <option value="Boutique & Apparel" />
                     <option value="Salon & Spa" />
                     <option value="Restaurant" />
                     <option value="Café & Restaurant" />
@@ -5748,7 +5797,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <option value="Professional Services" />
                     <option value="Healthcare & Pharmacy" />
                   </datalist>
-                  <span className="pos-label-muted">This workspace’s template is saved offline. Current template: {industry.title}.</span>
+                  <span className="pos-label-muted">
+                    {industry.hasAdminOverride
+                      ? `Managed by OlaiBooks Admin · Active preset: ${industry.title}.`
+                      : `This workspace’s template is saved offline. Current template: ${industry.title}.`}
+                  </span>
                 </label>
                 <label>
                   Phone Number
@@ -6693,22 +6746,24 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <label className="block">
                         <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
                           <FileText size={12} className="text-[var(--brand-blue)]" />
-                          Customisation Description
+                          {industry.notesLabel}
                         </span>
                         <textarea
                           rows={2}
                           value={customisationDescription}
                           onChange={e => setCustomisationDescription(e.target.value)}
-                          placeholder="Message, flavor, weight, color, custom embroidery/print notes…"
+                          placeholder={industry.notesPlaceholder}
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
                         />
                       </label>
 
+                      {features.customDesignNotes && (
+                        <>
                       <label className="block">
                         <span className="mb-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
                           <span className="inline-flex items-center gap-1.5">
                             <IndianRupee size={12} className="text-[var(--brand-blue)]" />
-                            Customisation Charge Amount (₹)
+                            Extra / Customisation Charge (₹)
                           </span>
                           <small className="text-[10px] font-semibold text-slate-500">Whole numbers only</small>
                         </span>
@@ -6732,7 +6787,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       <div>
                         <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
                           <ImageIcon size={12} className="text-[var(--brand-blue)]" />
-                          Customisation Design Image
+                          Reference / Design Photo
                         </span>
                         {customisationImage ? (
                           <div className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-white p-2">
@@ -6776,6 +6831,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                           </label>
                         )}
                       </div>
+                        </>
+                      )}
                             <button type="button" className="pos-primary-action" disabled={!deliveryDone} onClick={() => goNext('delivery')}>Continue</button>
                           </div>
                         )}
@@ -6873,7 +6930,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <div><span>Subtotal</span><b>{money(grossSubtotal)}</b></div>
                     {discountAmount > 0 && <div><span>Less discount</span><b>−{money(discountAmount)}</b></div>}
                     {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxableValue)}</b></div>}
-                    {taxEnabled && (
+                    {effectiveTaxEnabled && (
                       simpleGstOnly
                         ? <div><span>GST</span><b>Inclusive of GST</b></div>
                         : <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>
@@ -7132,20 +7189,22 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                   Print on POS Machine ({paperWidth})
                 </p>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      try {
-                        printKitchenOrderTicket(completedSale, { paperWidth, shopName: shop.name });
-                      } catch (err) {
-                        setToast(err instanceof Error ? err.message : 'Allow pop-ups to print KOT.');
-                      }
-                    }}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 hover:bg-amber-100 transition"
-                  >
-                    <Printer size={16} /> Print KOT Ticket
-                  </button>
+                <div className={`grid grid-cols-1 gap-2.5 ${features.kot ? 'sm:grid-cols-2' : ''}`}>
+                  {features.kot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          printKitchenOrderTicket(completedSale, { paperWidth, shopName: shop.name });
+                        } catch (err) {
+                          setToast(err instanceof Error ? err.message : 'Allow pop-ups to print KOT.');
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 hover:bg-amber-100 transition"
+                    >
+                      <Printer size={16} /> Print KOT Ticket
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => printReceipt(completedSale)}
@@ -7154,19 +7213,21 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     <Receipt size={16} /> Generate Bill ({invoiceTemplate === 'thermal' ? paperWidth : invoiceTemplate === 'classic-gst' ? 'Classic A4' : 'Modern A4'})
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    try {
-                      printKotAndBill(completedSale, shop, { paperWidth });
-                    } catch (err) {
-                      setToast(err instanceof Error ? err.message : 'Allow pop-ups to print KOT & Bill.');
-                    }
-                  }}
-                  className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-900 bg-slate-900 px-4 py-3 text-xs font-bold text-white hover:bg-slate-800 transition"
-                >
-                  <Printer size={16} /> Print KOT + Customer Bill Together (1-Click Machine Job)
-                </button>
+                {features.kot && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        printKotAndBill(completedSale, shop, { paperWidth });
+                      } catch (err) {
+                        setToast(err instanceof Error ? err.message : 'Allow pop-ups to print KOT & Bill.');
+                      }
+                    }}
+                    className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-900 bg-slate-900 px-4 py-3 text-xs font-bold text-white hover:bg-slate-800 transition"
+                  >
+                    <Printer size={16} /> Print KOT + Customer Bill Together (1-Click Machine Job)
+                  </button>
+                )}
                 <div className="mt-2.5 grid grid-cols-3 gap-2">
                   <button
                     type="button"
@@ -7725,11 +7786,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   Category *
                   <input
                     required
+                    list="pos-product-categories"
                     value={newProdCategory}
                     onChange={e => setNewProdCategory(e.target.value)}
-                    placeholder="e.g. Electronics, Retail, Grocery"
+                    placeholder={industry.extraCategories[0] || 'e.g. Electronics, Retail, Grocery'}
                     className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
                   />
+                  <datalist id="pos-product-categories">
+                    {categories.filter(c => c !== 'All items').map(c => <option key={c} value={c} />)}
+                  </datalist>
                 </label>
 
                 <label className="block font-semibold text-slate-700">
@@ -7800,9 +7865,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   </button>
                 );
               })()}
+              {features.variants && (
+                <>
               <OptionRowsEditor
                 title="Options that change the price"
-                hint="Cashier picks one at billing, e.g. 500g / 1kg or a flavour"
+                hint="Cashier picks one at billing, e.g. 500g / 1kg or S / M / L"
                 rows={newProdVariants}
                 onChange={setNewProdVariants}
                 typeLabel={newProdVariantLabel}
@@ -7818,13 +7885,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               />
               <OptionRowsEditor
                 title="Add-ons"
-                hint="Optional extras added on top, e.g. Candles +30"
+                hint="Optional extras added on top, e.g. Candles +30 or Alteration +150"
                 rows={newProdAddons}
                 onChange={setNewProdAddons}
                 addLabel="Add add-on"
-                namePlaceholder="e.g. Message on cake"
+                namePlaceholder="e.g. Alteration or Message"
                 pricePrefix="+₹"
               />
+                </>
+              )}
 
               <label className="block font-semibold text-slate-700">
                 Photo link <span className="font-normal text-slate-400">(optional · https://… shows on the billing tile when online)</span>
@@ -8425,9 +8494,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               )}
 
               <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <button type="button" className="pos-secondary-action" onClick={() => { try { printKitchenOrderTicket(o, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }}>
-                  <Printer size={14} /> Print KOT
-                </button>
+                {features.kot && (
+                  <button type="button" className="pos-secondary-action" onClick={() => { try { printKitchenOrderTicket(o, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }}>
+                    <Printer size={14} /> Print KOT
+                  </button>
+                )}
                 <button type="button" className="pos-primary-action" onClick={() => { setInvoiceViewer({ sale: o, mode: 'thermal', title: `Bill · ${o.number}` }); setOrderDetails(null); }}>
                   <Eye size={14} /> View bill
                 </button>

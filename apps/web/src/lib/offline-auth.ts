@@ -1,4 +1,4 @@
-type Workspace = { tenantId: string; tenantName: string; tenantSlug: string; subscriptionEndsAt?: string };
+type Workspace = { tenantId: string; tenantName: string; tenantSlug: string; subscriptionEndsAt?: string; appConfig?: any };
 type OfflineIdentity = { version: 2; email: string; salt: string; verifier: string; workspace: Workspace; user: { id: string; email: string; firstName: string; lastName: string }; expiresAt: number };
 type ActiveDeviceLease = {
   version: 1;
@@ -237,6 +237,24 @@ function writeIdentities(identities: OfflineIdentity[]) {
  * saved offline login and device lease, so offline access always follows the
  * real subscription (extended when renewed, cut short when reduced).
  */
+export function applyServerWorkspaceConfig(tenantId: string, appConfig: unknown) {
+  if (!tenantId) return;
+  const nextConfig = appConfig ?? null;
+  writeIdentities(readIdentities().map((item) => item.workspace.tenantId === tenantId
+    ? { ...item, workspace: { ...item.workspace, appConfig: nextConfig } }
+    : item));
+  const lease = readActiveLease();
+  if (lease && lease.workspace.tenantId === tenantId) {
+    writeActiveLease({ ...lease, workspace: { ...lease.workspace, appConfig: nextConfig } });
+  }
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const workspaces = JSON.parse(sessionStorage.getItem('billpilot_workspaces') || '[]') as Workspace[];
+      sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces.map((w) => w.tenantId === tenantId ? { ...w, appConfig: nextConfig } : w)));
+    } catch { /* ignore */ }
+  }
+}
+
 export function applyServerSubscription(tenantId: string, subscriptionEndsAt?: string | null) {
   const end = subscriptionEndsAt ? new Date(subscriptionEndsAt).getTime() : Number.NaN;
   if (!Number.isFinite(end)) return;

@@ -19,10 +19,42 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { PasswordSchema } from '../../common/password.policy';
+
+const TenantAppConfigSchema = z.object({
+  category: z.enum(['bakery', 'boutique', 'restaurant', 'salon', 'grocery', 'electronics', 'pharmacy', 'general']),
+  categoryLabel: z.string().trim().max(80).optional(),
+  features: z.object({
+    billing: z.boolean().optional(),
+    orders: z.boolean().optional(),
+    websiteOrders: z.boolean().optional(),
+    purchases: z.boolean().optional(),
+    inventory: z.boolean().optional(),
+    products: z.boolean().optional(),
+    reports: z.boolean().optional(),
+    kot: z.boolean().optional(),
+    tables: z.boolean().optional(),
+    preorders: z.boolean().optional(),
+    customDesignNotes: z.boolean().optional(),
+    variants: z.boolean().optional(),
+    gst: z.boolean().optional(),
+    calculator: z.boolean().optional(),
+    settings: z.boolean().optional(),
+  }).passthrough(),
+  labels: z.object({
+    catalogTitle: z.string().trim().max(80).optional(),
+    notesLabel: z.string().trim().max(80).optional(),
+    notesPlaceholder: z.string().trim().max(160).optional(),
+    dateLabel: z.string().trim().max(80).optional(),
+    orderTypes: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+    extraCategories: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+    hiddenCategories: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+  }).optional(),
+}).strict();
 
 const CreateCustomerSchema = z.object({
   businessName: z.string().trim().min(2).max(160),
@@ -33,6 +65,7 @@ const CreateCustomerSchema = z.object({
   phone: z.string().trim().max(40).optional(),
   planCode: z.string().trim().min(2).max(40),
   periodDays: z.number().int().min(1).max(366).optional(),
+  appConfig: TenantAppConfigSchema.optional(),
 }).strict();
 const UpdateSubscriptionSchema = z.object({
   planCode: z.string().trim().min(2).max(40),
@@ -194,6 +227,7 @@ export class AdminBridgeController {
             currency: true,
             isActive: true,
             isSuspended: true,
+            appConfig: true,
             createdAt: true,
             businessProfile: { select: { email: true, phone: true } },
             members: {
@@ -271,6 +305,7 @@ export class AdminBridgeController {
       const tenant = await tx.tenant.create({
         data: {
           name: businessName, slug, currency: 'INR',
+          ...(body.appConfig ? { appConfig: body.appConfig as Prisma.InputJsonValue } : {}),
           businessProfile: { create: { legalName: businessName, tradeName: businessName, email, phone: body.phone?.trim() || '', streetAddress: '', city: '', state: '', postalCode: '', invoicePrefix: 'INV-', invoiceNextNumber: 1001 } },
           members: { create: { userId: user.id, role: 'OWNER', permissions: ['*'] } },
           subscriptions: { create: { planId: plan.id, status: 'ACTIVE', billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } },
@@ -302,6 +337,28 @@ export class AdminBridgeController {
       ? await this.prisma.tenantSubscription.update({ where: { id: current.id }, data: { planId: plan.id, status: body.status, currentPeriodStart: now, currentPeriodEnd: periodEnd } })
       : await this.prisma.tenantSubscription.create({ data: { tenantId, planId: plan.id, status: body.status, billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } });
     return { success: true, tenant, subscription: { ...subscription, plan }, message: `${tenant.name} subscription updated` };
+  }
+
+  @Patch('tenants/:id/config')
+  async updateTenantConfig(
+    @Param('id') tenantId: string,
+    @Body(new ZodValidationPipe(TenantAppConfigSchema)) body: z.infer<typeof TenantAppConfigSchema>,
+    @Headers('x-ak-admin-key') providedKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    await this.verifyAdminAccess(providedKey, authHeader);
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
+    if (!tenant) throw new NotFoundException('Customer workspace not found');
+    const updated = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { appConfig: body as Prisma.InputJsonValue },
+      select: { id: true, name: true, appConfig: true },
+    });
+    return {
+      success: true,
+      tenant: updated,
+      message: `${updated.name} category & module settings saved.`,
+    };
   }
 
   @Patch('tenants/:id/login')

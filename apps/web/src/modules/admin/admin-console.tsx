@@ -4,8 +4,17 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import {
   Activity, AlertCircle, ArrowDownToLine, Building2, CheckCircle2, Clock, CloudOff, Database, Eye, EyeOff, KeyRound,
-  LayoutGrid, Lock, LogOut, Menu, Package, Plus, RefreshCw, Rocket, Search, ShieldCheck, Trash2, UserCog, Users, Wifi, X,
+  LayoutGrid, Lock, LogOut, Menu, Package, Plus, RefreshCw, Rocket, Search, ShieldCheck, SlidersHorizontal, Trash2, UserCog, Users, Wifi, X,
 } from 'lucide-react';
+import {
+  BUSINESS_CATEGORY_PRESETS,
+  FEATURE_TOGGLE_DEFS,
+  defaultConfigForCategory,
+  resolveTenantAppConfig,
+  type BusinessCategoryPreset,
+  type TenantAppConfig,
+  type TenantFeatureToggles,
+} from '@/lib/tenant-config';
 import { cn } from '@/lib/utils';
 import { ToastProvider, useNotify } from '@/components/ui/toast-provider';
 import { Avatar, Btn, EmptyState, Field, inputCls, Pill, relativeTime, SidePanel, StatStrip } from '@/components/crm/crm-ui';
@@ -125,11 +134,12 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
 /* Sections                                                            */
 /* ------------------------------------------------------------------ */
 
-type Section = 'overview' | 'members' | 'subscriptions' | 'versions' | 'backups' | 'security';
+type Section = 'overview' | 'members' | 'subscriptions' | 'client-setup' | 'versions' | 'backups' | 'security';
 const NAV: Array<{ id: Section; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'members', label: 'Members & sign-ins', icon: Users },
   { id: 'subscriptions', label: 'Subscriptions', icon: Building2 },
+  { id: 'client-setup', label: 'Client setup & toggles', icon: SlidersHorizontal },
   { id: 'versions', label: 'App versions', icon: Rocket },
   { id: 'backups', label: 'Backups & data', icon: Database },
   { id: 'security', label: 'Security', icon: ShieldCheck },
@@ -243,6 +253,7 @@ function AdminApp({ session, onLogout }: { session: AdminSession; onLogout: () =
           {section === 'overview' && <OverviewSection overview={overview} members={members} onlineToday={onlineToday} offlineUsers={offlineUsers} go={setSection} />}
           {section === 'members' && <MembersSection members={members} call={call} reload={load} />}
           {section === 'subscriptions' && <SubscriptionsSection overview={overview} call={call} reload={load} />}
+          {section === 'client-setup' && <ClientSetupSection overview={overview} call={call} reload={load} />}
           {section === 'versions' && <VersionsSection releases={releases} call={call} reload={load} />}
           {section === 'backups' && <BackupsSection tenants={backups} call={call} />}
           {section === 'security' && <SecuritySection session={session} />}
@@ -396,6 +407,382 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
   );
 }
 
+function TenantConfigEditor({
+  config,
+  onChange,
+}: {
+  config: TenantAppConfig;
+  onChange: (next: TenantAppConfig) => void;
+}) {
+  const [newCategory, setNewCategory] = React.useState('');
+  const [newHiddenCategory, setNewHiddenCategory] = React.useState('');
+  const [newOrderType, setNewOrderType] = React.useState('');
+
+  const extraCategories = config.labels?.extraCategories || [];
+  const hiddenCategories = config.labels?.hiddenCategories || [];
+  const orderTypes = config.labels?.orderTypes || [];
+
+  const selectCategory = (category: BusinessCategoryPreset) => {
+    onChange(defaultConfigForCategory(category));
+  };
+
+  const toggleFeature = (key: keyof TenantFeatureToggles) => {
+    onChange({
+      ...config,
+      features: { ...config.features, [key]: !config.features[key] },
+    });
+  };
+
+  const addExtraCategory = () => {
+    const val = newCategory.trim();
+    if (!val || extraCategories.some((c) => c.toLowerCase() === val.toLowerCase())) return;
+    onChange({
+      ...config,
+      labels: {
+        ...config.labels,
+        extraCategories: [...extraCategories, val],
+        hiddenCategories: hiddenCategories.filter((h) => h.toLowerCase() !== val.toLowerCase()),
+      },
+    });
+    setNewCategory('');
+  };
+
+  const removeExtraCategory = (cat: string) => {
+    onChange({
+      ...config,
+      labels: { ...config.labels, extraCategories: extraCategories.filter((c) => c !== cat) },
+    });
+  };
+
+  const toggleHideCategory = (cat: string) => {
+    const isHidden = hiddenCategories.some((h) => h.toLowerCase() === cat.toLowerCase());
+    onChange({
+      ...config,
+      labels: {
+        ...config.labels,
+        hiddenCategories: isHidden
+          ? hiddenCategories.filter((h) => h.toLowerCase() !== cat.toLowerCase())
+          : [...hiddenCategories, cat],
+      },
+    });
+  };
+
+  const addHiddenCategory = () => {
+    const val = newHiddenCategory.trim();
+    if (!val || hiddenCategories.some((h) => h.toLowerCase() === val.toLowerCase())) return;
+    onChange({
+      ...config,
+      labels: { ...config.labels, hiddenCategories: [...hiddenCategories, val] },
+    });
+    setNewHiddenCategory('');
+  };
+
+  const addOrderType = () => {
+    const val = newOrderType.trim();
+    if (!val || orderTypes.some((o) => o.toLowerCase() === val.toLowerCase())) return;
+    onChange({
+      ...config,
+      labels: { ...config.labels, orderTypes: [...orderTypes, val] },
+    });
+    setNewOrderType('');
+  };
+
+  const removeOrderType = (val: string) => {
+    onChange({
+      ...config,
+      labels: { ...config.labels, orderTypes: orderTypes.filter((o) => o !== val) },
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b className="text-[13px] text-slate-900">1. Business Category Preset</b>
+            <p className="text-[12px] text-silver-600">Pick Bakery, Boutique, Restaurant, Salon, etc. to apply defaults, then customize below.</p>
+          </div>
+          <Btn onClick={() => selectCategory(config.category)}>Reset to {BUSINESS_CATEGORY_PRESETS[config.category].title} defaults</Btn>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(Object.values(BUSINESS_CATEGORY_PRESETS)).map((preset) => {
+            const active = config.category === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => selectCategory(preset.id)}
+                className={cn(
+                  'rounded-lg border px-3 py-2 text-left transition',
+                  active ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600' : 'border-silver-200 bg-white hover:bg-silver-50',
+                )}
+              >
+                <b className="block text-[13px] text-slate-900">{preset.title}</b>
+                <span className="block text-[11px] text-silver-600">{preset.shortHint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b className="text-[13px] text-slate-900">2. Show / Hide Modules &amp; POS Features</b>
+            <p className="text-[12px] text-silver-600">Turn options ON or OFF for this client (changes sync automatically to their app).</p>
+          </div>
+          <div className="flex gap-1.5">
+            <Btn className="h-7 text-[11px]" onClick={() => {
+              const next = { ...config.features };
+              FEATURE_TOGGLE_DEFS.forEach((d) => { next[d.key] = true; });
+              onChange({ ...config, features: next });
+            }}>Enable all</Btn>
+            <Btn className="h-7 text-[11px]" onClick={() => onChange({
+              ...config,
+              features: { ...config.features, kot: false, tables: false, websiteOrders: false, customDesignNotes: false },
+            })}>Minimal POS</Btn>
+          </div>
+        </div>
+        {(['modules', 'billing'] as const).map((group) => (
+          <div key={group} className="space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-silver-500">
+              {group === 'modules' ? 'App Navigation Modules' : 'Billing & Checkout Options'}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {FEATURE_TOGGLE_DEFS.filter((d) => d.group === group).map((def) => {
+                const enabled = Boolean(config.features[def.key]);
+                return (
+                  <label
+                    key={def.key}
+                    className={cn(
+                      'flex cursor-pointer items-start justify-between gap-3 rounded-lg border px-3 py-2 transition',
+                      enabled ? 'border-emerald-200 bg-emerald-50/40' : 'border-silver-200 bg-silver-50/70 opacity-80',
+                    )}
+                  >
+                    <div>
+                      <b className="block text-[12px] text-slate-900">{def.label}</b>
+                      <span className="block text-[11px] text-silver-600">{def.hint}</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={() => toggleFeature(def.key)}
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div>
+          <b className="text-[13px] text-slate-900">3. Product Categories (Add / Remove / Hide)</b>
+          <p className="text-[12px] text-silver-600">Add custom categories for this client or hide unwanted categories from their POS bar.</p>
+        </div>
+        <div className="flex gap-2">
+          <input
+            className={inputCls}
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addExtraCategory(); } }}
+            placeholder="Add category (e.g. Sarees, Kurtis, Alteration)"
+          />
+          <Btn onClick={addExtraCategory}><Plus className="h-4 w-4" /> Add</Btn>
+        </div>
+        {extraCategories.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {extraCategories.map((cat) => {
+              const hidden = hiddenCategories.some((h) => h.toLowerCase() === cat.toLowerCase());
+              return (
+                <span key={cat} className={cn('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-semibold', hidden ? 'border-amber-200 bg-amber-50 text-amber-800 line-through' : 'border-blue-200 bg-blue-50 text-blue-800')}>
+                  {cat}
+                  <button type="button" onClick={() => toggleHideCategory(cat)} className="ml-1 text-[10px] underline hover:no-underline" title={hidden ? 'Unhide category' : 'Hide category'}>
+                    {hidden ? 'Show' : 'Hide'}
+                  </button>
+                  <button type="button" onClick={() => removeExtraCategory(cat)} className="ml-0.5 text-rose-600 hover:text-rose-800" title="Remove category">
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+        <div className="pt-1">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-silver-500">Hide existing / imported categories</div>
+          <div className="flex gap-2">
+            <input
+              className={inputCls}
+              value={newHiddenCategory}
+              onChange={(e) => setNewHiddenCategory(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addHiddenCategory(); } }}
+              placeholder="Exact category name to hide (e.g. Beverages)"
+            />
+            <Btn onClick={addHiddenCategory}>Hide</Btn>
+          </div>
+          {hiddenCategories.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {hiddenCategories.map((cat) => (
+                <span key={cat} className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                  Hidden: {cat}
+                  <button type="button" onClick={() => toggleHideCategory(cat)} className="hover:text-rose-950" title="Unhide">
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div>
+          <b className="text-[13px] text-slate-900">4. Order Types &amp; Labels</b>
+          <p className="text-[12px] text-silver-600">Customize checkout labels (e.g. Boutique fitting notes &amp; trial dates).</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Catalog title">
+            <input
+              className={inputCls}
+              value={config.labels?.catalogTitle || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, catalogTitle: e.target.value } })}
+            />
+          </Field>
+          <Field label="Delivery / trial date label">
+            <input
+              className={inputCls}
+              value={config.labels?.dateLabel || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, dateLabel: e.target.value } })}
+            />
+          </Field>
+          <Field label="Custom notes / measurement label">
+            <input
+              className={inputCls}
+              value={config.labels?.notesLabel || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, notesLabel: e.target.value } })}
+            />
+          </Field>
+          <Field label="Notes placeholder">
+            <input
+              className={inputCls}
+              value={config.labels?.notesPlaceholder || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, notesPlaceholder: e.target.value } })}
+            />
+          </Field>
+        </div>
+        <div>
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-silver-500">Checkout order types</div>
+          <div className="flex gap-2">
+            <input
+              className={inputCls}
+              value={newOrderType}
+              onChange={(e) => setNewOrderType(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOrderType(); } }}
+              placeholder="e.g. Custom stitching, Alteration"
+            />
+            <Btn onClick={addOrderType}><Plus className="h-4 w-4" /> Add</Btn>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {orderTypes.map((ot) => (
+              <span key={ot} className="inline-flex items-center gap-1 rounded-full border border-silver-300 bg-silver-50 px-2.5 py-0.5 text-[12px] font-semibold text-slate-700">
+                {ot}
+                <button type="button" onClick={() => removeOrderType(ot)} className="text-rose-600 hover:text-rose-800" title="Remove">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ClientSetupSection({ overview, call, reload }: { overview: any; call: Call; reload: () => Promise<void> }) {
+  const notify = useNotify();
+  const tenants: any[] = overview?.tenants || [];
+  const [selected, setSelected] = React.useState<any>(null);
+  const [draftConfig, setDraftConfig] = React.useState<TenantAppConfig>(() => defaultConfigForCategory('general'));
+  const [saving, setSaving] = React.useState(false);
+
+  const openEditor = (tn: any) => {
+    setSelected(tn);
+    setDraftConfig(resolveTenantAppConfig(tn.appConfig).config);
+  };
+
+  const saveConfig = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const res = await call<any>(`/tenants/${selected.id}/config`, {
+        method: 'PATCH',
+        body: JSON.stringify(draftConfig),
+      });
+      notify('success', 'Client setup saved', res.message);
+      setSelected(null);
+      await reload();
+    } catch (e) {
+      notify('error', 'Save failed', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SectionCard
+      title="Client Setup, Category Presets & Feature Toggles"
+      subtitle="Control each client's business type (Bakery, Boutique, Restaurant…), show/hide modules, and add/remove/hide categories"
+    >
+      {tenants.length ? (
+        <Table head={['Business', 'Category preset', 'Enabled modules', 'Categories (added / hidden)', '']}>
+          {tenants.map((tn) => {
+            const resolved = resolveTenantAppConfig(tn.appConfig);
+            const activeCount = Object.values(resolved.config.features).filter(Boolean).length;
+            const totalCount = Object.keys(resolved.config.features).length;
+            const addedCats = resolved.config.labels?.extraCategories || [];
+            const hiddenCats = resolved.config.labels?.hiddenCategories || [];
+            return (
+              <tr key={tn.id} className="border-b border-silver-100 last:border-0 hover:bg-blue-50/40">
+                <td className="px-4 py-2.5"><div className="font-semibold">{tn.name}</div><div className="text-[12px] text-silver-600">{tn.slug}</div></td>
+                <td className="px-4 py-2.5">
+                  <Pill tone={resolved.hasAdminOverride ? 'blue' : 'silver'}>{resolved.config.categoryLabel || resolved.preset.title}</Pill>
+                </td>
+                <td className="px-4 py-2.5 text-[12px] text-slate-700">
+                  <b>{activeCount}/{totalCount}</b> enabled
+                  <div className="text-[11px] text-silver-500">
+                    {resolved.config.features.kot ? 'KOT on' : 'KOT off'} · {resolved.config.features.tables ? 'Tables on' : 'Tables off'} · {resolved.config.features.preorders ? 'Preorders on' : 'Preorders off'}
+                  </div>
+                </td>
+                <td className="px-4 py-2.5 text-[12px]">
+                  <span className="text-blue-700 font-semibold">{addedCats.length} active</span>
+                  {hiddenCats.length > 0 && <span className="ml-2 text-rose-600 font-semibold">{hiddenCats.length} hidden</span>}
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  <Btn className="h-8" variant="primary" onClick={() => openEditor(tn)}>
+                    <SlidersHorizontal className="h-3.5 w-3.5" /> Customize
+                  </Btn>
+                </td>
+              </tr>
+            );
+          })}
+        </Table>
+      ) : <EmptyState title="No businesses yet" body="Create a business in Subscriptions first." />}
+
+      <SidePanel
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected ? `Customize · ${selected.name}` : ''}
+        subtitle="Changes apply to this client's app on login and automatic sync"
+        footer={<><Btn onClick={() => setSelected(null)}>Cancel</Btn><Btn variant="primary" onClick={() => void saveConfig()} disabled={saving}>{saving ? 'Saving…' : 'Save setup'}</Btn></>}
+      >
+        <TenantConfigEditor config={draftConfig} onChange={setDraftConfig} />
+      </SidePanel>
+    </SectionCard>
+  );
+}
+
 function SubscriptionsSection({ overview, call, reload }: { overview: any; call: Call; reload: () => Promise<void> }) {
   const notify = useNotify();
   const plans: Array<{ code: string; name: string; priceMonthly: any }> = overview?.plans || [];
@@ -403,7 +790,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
   const [edit, setEdit] = React.useState<any>(null);
   const [subForm, setSubForm] = React.useState({ planCode: 'STARTER', status: 'ACTIVE', periodDays: 30 });
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30 });
+  const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30, category: 'general' as BusinessCategoryPreset });
 
   const saveSub = async () => {
     try {
@@ -419,9 +806,13 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
   const create = async () => {
     if (!PASSWORD_RULES(c.password).every((r) => r.ok)) { notify('warning', 'Password too weak', 'Use 8+ characters with a letter and a number.'); return; }
     try {
-      await call('/customers', { method: 'POST', body: JSON.stringify({ ...c, phone: c.phone || undefined }) });
-      notify('success', 'Business created', `${c.businessName} can sign in with ${c.email}.`);
-      setCreateOpen(false); setC({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30 });
+      const { category, ...rest } = c;
+      await call('/customers', {
+        method: 'POST',
+        body: JSON.stringify({ ...rest, phone: c.phone || undefined, appConfig: defaultConfigForCategory(category) }),
+      });
+      notify('success', 'Business created', `${c.businessName} (${BUSINESS_CATEGORY_PRESETS[c.category].title}) can sign in with ${c.email}.`);
+      setCreateOpen(false); setC({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30, category: 'general' });
       await reload();
     } catch (e) { notify('error', 'Couldn’t create business', (e as Error).message); }
   };
@@ -469,6 +860,13 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
           <Field label="Sign-in email"><input className={inputCls} type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} /></Field>
           <Field label="Mobile"><input className={inputCls} value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} /></Field>
           <Field label="Password" className="sm:col-span-2"><div className="flex gap-2"><div className="flex-1"><PasswordInput value={c.password} onChange={(v) => setC({ ...c, password: v })} autoComplete="new-password" /></div><Btn onClick={() => setC({ ...c, password: generatePassword() })}><KeyRound className="h-4 w-4" /> Generate</Btn></div></Field>
+          <Field label="Business category" className="sm:col-span-2">
+            <select className={inputCls} value={c.category} onChange={(e) => setC({ ...c, category: e.target.value as BusinessCategoryPreset })}>
+              {Object.values(BUSINESS_CATEGORY_PRESETS).map((p) => (
+                <option key={p.id} value={p.id}>{p.title} — {p.shortHint}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="Plan"><select className={inputCls} value={c.planCode} onChange={(e) => setC({ ...c, planCode: e.target.value })}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select></Field>
           <Field label="Days"><input className={inputCls} type="number" min={1} max={366} value={c.periodDays} onChange={(e) => setC({ ...c, periodDays: Number(e.target.value) })} /></Field>
         </div>
