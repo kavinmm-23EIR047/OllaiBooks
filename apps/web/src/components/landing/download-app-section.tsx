@@ -1,35 +1,44 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Apple, MonitorDown, Smartphone, Laptop, ArrowRight, ShieldCheck, Download, CheckCircle2, WifiOff, Sparkles } from 'lucide-react';
 import { OfflinePosAppAnimatedShowcase } from '@/components/illustrations/landing-illustrations';
 import { APP_VERSION, formatAppVersionLabel } from '@/lib/app-version';
+import {
+  downloadPlatformInstaller,
+  fetchFreshNativeDownloads,
+  hasActiveDownloadAuth,
+  type NativeDownloadsResponse,
+  type NativePlatform,
+} from '@/lib/native-download-client';
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-type NativeReleaseAsset = { name: string; url: string };
-type NativeDownloadsResponse = {
-  release: { name: string; version?: string | null; androidVersionCode?: number | null; url: string } | null;
-  downloads: Partial<Record<'windows' | 'mac' | 'android' | 'ios', NativeReleaseAsset>>;
-  unavailable?: boolean;
-};
-
-const FALLBACK_RELEASE_URL = 'https://github.com/kavinmm-23EIR047/OllaiBooks/releases/latest';
-
 export function DownloadAppSection() {
+  const router = useRouter();
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installStatus, setInstallStatus] = useState('');
   const [nativeData, setNativeData] = useState<NativeDownloadsResponse | null>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [downloadingPlatform, setDownloadingPlatform] = useState<NativePlatform | null>(null);
 
   useEffect(() => {
-    fetch('/api/native-downloads')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed'))))
-      .then((data: NativeDownloadsResponse) => setNativeData(data))
+    const syncAuth = () => setIsLoggedIn(hasActiveDownloadAuth());
+    syncAuth();
+    window.addEventListener('focus', syncAuth);
+    window.addEventListener('storage', syncAuth);
+    fetchFreshNativeDownloads()
+      .then((data) => setNativeData(data))
       .catch(() => setNativeData({ release: null, downloads: {}, unavailable: true }));
+    return () => {
+      window.removeEventListener('focus', syncAuth);
+      window.removeEventListener('storage', syncAuth);
+    };
   }, []);
 
   useEffect(() => {
@@ -58,10 +67,28 @@ export function DownloadAppSection() {
   };
 
   const downloads = nativeData?.downloads || {};
-  const releaseUrl = nativeData?.release?.url || FALLBACK_RELEASE_URL;
   const liveVersionLabel = nativeData?.release?.version
     ? formatAppVersionLabel(nativeData.release.version)
     : formatAppVersionLabel(APP_VERSION);
+
+  const handlePlatformDownload = async (platform: NativePlatform, fallbackUrl?: string) => {
+    if (!hasActiveDownloadAuth()) {
+      router.push('/login?next=%2F%23download-app');
+      return;
+    }
+    setDownloadingPlatform(platform);
+    setInstallStatus('');
+    try {
+      const outcome = await downloadPlatformInstaller(platform, { fallbackUrl });
+      if (outcome.ok) {
+        setInstallStatus(`Downloading ${outcome.fileName || 'OlaiBooks installer'}…`);
+      } else {
+        setInstallStatus(outcome.message || 'Installer is currently unavailable.');
+      }
+    } finally {
+      setDownloadingPlatform(null);
+    }
+  };
 
   const platforms = [
     {
@@ -71,8 +98,8 @@ export function DownloadAppSection() {
       detail: 'Install the standalone Android APK for offline shop billing, GST receipts, and phone backups.',
       icon: Smartphone,
       asset: downloads.android,
-      fallbackUrl: process.env.NEXT_PUBLIC_ANDROID_APK_URL || releaseUrl,
-      downloadLabel: 'Download APK',
+      fallbackUrl: process.env.NEXT_PUBLIC_ANDROID_APK_URL,
+      downloadLabel: isLoggedIn ? 'Download APK' : 'Sign in to Download APK',
     },
     {
       key: 'windows' as const,
@@ -81,8 +108,8 @@ export function DownloadAppSection() {
       detail: 'Fast Windows desktop installer with Documents PDF invoice archiving and thermal printer support.',
       icon: MonitorDown,
       asset: downloads.windows,
-      fallbackUrl: process.env.NEXT_PUBLIC_WINDOWS_EXE_URL || releaseUrl,
-      downloadLabel: 'Download .EXE',
+      fallbackUrl: process.env.NEXT_PUBLIC_WINDOWS_EXE_URL,
+      downloadLabel: isLoggedIn ? 'Download .EXE' : 'Sign in to Download .EXE',
     },
     {
       key: 'mac' as const,
@@ -91,8 +118,8 @@ export function DownloadAppSection() {
       detail: 'Native macOS disk image for counter billing, local encrypted vault, and automatic cloud sync.',
       icon: Laptop,
       asset: downloads.mac,
-      fallbackUrl: process.env.NEXT_PUBLIC_MAC_DMG_URL || releaseUrl,
-      downloadLabel: 'Download .DMG',
+      fallbackUrl: process.env.NEXT_PUBLIC_MAC_DMG_URL,
+      downloadLabel: isLoggedIn ? 'Download .DMG' : 'Sign in to Download .DMG',
     },
     {
       key: 'ios' as const,
@@ -101,8 +128,8 @@ export function DownloadAppSection() {
       detail: 'Download the iOS IPA build (via AltStore/TestFlight) or open in Safari → Share → Add to Home Screen.',
       icon: Apple,
       asset: downloads.ios,
-      fallbackUrl: process.env.NEXT_PUBLIC_IOS_APPSTORE_URL || process.env.NEXT_PUBLIC_IOS_TESTFLIGHT_URL || process.env.NEXT_PUBLIC_IOS_APP_URL || releaseUrl,
-      downloadLabel: downloads.ios ? 'Download .IPA' : 'iOS Release',
+      fallbackUrl: process.env.NEXT_PUBLIC_IOS_APPSTORE_URL || process.env.NEXT_PUBLIC_IOS_TESTFLIGHT_URL || process.env.NEXT_PUBLIC_IOS_APP_URL,
+      downloadLabel: isLoggedIn ? (downloads.ios ? 'Download .IPA' : 'Get iOS App') : 'Sign in for iOS App',
     },
   ];
 
@@ -116,14 +143,9 @@ export function DownloadAppSection() {
               <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
                 <WifiOff className="h-3.5 w-3.5" /> Offline-First POS App
               </span>
-              <a
-                href={releaseUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-              >
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
                 <Sparkles className="h-3 w-3" /> {liveVersionLabel} Live · Auto-Updates
-              </a>
+              </span>
             </div>
 
             <h2 className="mt-4 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-[40px] lg:leading-[1.12]">
@@ -143,25 +165,25 @@ export function DownloadAppSection() {
 
             {/* Primary Download Action Strip */}
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              {downloads.android && (
-                <a
-                  href={downloads.android.url}
-                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-95 transition-all"
-                >
-                  <Smartphone className="h-4 w-4" />
-                  <span>Download Android APK</span>
-                </a>
-              )}
-              {downloads.windows && (
-                <a
-                  href={downloads.windows.url}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-900 shadow-sm hover:bg-slate-50 active:scale-95 transition-all dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                >
-                  <MonitorDown className="h-4 w-4 text-blue-600" />
-                  <span>Download Windows .EXE</span>
-                </a>
-              )}
-              {installPrompt && (
+              <button
+                type="button"
+                disabled={downloadingPlatform === 'android'}
+                onClick={() => void handlePlatformDownload('android', process.env.NEXT_PUBLIC_ANDROID_APK_URL)}
+                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-95 disabled:opacity-60 transition-all cursor-pointer"
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>{downloadingPlatform === 'android' ? 'Preparing APK…' : isLoggedIn ? 'Download Android APK' : 'Sign in to Download APK'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={downloadingPlatform === 'windows'}
+                onClick={() => void handlePlatformDownload('windows', process.env.NEXT_PUBLIC_WINDOWS_EXE_URL)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-900 shadow-sm hover:bg-slate-50 active:scale-95 disabled:opacity-60 transition-all cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <MonitorDown className="h-4 w-4 text-blue-600" />
+                <span>{downloadingPlatform === 'windows' ? 'Preparing .EXE…' : isLoggedIn ? 'Download Windows .EXE' : 'Sign in for Windows .EXE'}</span>
+              </button>
+              {installPrompt && isLoggedIn && (
                 <button
                   type="button"
                   onClick={install}
@@ -188,10 +210,7 @@ export function DownloadAppSection() {
 
         {/* 4 Platform Installer Cards */}
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {platforms.map(({ key, name, badge, detail, icon: Icon, asset, fallbackUrl, downloadLabel }) => {
-            const href = asset?.url || fallbackUrl;
-            const isDirectAsset = Boolean(asset?.url);
-            return (
+          {platforms.map(({ key, name, badge, detail, icon: Icon, asset, fallbackUrl, downloadLabel }) => (
               <article
                 key={key}
                 className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg dark:border-slate-800 dark:bg-slate-950"
@@ -216,33 +235,34 @@ export function DownloadAppSection() {
                     {asset.name}
                   </p>
                 )}
-                <a
-                  href={href}
-                  target={isDirectAsset ? undefined : '_blank'}
-                  rel={isDirectAsset ? undefined : 'noopener noreferrer'}
-                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
+                <button
+                  type="button"
+                  disabled={downloadingPlatform === key}
+                  onClick={() => void handlePlatformDownload(key, fallbackUrl)}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>{downloadLabel}</span>
-                </a>
+                  <span>{downloadingPlatform === key ? 'Preparing download…' : downloadLabel}</span>
+                </button>
               </article>
-            );
-          })}
+          ))}
         </div>
 
         <div className="mt-7 flex flex-col items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 px-5 py-3.5 text-center sm:flex-row sm:text-left dark:border-slate-800 dark:bg-slate-950/70">
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Already installed or want to preview in browser? Launch the POS counter or view all release files anytime.
+            {isLoggedIn
+              ? 'Your workspace is signed in. Download any desktop or mobile installer above, or preview in browser.'
+              : 'Sign in or create a free workspace first to download the Windows, macOS, Android, or iOS POS apps.'}
           </p>
           <div className="flex flex-wrap items-center gap-4">
-            <a
-              href={releaseUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:text-blue-600 dark:text-slate-300"
-            >
-              All GitHub Releases <ArrowRight className="h-3.5 w-3.5" />
-            </a>
+            {!isLoggedIn && (
+              <Link
+                href="/login?next=%2F%23download-app"
+                className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:text-blue-600 dark:text-slate-300"
+              >
+                Sign in / Create Account <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
             <Link href="/web-offline" className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400">
               Preview Web Offline POS <ArrowRight className="h-3.5 w-3.5" />
             </Link>

@@ -174,7 +174,7 @@ export function AppUpdateBanner() {
         const remoteVersion = typeof data?.release?.version === 'string' ? data.release.version : null;
         const remoteCode = typeof data?.release?.androidVersionCode === 'number' ? data.release.androidVersionCode : null;
         const localCode = parseInt(String(appInfo?.build || '0'), 10) || 0;
-        const downloadUrl = data?.downloads?.android?.url || data?.release?.url;
+        const downloadUrl = data?.downloads?.android?.url;
         if (!downloadUrl) return;
 
         const newerByCode = remoteCode !== null && localCode > 0 && remoteCode > localCode;

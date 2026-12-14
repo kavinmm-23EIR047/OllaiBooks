@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 const repository = process.env.GITHUB_REPOSITORY ?? 'kavinmm-23EIR047/OllaiBooks';
 
@@ -37,14 +37,13 @@ async function resolveReleaseVersion(
   return { version: null, androidVersionCode: null };
 }
 
-export async function GET(request: NextRequest) {
-  const fresh = request.nextUrl.searchParams.get('fresh') === '1';
-  const cacheHeader = fresh ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=60';
+export async function GET(_request: NextRequest) {
+  const cacheHeader = 'no-store, no-cache, must-revalidate';
 
   try {
     const response = await fetch(`https://api.github.com/repos/${repository}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' },
-      ...(fresh ? { cache: 'no-store' as const } : { next: { revalidate: 60 } }),
+      cache: 'no-store',
     });
 
     if (response.status === 404) {
@@ -62,7 +61,7 @@ export async function GET(request: NextRequest) {
     const mac = pick(name => /\.dmg$/i.test(name));
     const android = pick(name => /\.apk$/i.test(name));
     const ios = pick(name => /\.ipa$/i.test(name));
-    const versionInfo = await resolveReleaseVersion(assets, release.tag_name || release.name, fresh);
+    const versionInfo = await resolveReleaseVersion(assets, release.tag_name || release.name, true);
 
     return NextResponse.json({
       release: {

@@ -90,6 +90,7 @@ import {
   SUPPORT, safeSegment, type DesktopPaths, type CloudDbStatus, type MobileSavedFile,
 } from '@/lib/native-app';
 import { formatAppVersionLabel, useCurrentAppVersion } from '@/lib/app-version';
+import { downloadPlatformInstaller, fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
   ItemOptionsModal, SplitPaymentEditor, TablesBoard, DayEndReportModal, BILLING_SHORTCUTS,
   useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments, billItemName,
@@ -1300,12 +1301,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   } | null>(null);
 
   React.useEffect(() => {
-    if (!nativeModalOpen || nativeDownloads) return;
-    fetch('/api/native-downloads')
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('Release lookup failed')))
-      .then(setNativeDownloads)
+    if (!nativeModalOpen) return;
+    fetchFreshNativeDownloads()
+      .then((d) => setNativeDownloads({ release: d.release ? { name: d.release.name, url: d.release.url || '' } : null, downloads: d.downloads || {}, unavailable: d.unavailable }))
       .catch(() => setNativeDownloads({ release: null, downloads: {}, unavailable: true }));
-  }, [nativeModalOpen, nativeDownloads]);
+  }, [nativeModalOpen]);
 
   const triggerDirectInstall = async () => {
     if (!installPrompt) {
@@ -7600,17 +7600,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className={`flex items-center justify-between rounded-xl border p-3 ${nativeDownloads?.release ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
                 <div>
                   <p className="font-semibold text-slate-800">{nativeDownloads?.release ? `Latest release: ${nativeDownloads.release.name}` : nativeDownloads?.unavailable ? 'Download status is temporarily unavailable' : 'Checking published downloads…'}</p>
-                  <p className="mt-0.5 text-slate-600">Download buttons appear only for installers that have actually been published.</p>
+                  <p className="mt-0.5 text-slate-600">Download buttons fetch the newest installer published for your device.</p>
                 </div>
-                {nativeDownloads?.release && <a href={nativeDownloads.release.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--brand-blue-hover)] hover:underline">Release notes</a>}
               </div>
 
               {activePlatformTab === 'android' && (
                 <div className="space-y-4">
                   {nativeDownloads?.downloads.android ? (
-                    <a href={nativeDownloads.downloads.android.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
+                    <button
+                      type="button"
+                      onClick={() => void downloadPlatformInstaller('android').then(r => { if (!r.ok && r.message) notify('warning', 'Download unavailable', r.message); })}
+                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md cursor-pointer"
+                    >
                       <span><strong className="block text-sm text-slate-900">OlaiBooks for Android</strong><span className="mt-1 block text-slate-500">APK installer · {nativeDownloads.downloads.android.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download APK</span>
-                    </a>
+                    </button>
                   ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Android app installer</h3><p className="mt-2 text-slate-600">An APK download will show here after it is included in a published release. For now, open OlaiBooks in Chrome and choose <strong>Install app</strong> from the browser menu.</p></div>}
                 </div>
               )}
@@ -7618,9 +7621,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               {activePlatformTab === 'windows' && (
                 <div className="space-y-4">
                   {nativeDownloads?.downloads.windows ? (
-                    <a href={nativeDownloads.downloads.windows.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
+                    <button
+                      type="button"
+                      onClick={() => void downloadPlatformInstaller('windows').then(r => { if (!r.ok && r.message) notify('warning', 'Download unavailable', r.message); })}
+                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md cursor-pointer"
+                    >
                       <span><strong className="block text-sm text-slate-900">OlaiBooks for Windows</strong><span className="mt-1 block text-slate-500">Windows installer · {nativeDownloads.downloads.windows.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download EXE</span>
-                    </a>
+                    </button>
                   ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">Windows installer</h3><p className="mt-2 text-slate-600">The Windows installer will be available here after the first native release is published.</p></div>}
                 </div>
               )}
@@ -7628,9 +7635,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               {activePlatformTab === 'mac' && (
                 <div className="space-y-4">
                   {nativeDownloads?.downloads.mac ? (
-                    <a href={nativeDownloads.downloads.mac.url} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md">
+                    <button
+                      type="button"
+                      onClick={() => void downloadPlatformInstaller('mac').then(r => { if (!r.ok && r.message) notify('warning', 'Download unavailable', r.message); })}
+                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm hover:border-[var(--brand-blue-border)] hover:shadow-md cursor-pointer"
+                    >
                       <span><strong className="block text-sm text-slate-900">OlaiBooks for macOS</strong><span className="mt-1 block text-slate-500">Disk image · {nativeDownloads.downloads.mac.name}</span></span><span className="rounded-lg bg-[var(--brand-blue)] px-4 py-2.5 font-bold text-white">Download DMG</span>
-                    </a>
+                    </button>
                   ) : <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold text-slate-900">macOS installer</h3><p className="mt-2 text-slate-600">The macOS disk image will be available after a release is built on macOS. Safari users can also add the web app to the Dock.</p></div>}
                 </div>
               )}
