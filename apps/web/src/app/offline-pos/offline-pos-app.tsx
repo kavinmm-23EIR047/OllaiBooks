@@ -4684,15 +4684,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {tab !== 'shop-orders' && (
-                    <>
-                      <button className="pos-secondary-action" onClick={() => setTab('integrations')}>
-                        <Plug size={15} /> Connect website
-                      </button>
-                      <button className="pos-primary-action" onClick={() => setOrderImportOpen(true)}>
-                        <Upload size={15} /> Import orders
-                      </button>
-                    </>
+                    <button className="pos-secondary-action" onClick={() => setTab('integrations')}>
+                      <Plug size={15} /> Connect website
+                    </button>
                   )}
+                  <button className="pos-primary-action" onClick={() => setOrderImportOpen(true)}>
+                    <Upload size={15} /> Import orders
+                  </button>
                   <button className="pos-secondary-action" onClick={() => void exportBackup()}>
                     <Download size={16} /> Full Backup
                   </button>
