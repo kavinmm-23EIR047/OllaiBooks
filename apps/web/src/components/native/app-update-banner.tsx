@@ -115,18 +115,7 @@ export function AppUpdateBanner() {
     return () => window.removeEventListener('ob:sw-update-ready', onSwReady);
   }, []);
 
-  // Automatically apply Web update cleanly after 4 seconds unless cashier is actively typing
-  React.useEffect(() => {
-    if (banner?.kind !== 'sw-ready' || dismissedKey === 'sw-ready' || autoPaused) return;
-    const timer = window.setTimeout(() => {
-      if (isUserTyping()) {
-        setAutoPaused(true);
-        return;
-      }
-      window.location.reload();
-    }, 4000);
-    return () => window.clearTimeout(timer);
-  }, [banner, dismissedKey, autoPaused]);
+  // Never force-reload automatically while the user is working; show the "Refresh Now" banner instead so there are zero unexpected reload loops.
 
   // Native Android APK release check + automatic background download & in-app installer
   React.useEffect(() => {
@@ -261,17 +250,15 @@ export function AppUpdateBanner() {
                 ? `Allow install access for APK v${banner.version}`
                 : banner.kind === 'apk-update'
                   ? `New Android APK v${banner.version} available`
-                  : autoPaused
-                    ? 'New POS update is ready'
-                    : 'Applying new POS update...';
+                  : 'New POS update is ready';
 
   const subtitle =
     banner.kind === 'desktop-ready'
       ? 'Downloaded automatically — restart now or close app to apply silently.'
       : banner.kind === 'apk-permission'
         ? 'Enable "Install unknown apps", then tap Install Update.'
-        : banner.kind === 'sw-ready' && !autoPaused
-          ? 'Refreshing automatically in a few seconds...'
+        : banner.kind === 'sw-ready'
+          ? 'Click Refresh Now when convenient — your local bills stay safe.'
           : 'Your local bills and backups stay safe.';
 
   const actionLabel =
@@ -332,8 +319,8 @@ export function AppUpdateBanner() {
       className="fixed bottom-4 right-4 z-[9998] flex max-w-sm items-center gap-3 rounded-xl border border-blue-200 bg-white/95 px-3.5 py-2.5 text-slate-900 shadow-lg backdrop-blur"
     >
       <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg bg-blue-600 text-white">
-        {isDownloading || banner.kind === 'sw-ready'
-          ? <RefreshCw className={`h-4 w-4 ${isDownloading || !autoPaused ? 'animate-spin' : ''}`} />
+        {isDownloading
+          ? <RefreshCw className="h-4 w-4 animate-spin" />
           : <Download className="h-4 w-4" />}
       </span>
       <div className="min-w-0 flex-1">

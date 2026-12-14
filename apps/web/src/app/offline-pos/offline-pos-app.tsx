@@ -784,6 +784,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     issuedBillNumbers.current = issuedBillNumbers.current.filter(n => n.number !== number);
   };
   const tenantLoadGeneration = React.useRef(0);
+  const workspacesRef = React.useRef(workspaces);
+  workspacesRef.current = workspaces;
   const [savingSale, setSavingSale] = React.useState(false);
   const [syncingSales, setSyncingSales] = React.useState(false);
   const [syncMessage, setSyncMessage] = React.useState('Bills sync to the cloud on their own whenever you’re online.');
@@ -1100,7 +1102,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       setHeldOrders(Array.isArray(data?.heldOrders) ? data.heldOrders as HeldOrder[] : []);
       setPendingWebsiteUpdates(Array.isArray(data?.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates as PendingWebsiteUpdate[] : []);
 
-      const workspace = workspaces.find(item => item.tenantId === tenantId);
+      const workspace = workspacesRef.current.find(item => item.tenantId === tenantId);
       setShop({
         name: workspace?.tenantName || 'Enterprise Store', phone: '', address: '', gstin: '', businessType: 'Retail & E-Commerce',
         ...(data?.shop as Partial<Shop> | undefined),
@@ -1132,7 +1134,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       setReady(true);
       notify('warning', 'Using backup storage', 'This browser blocked the secure database, so bills are kept in simpler local storage. Export a backup regularly.');
     }
-  }, [workspaces, notify]);
+  }, [notify]);
 
   const auditActor = posSessionMode === 'offline' ? 'Counter · offline login' : 'Counter · online login';
   const recordAudit = React.useCallback((action: AuditAction, summary: string, extra?: { ref?: string; amount?: number }) => {
@@ -1145,12 +1147,25 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     }
   }, [activeTenantId, loadTenantData]);
 
-  // 3. Auto-save State to IndexedDB on Changes
+  // 3. Auto-save State to IndexedDB on Changes (debounced to keep 10k+ bill counters responsive)
+  const latestPosPayloadRef = React.useRef<Parameters<typeof saveOfflinePosData>[0] | null>(null);
+  latestPosPayloadRef.current = { products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt };
   React.useEffect(() => {
     if (!ready || !activeTenantId || loadedTenantId !== activeTenantId || storageLocked) return;
-    saveOfflinePosData({ products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
-      .then(mode => setStorageMode(mode))
-      .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
+    const tenantToSave = activeTenantId;
+    const flushSave = () => {
+      if (!latestPosPayloadRef.current) return;
+      saveOfflinePosData(latestPosPayloadRef.current, tenantToSave)
+        .then(mode => setStorageMode(mode))
+        .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
+    };
+    const timer = window.setTimeout(flushSave, 250);
+    const onHide = () => { if (document.visibilityState === 'hidden') flushSave(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHide);
+    };
   }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
 
   // Record settings edits in the audit trail (debounced so typing doesn't flood the log)
@@ -1417,9 +1432,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const amountCollectedNow = isPreorder ? effectiveAdvance : total;
   const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - amountCollectedNow) : 0;
   const today = new Date().toDateString();
-  const todaySales = sales.filter(s => s.status !== 'void' && new Date(s.date).toDateString() === today);
-  const todayRevenue = todaySales.reduce((sum, sale) => sum + sale.total, 0);
-  const averageBill = todaySales.length ? todayRevenue / todaySales.length : 0;
+  const { todaySales, todayRevenue, averageBill } = React.useMemo(() => {
+    const list = sales.filter(s => s.status !== 'void' && new Date(s.date).toDateString() === today);
+    const rev = list.reduce((sum, sale) => sum + sale.total, 0);
+    return { todaySales: list, todayRevenue: rev, averageBill: list.length ? rev / list.length : 0 };
+  }, [sales, today]);
   // Dashboard period: today by default, or yesterday / last 7 days / this month.
   const [dashPeriod, setDashPeriod] = React.useState<'today' | 'yesterday' | 'week' | 'month'>('today');
   const [dashTab, setDashTab] = React.useState<'overview' | 'orders' | 'reminders' | 'backup'>('overview');
@@ -1442,9 +1459,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   };
   const dashLabel = { today: 'today', yesterday: 'yesterday', week: 'last 7 days', month: 'this month' }[dashPeriod];
-  const dashSales = sales.filter(s => s.status !== 'void' && inDashPeriod(s.date));
-  const dashRevenue = dashSales.reduce((sum, sale) => sum + sale.total, 0);
-  const dashAverageBill = dashSales.length ? dashRevenue / dashSales.length : 0;
+  const { dashSales, dashRevenue, dashAverageBill } = React.useMemo(() => {
+    const list = sales.filter(s => s.status !== 'void' && inDashPeriod(s.date));
+    const rev = list.reduce((sum, sale) => sum + sale.total, 0);
+    return { dashSales: list, dashRevenue: rev, dashAverageBill: list.length ? rev / list.length : 0 };
+  }, [sales, dashPeriod]); // eslint-disable-line react-hooks/exhaustive-deps
   const todayPaymentTotals = React.useMemo(() => dashSales.reduce<Record<string, number>>((totals, sale) => {
     const key = sale.method || 'Other';
     totals[key] = (totals[key] || 0) + sale.paid;
@@ -1562,7 +1581,12 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         applyServerSubscription(activeTenantId, membership.subscriptionEndsAt);
         if (membership.appConfig !== undefined) {
           applyServerWorkspaceConfig(activeTenantId, membership.appConfig);
-          setWorkspaces(prev => prev.map(w => (w.tenantId === activeTenantId ? { ...w, appConfig: membership.appConfig ?? null } : w)));
+          const nextConfigJson = JSON.stringify(membership.appConfig ?? null);
+          setWorkspaces(prev => {
+            const current = prev.find(w => w.tenantId === activeTenantId);
+            if (current && JSON.stringify(current.appConfig ?? null) === nextConfigJson) return prev;
+            return prev.map(w => (w.tenantId === activeTenantId ? { ...w, appConfig: membership.appConfig ?? null } : w));
+          });
         }
         if (checkLocalSubscription() === 'expired') lock('expired');
       } catch (error) {
@@ -3180,14 +3204,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     return () => { cancelled = true; };
   }, [online, posSessionMode, authReady, ready, loadedTenantId, activeTenantId, pendingWebsiteUpdates, refreshWebsiteOrders]);
 
-  // A changed workspace creates a local ZIP backup on desktop after a short quiet period.
+  // A changed workspace creates a local ZIP backup on desktop after a quiet period (debounced 30s so large 10k+ bill books don't freeze on rapid edits).
   // Cloud sync remains independently controlled by the user's cloud setting.
   React.useEffect(() => {
     if (!ready || loadedTenantId !== activeTenantId || !getDesktopBridge()) return;
     if (!sales.length && !products.length && !purchases.length) return;
-    const timer = window.setTimeout(() => { void exportBackup({ silent: true }); }, 5000);
+    const timer = window.setTimeout(() => { void exportBackup({ silent: true }); }, 30000);
     return () => window.clearTimeout(timer);
-  }, [ready, loadedTenantId, activeTenantId, sales, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, loadedTenantId, activeTenantId, sales, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const backupAgeDays = lastBackupAt ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 864e5) : null;
   const billsSinceBackup = lastBackupAt ? sales.filter(s => s.date > lastBackupAt).length : sales.length;

@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 import { AppUpdateBanner } from '@/components/native/app-update-banner';
 import { getDesktopBridge } from '@/lib/native-app';
 
-const SW_UPDATE_INTERVAL_MS = 5 * 60 * 1000;
-const SW_CHECK_THROTTLE_MS = 30 * 1000;
+const SW_UPDATE_INTERVAL_MS = 10 * 60 * 1000;
+const SW_CHECK_THROTTLE_MS = 5 * 60 * 1000;
 
 export function ServiceWorkerRegister() {
   useEffect(() => {
@@ -34,6 +34,7 @@ export function ServiceWorkerRegister() {
     const notifyReady = () => {
       if (!cancelled) window.dispatchEvent(new CustomEvent('ob:sw-update-ready'));
     };
+    let mismatchNotifiedFor = '';
 
     const checkWebBuildMismatch = async () => {
       if (getDesktopBridge()) return;
@@ -48,7 +49,9 @@ export function ServiceWorkerRegister() {
           && remoteBuildId !== 'dev'
           && localBuildId !== 'dev'
           && remoteBuildId !== localBuildId
+          && mismatchNotifiedFor !== remoteBuildId
         ) {
+          mismatchNotifiedFor = remoteBuildId;
           const worker = navigator.serviceWorker.controller || activeRegistration?.active;
           worker?.postMessage({ type: 'REFRESH_OFFLINE_PAGES' });
           notifyReady();
