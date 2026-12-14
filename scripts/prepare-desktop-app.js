@@ -91,5 +91,53 @@ removeMaps(packagedServerDir);
 const after = dirSize(packagedServerDir);
 
 fs.mkdirSync(path.join(desktopDir, 'node_modules'), { recursive: true });
+
+// In an npm workspace monorepo, runtime dependencies of apps/desktop (such as
+// `pg` and `electron-updater`) are hoisted to the root node_modules. Ensure
+// they are also present in apps/desktop/node_modules so electron-builder
+// always packs them into app.asar on Windows, macOS, and Linux.
+function ensureDesktopRuntimeDeps() {
+  const desktopPkg = JSON.parse(fs.readFileSync(path.join(desktopDir, 'package.json'), 'utf8'));
+  const rootModules = path.join(rootDir, 'node_modules');
+  const desktopModules = path.join(desktopDir, 'node_modules');
+  const visited = new Set();
+
+  const resolvePkgDir = (pkgName, fromDir) => {
+    const localCandidate = path.join(fromDir, 'node_modules', ...pkgName.split('/'));
+    if (fs.existsSync(path.join(localCandidate, 'package.json'))) return localCandidate;
+    const desktopCandidate = path.join(desktopModules, ...pkgName.split('/'));
+    if (fs.existsSync(path.join(desktopCandidate, 'package.json'))) return desktopCandidate;
+    const rootCandidate = path.join(rootModules, ...pkgName.split('/'));
+    if (fs.existsSync(path.join(rootCandidate, 'package.json'))) return rootCandidate;
+    return null;
+  };
+
+  const copyDepTree = (pkgName, fromDir = desktopDir) => {
+    const srcDir = resolvePkgDir(pkgName, fromDir);
+    if (!srcDir) return;
+    const destDir = path.join(desktopModules, ...pkgName.split('/'));
+    const visitKey = `${pkgName}:${destDir}`;
+    if (visited.has(visitKey)) return;
+    visited.add(visitKey);
+    if (!fs.existsSync(destDir) && srcDir !== destDir) {
+      fs.mkdirSync(path.dirname(destDir), { recursive: true });
+      fs.cpSync(srcDir, destDir, { recursive: true, force: true });
+    }
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(srcDir, 'package.json'), 'utf8'));
+      for (const dep of Object.keys(meta.dependencies || {})) {
+        copyDepTree(dep, srcDir);
+      }
+    } catch {
+      /* ignore malformed package.json */
+    }
+  };
+
+  for (const dep of Object.keys(desktopPkg.dependencies || {})) {
+    copyDepTree(dep, desktopDir);
+  }
+}
+
+ensureDesktopRuntimeDeps();
 console.log(`Bundled offline POS server at ${packagedServerDir}`);
 console.log(`Trimmed ${(before / 1048576).toFixed(1)} MB → ${(after / 1048576).toFixed(1)} MB`);

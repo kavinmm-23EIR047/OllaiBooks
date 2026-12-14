@@ -11,7 +11,7 @@ import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
 import { getOfflineCache, clearOfflineCache } from '@/lib/offline-invoices';
 import { loadOfflinePosData, saveEncryptedCache, loadEncryptedCache } from '@/lib/offline-pos-storage';
 import { printInvoiceDocument, printKitchenOrderTicket, websiteOrderToPrintableSale } from '@/lib/print-documents';
-import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
+import { buildOrderBook, filterOrderBook, formatRecentMonthsRange, type OrderBookDateScope, type OrderBookTab } from '@/lib/order-book';
 
 export function OrdersPage() {
   const [orders, setOrders] = React.useState<any[]>([]);
@@ -22,14 +22,23 @@ export function OrdersPage() {
   const [simulating, setSimulating] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState('ALL');
+  const [dateScope, setDateScope] = React.useState<OrderBookDateScope>('last-and-current-month');
   const [page, setPage] = React.useState(1);
   const [isOnline, setIsOnline] = React.useState(true);
+  const recentMonthsLabel = React.useMemo(() => formatRecentMonthsRange(), []);
   const orderBook = React.useMemo(() => buildOrderBook(shopOrders, orders), [shopOrders, orders]);
+  const scopedOrderBook = React.useMemo(
+    () => filterOrderBook(orderBook, { tab: 'all', query: '', dateScope }),
+    [orderBook, dateScope],
+  );
+  const scopedWebsiteCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'website').length, [scopedOrderBook]);
+  const scopedShopCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'shop').length, [scopedOrderBook]);
   const filteredOrders = React.useMemo(() => filterOrderBook(orderBook, {
     tab: sourceTab,
     query: search,
     status: sourceTab === 'website' ? statusFilter : 'ALL',
-  }), [orderBook, sourceTab, search, statusFilter]);
+    dateScope,
+  }), [orderBook, sourceTab, search, statusFilter, dateScope]);
   const pageSize = 25;
   const pageCount = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const pageOrders = filteredOrders.slice((Math.min(page, pageCount) - 1) * pageSize, Math.min(page, pageCount) * pageSize);
@@ -160,7 +169,7 @@ export function OrdersPage() {
     }
   }
 
-  React.useEffect(() => { setPage(1); }, [sourceTab, search, statusFilter]);
+  React.useEffect(() => { setPage(1); }, [sourceTab, search, statusFilter, dateScope]);
 
   return (
     <div className="space-y-6">
@@ -192,9 +201,9 @@ export function OrdersPage() {
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Order source">
         {([
-          { id: 'website', label: `Website Orders · ${orders.length}` },
-          { id: 'shop', label: `Shop Orders · ${shopOrders.length}` },
-          { id: 'all', label: `All Orders · ${orderBook.length}` },
+          { id: 'website', label: `Website Orders · ${scopedWebsiteCount}` },
+          { id: 'shop', label: `Shop Orders · ${scopedShopCount}` },
+          { id: 'all', label: `All Orders · ${scopedOrderBook.length}` },
         ] as const).map(tab => <button key={tab.id} role="tab" aria-selected={sourceTab === tab.id} onClick={() => setSourceTab(tab.id)} className={`rounded-xl border px-4 py-2 text-xs font-bold transition ${sourceTab === tab.id ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'}`}>{tab.label}</button>)}
       </div>
 
@@ -233,11 +242,15 @@ export function OrdersPage() {
           <div className="relative">
             <select
               aria-label="Filter date"
+              value={dateScope}
+              onChange={(e) => setDateScope(e.target.value as OrderBookDateScope)}
               className="appearance-none h-[36px] rounded-[4px] border border-[#CBD5E1] bg-white pl-3 pr-8 text-[13px] font-medium text-[#334155] hover:border-[#94A3B8] focus:border-[#0066FF] focus:outline-none transition-colors cursor-pointer"
             >
-              <option>Last 7 Days</option>
-              <option>Last 30 Days</option>
-              <option>This Month</option>
+              <option value="last-and-current-month">Last &amp; Current Month ({recentMonthsLabel})</option>
+              <option value="current-month">This Month</option>
+              <option value="last-month">Last Month</option>
+              <option value="last-7-days">Last 7 Days</option>
+              <option value="all">All Time</option>
             </select>
             <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B] pointer-events-none" />
           </div>

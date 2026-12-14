@@ -1,5 +1,6 @@
 export type OrderBookSource = 'shop' | 'website';
 export type OrderBookTab = 'all' | OrderBookSource;
+export type OrderBookDateScope = 'last-and-current-month' | 'current-month' | 'last-month' | 'last-7-days' | 'all';
 
 export type OrderBookEntry = {
   id: string;
@@ -97,14 +98,57 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
   return chronological.map((entry, index) => ({ ...entry, serialNo: index + 1 })).reverse();
 }
 
+export function getOrderDateBounds(scope: OrderBookDateScope, referenceDate = new Date()): { startMs: number; endMs: number } | null {
+  if (scope === 'all') return null;
+  const year = referenceDate.getFullYear();
+  const month = referenceDate.getMonth();
+  if (scope === 'last-and-current-month') {
+    return {
+      startMs: new Date(year, month - 1, 1, 0, 0, 0, 0).getTime(),
+      endMs: new Date(year, month + 1, 0, 23, 59, 59, 999).getTime(),
+    };
+  }
+  if (scope === 'current-month') {
+    return {
+      startMs: new Date(year, month, 1, 0, 0, 0, 0).getTime(),
+      endMs: new Date(year, month + 1, 0, 23, 59, 59, 999).getTime(),
+    };
+  }
+  if (scope === 'last-month') {
+    return {
+      startMs: new Date(year, month - 1, 1, 0, 0, 0, 0).getTime(),
+      endMs: new Date(year, month, 0, 23, 59, 59, 999).getTime(),
+    };
+  }
+  return {
+    startMs: new Date(year, month, referenceDate.getDate() - 6, 0, 0, 0, 0).getTime(),
+    endMs: new Date(year, month, referenceDate.getDate(), 23, 59, 59, 999).getTime(),
+  };
+}
+
+export function formatRecentMonthsRange(referenceDate = new Date()): string {
+  const prev = new Date(referenceDate.getFullYear(), referenceDate.getMonth() - 1, 1);
+  const curr = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), 1);
+  const fmt = (d: Date, withYear: boolean) =>
+    d.toLocaleDateString('en-IN', { month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
+  return prev.getFullYear() === curr.getFullYear()
+    ? `${fmt(prev, false)} & ${fmt(curr, true)}`
+    : `${fmt(prev, true)} & ${fmt(curr, true)}`;
+}
+
 export function filterOrderBook(
   entries: OrderBookEntry[],
-  options: { tab: OrderBookTab; query: string; status?: string },
+  options: { tab: OrderBookTab; query: string; status?: string; dateScope?: OrderBookDateScope; referenceDate?: Date },
 ) {
   const query = options.query.trim().toLocaleLowerCase();
+  const bounds = options.dateScope ? getOrderDateBounds(options.dateScope, options.referenceDate) : null;
   return entries.filter((entry) => {
     if (options.tab !== 'all' && entry.source !== options.tab) return false;
     if (options.status && options.status !== 'ALL' && entry.paymentStatus !== options.status) return false;
+    if (bounds) {
+      const ts = toDateNumber(entry.date);
+      if (!ts || ts < bounds.startMs || ts > bounds.endMs) return false;
+    }
     if (!query) return true;
     const haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
     return haystack.includes(query);

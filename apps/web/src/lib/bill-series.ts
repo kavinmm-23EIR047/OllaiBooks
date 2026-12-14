@@ -12,12 +12,14 @@ export interface BillSeries {
   format: string;
   /** Minimum digits for {N}, zero-padded (1 = no padding). */
   pad: number;
-  /** Continue an old series: in financial year `startFy` the next number is `startNext`. */
+  /** When true (default), restarts at 1 every 1 April (Indian FY). When false, continues sequentially across years. */
+  resetOnApril1?: boolean;
+  /** Continue an old series: in financial year `startFy` (or always if resetOnApril1 is false) the next number is `startNext`. */
   startFy?: number;
   startNext?: number;
 }
 
-export const DEFAULT_BILL_SERIES: BillSeries = { format: 'INV/{FY}/{N}', pad: 1 };
+export const DEFAULT_BILL_SERIES: BillSeries = { format: 'INV/{FY}/{N}', pad: 1, resetOnApril1: true };
 
 /** Start year of the financial year containing `date` (local time): Dec 2026 → 2026, Feb 2027 → 2026. */
 export function financialYearStart(date: Date): number {
@@ -53,20 +55,26 @@ export function billSequenceOf(series: BillSeries, fy: number, billNumber: strin
 }
 
 /**
- * The next bill number for `date`. Only bills dated in the same financial
- * year count, so the series restarts on 1 April even when the number itself
- * has no year in it; a number already used this year is never reused.
+ * The next bill number for `date`. When `resetOnApril1` is true (default),
+ * only bills dated in the same financial year count, so the series restarts at
+ * 1 on 1 April. When `resetOnApril1` is false, numbering continues sequentially
+ * across financial years without resetting on 1 April.
  */
 export function nextBillNumber(series: BillSeries, existing: ReadonlyArray<{ number: string; date: string }>, date = new Date()): string {
   const fy = financialYearStart(date);
+  const resetYearly = series.resetOnApril1 !== false;
   let max = 0;
   for (const bill of existing) {
     const billDate = new Date(bill.date);
-    if (Number.isNaN(billDate.getTime()) || financialYearStart(billDate) !== fy) continue;
-    const seq = billSequenceOf(series, fy, bill.number);
+    if (Number.isNaN(billDate.getTime())) continue;
+    const billFy = financialYearStart(billDate);
+    if (resetYearly && billFy !== fy) continue;
+    const seq = billSequenceOf(series, billFy, bill.number) ?? (resetYearly ? null : billSequenceOf(series, fy, bill.number));
     if (seq !== null && seq > max) max = seq;
   }
-  const floor = series.startFy === fy && series.startNext ? series.startNext : 1;
+  const floor = series.startNext
+    ? (resetYearly ? (series.startFy === fy ? series.startNext : 1) : (!series.startFy || fy >= series.startFy ? series.startNext : 1))
+    : 1;
   return formatBillNumber(series, fy, Math.max(max + 1, floor));
 }
 
@@ -76,7 +84,11 @@ export function nextBillNumber(series: BillSeries, existing: ReadonlyArray<{ num
  * 25-26, 25/26, 2526) becomes a year token, so it rolls over on 1 April; the
  * last digit group is the running number.
  */
-export function seriesFromLastBill(lastBill: string, today = new Date()): { series: BillSeries; next: string; fyFound: boolean } | { error: string } {
+export function seriesFromLastBill(
+  lastBill: string,
+  today = new Date(),
+  options?: { resetOnApril1?: boolean },
+): { series: BillSeries; next: string; fyFound: boolean } | { error: string } {
   const raw = String(lastBill || '').trim();
   const num = raw.match(/(\d+)(\D*)$/);
   if (!raw || !num || num.index === undefined) return { error: 'Enter the last bill number exactly as printed, e.g. BP/24-25/1532.' };
@@ -103,6 +115,7 @@ export function seriesFromLastBill(lastBill: string, today = new Date()): { seri
   const series: BillSeries = {
     format: `${format}{N}${num[2]}`,
     pad,
+    resetOnApril1: options?.resetOnApril1 !== false,
     startFy: fy ?? financialYearStart(today),
     startNext: seq + 1,
   };

@@ -45,7 +45,7 @@ import {
   type CatalogImportParseResult,
   type ParsedCatalogRow,
 } from '@/lib/catalog-import';
-import { buildOrderBook, filterOrderBook, type OrderBookTab } from '@/lib/order-book';
+import { buildOrderBook, filterOrderBook, formatRecentMonthsRange, type OrderBookDateScope, type OrderBookTab } from '@/lib/order-book';
 import { buildOrdersCsv, exportOrdersPdfReport, scopeReportTitle } from '@/lib/order-export';
 import { type PurchaseRecord } from '@/lib/purchase-bill';
 import { PurchasesPanel } from '@/components/pos/purchases-panel';
@@ -651,6 +651,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, [remoteWebsiteOrders, importedWebsiteOrders]);
   const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
   const [orderSearch, setOrderSearch] = React.useState('');
+  const [orderDateScope, setOrderDateScope] = React.useState<OrderBookDateScope>('last-and-current-month');
   const [reminders, setReminders] = React.useState<PosReminder[]>([]);
   const [reminderTitle, setReminderTitle] = React.useState('');
   const [reminderDate, setReminderDate] = React.useState('');
@@ -684,6 +685,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [orderDetails, setOrderDetails] = React.useState<Sale | null>(null);
   const [websiteOrderDetails, setWebsiteOrderDetails] = React.useState<any | null>(null);
   const [oldLastBill, setOldLastBill] = React.useState('');
+  const [billFormatInput, setBillFormatInput] = React.useState(DEFAULT_BILL_SERIES.format);
+  const [billStartNextInput, setBillStartNextInput] = React.useState('');
   const [importingOldBills, setImportingOldBills] = React.useState(false);
   // Billing: customer fields fold away unless needed (opens automatically for preorders).
   const [customerOpen, setCustomerOpen] = React.useState(false);
@@ -1588,13 +1591,20 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     catch (error) { setToast(error instanceof Error ? error.message : 'Allow pop-ups to print the report.'); }
   };
   const auditShop = { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstin };
+  const recentMonthsLabel = React.useMemo(() => formatRecentMonthsRange(), []);
+  const scopedOrderBook = React.useMemo(
+    () => filterOrderBook(orderBook, { tab: 'all', query: '', dateScope: orderDateScope }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
+    [orderBook, orderDateScope],
+  );
+  const scopedWebsiteCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'website').length, [scopedOrderBook]);
+  const scopedShopCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'shop').length, [scopedOrderBook]);
   const visibleOrderBook = React.useMemo(
-    () => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
-    [orderBook, orderBookTab, orderSearch],
+    () => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch, dateScope: orderDateScope }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
+    [orderBook, orderBookTab, orderSearch, orderDateScope],
   );
   const ORDERS_PAGE_SIZE = 50;
   const [orderPage, setOrderPage] = React.useState(0);
-  React.useEffect(() => { setOrderPage(0); }, [orderBookTab, orderSearch]);
+  React.useEffect(() => { setOrderPage(0); }, [orderBookTab, orderSearch, orderDateScope]);
   const orderPageCount = Math.max(1, Math.ceil(visibleOrderBook.length / ORDERS_PAGE_SIZE));
   const safeOrderPage = Math.min(orderPage, orderPageCount - 1);
   const pagedOrderBook = visibleOrderBook.slice(safeOrderPage * ORDERS_PAGE_SIZE, (safeOrderPage + 1) * ORDERS_PAGE_SIZE);
@@ -2917,25 +2927,69 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   const backupFileName = () => `olaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
 
   const cloudDbWorkspaceId = activeTenantId || safeSegment(shop.name, 'My Business');
-  const pushToOwnDatabase = async (manual = false) => {
+  const formatBytesShort = (bytes?: number | null) => {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  };
+  const pushToOwnDatabase = React.useCallback(async (manual = false) => {
     const api = getDesktopBridge()?.cloudDb;
     if (!api) return;
     if (manual) setCloudDbBusy('sync');
     try {
       const result = await api.push({
         workspaceId: cloudDbWorkspaceId,
-        settings: { shop, taxEnabled, taxRate, reminders, auditLog, pendingWebsiteUpdates, deletedProductIds },
-        sales, products, purchases, stock: inventory, deletedProductIds,
+        settings: {
+          shop,
+          taxEnabled,
+          taxRate,
+          reminders,
+          heldOrders,
+          auditLog: auditLog.slice(-5000),
+          pendingWebsiteUpdates,
+          deletedProductIds,
+        },
+        sales,
+        products,
+        purchases,
+        stock: inventory,
+        deletedProductIds,
       });
-      setCloudDb((prev) => prev ? { ...prev, lastSyncAt: result.lastSyncAt ?? prev.lastSyncAt, lastError: result.ok ? null : (result.error || 'Sync failed') } : prev);
+      setCloudDb((prev) => prev
+        ? {
+            ...prev,
+            compressed: true,
+            lastSyncAt: result.lastSyncAt ?? prev.lastSyncAt,
+            lastStats: result.lastStats ?? prev.lastStats,
+            lastError: result.ok ? null : (result.error || 'Sync failed'),
+          }
+        : prev);
       if (manual) {
-        if (result.ok) notify('success', 'Synced to your database', result.sent ? `${result.sent} changed record${result.sent === 1 ? '' : 's'} sent.` : 'Everything was already up to date.');
-        else notify('error', 'Database sync failed', `${result.error || 'Unknown error'} Your data is safe on this computer.`);
+        if (result.ok) {
+          const stats = result.lastStats;
+          const savedNote = stats && stats.rawBytes > 0
+            ? ` Compressed ${formatBytesShort(stats.rawBytes)} → ${formatBytesShort(stats.compressedBytes)} (${stats.savedPercent}% saved).`
+            : '';
+          notify(
+            'success',
+            'Synced to your database',
+            result.sent
+              ? `${result.sent} changed record${result.sent === 1 ? '' : 's'} sent.${savedNote}`
+              : 'Everything was already up to date.',
+          );
+        } else {
+          notify('error', 'Database sync failed', `${result.error || 'Unknown error'} Your data is safe on this computer.`);
+        }
       }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sync failed';
+      setCloudDb((prev) => prev ? { ...prev, lastError: message } : prev);
+      if (manual) notify('error', 'Database sync failed', `${message} Your data is safe on this computer.`);
     } finally {
       if (manual) setCloudDbBusy('idle');
     }
-  };
+  }, [cloudDbWorkspaceId, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
 
   const exportBackup = async (options?: { silent?: boolean }) => {
     const bridge = getDesktopBridge();
@@ -3287,9 +3341,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const cloudPurchases: PurchaseRecord[] = Array.isArray(data.purchases) ? data.purchases : [];
       const cloudInventory: InventoryItem[] = Array.isArray(data.inventory) ? data.inventory : [];
       const cloudReminders: PosReminder[] = Array.isArray(data.reminders) ? data.reminders : [];
+      const cloudHeldOrders: HeldOrder[] = Array.isArray(data.heldOrders) ? data.heldOrders : [];
       const cloudPendingWebsiteUpdates: PendingWebsiteUpdate[] = Array.isArray(data.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates : [];
       const cloudAudit: AuditEntry[] = Array.isArray(data.auditLog) ? data.auditLog : [];
-      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
+      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudHeldOrders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
         if (!automatic) notify('info', `Nothing in ${sourceLabel} yet`, 'Sync once to make the first copy.');
         return;
       }
@@ -3306,6 +3361,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       setPurchases(current => mergeById(current, cloudPurchases).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setInventory(current => mergeById(current, cloudInventory));
       setReminders(current => mergeById(current, cloudReminders));
+      if (cloudHeldOrders.length) setHeldOrders(current => mergeById(current, cloudHeldOrders));
       setPendingWebsiteUpdates(current => mergeById(current, cloudPendingWebsiteUpdates));
       setAuditLog(current => mergeById(current, cloudAudit));
       if (data.shop) {
@@ -3361,6 +3417,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     return () => window.removeEventListener('online', onOnline);
   }, []);
 
+  // Auto-sync changed workspace data (compressed) to separate Postgres database
+  React.useEffect(() => {
+    if (!cloudDb?.configured || !online || !ready || loadedTenantId !== activeTenantId) return;
+    if (!sales.length && !products.length && !purchases.length && !inventory.length) return;
+    const timer = window.setTimeout(() => { void pushToOwnDatabase(false); }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [cloudDb?.configured, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length]);
+
   const connectOwnDatabase = async () => {
     const api = getDesktopBridge()?.cloudDb;
     if (!api || !cloudDbInput.trim()) return;
@@ -3371,8 +3435,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       setCloudDb(result);
       setCloudDbInput('');
       recordAudit('settings.updated', `Cloud database connected (${result.host})`);
-      notify('success', 'Database connected', `${result.host} · sending your data now…`);
+      notify('success', 'Database connected', `${result.host} · compressing & syncing your data now…`);
       await pushToOwnDatabase(true);
+    } catch (error) {
+      notify('error', 'Could not connect', error instanceof Error ? error.message : 'Check the connection string.');
     } finally {
       setCloudDbBusy('idle');
     }
@@ -3381,9 +3447,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   const disconnectOwnDatabase = async () => {
     const api = getDesktopBridge()?.cloudDb;
     if (!api || !window.confirm('Stop syncing to this database? Data already in the database stays there; this computer keeps everything.')) return;
-    await api.disconnect();
-    setCloudDb({ configured: false });
-    recordAudit('settings.updated', 'Cloud database disconnected');
+    try {
+      await api.disconnect();
+      setCloudDb({ configured: false });
+      recordAudit('settings.updated', 'Cloud database disconnected');
+    } catch (error) {
+      notify('error', 'Could not disconnect', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   const restoreFromOwnDatabase = async () => {
@@ -3400,10 +3470,84 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         false,
         'your database',
       );
+    } catch (error) {
+      notify('error', 'Could not restore', error instanceof Error ? error.message : 'Check your internet and database connection.');
     } finally {
       setCloudDbBusy('idle');
     }
   };
+
+  const renderOwnCloudDbCard = () => (
+    <div className="pos-data-card pos-help-card">
+      <div className="pos-data-heading">
+        <div>
+          <h2>Your own cloud database (Compressed)</h2>
+          <span>Optional · Neon, Supabase or any Postgres · gzip-compressed for free tier</span>
+        </div>
+        <Database size={20} />
+      </div>
+      {!getDesktopBridge()?.cloudDb ? (
+        <p className="pos-help-note">Available in the OlaiBooks Windows / Mac app. Billing here stays on this device.</p>
+      ) : cloudDb?.configured ? (
+        <>
+          <div className={`pos-backup-status ${cloudDb.lastError ? 'warn' : 'ok'}`}>
+            {cloudDb.lastError ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+            <div>
+              <b>Connected · {cloudDb.host} / {cloudDb.database}</b>
+              <span>
+                {cloudDb.lastError
+                  ? `Last sync failed: ${cloudDb.lastError}`
+                  : cloudDb.lastSyncAt
+                    ? `Last synced ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · syncs automatically after changes`
+                    : 'Not synced yet'}
+                {cloudDb.lastStats && cloudDb.lastStats.rawBytes > 0
+                  ? ` · Compressed ${formatBytesShort(cloudDb.lastStats.rawBytes)} → ${formatBytesShort(cloudDb.lastStats.compressedBytes)} (${cloudDb.lastStats.savedPercent}% saved)`
+                  : ''}
+              </span>
+            </div>
+          </div>
+          <ul className="pos-help-list">
+            <li>All local details (bills, products, purchases, stock, settings, reminders, held orders &amp; audit log) are stored <b>gzip-compressed</b> in the <b>olaibooks</b> schema.</li>
+            <li>Only changed records are uploaded, minimizing storage and bandwidth on free Postgres plans.</li>
+          </ul>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="pos-primary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void pushToOwnDatabase(true)}>
+              <RefreshCw size={14} className={cloudDbBusy === 'sync' ? 'animate-spin' : ''} /> {cloudDbBusy === 'sync' ? 'Syncing…' : 'Sync now'}
+            </button>
+            <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void restoreFromOwnDatabase()}>
+              <ArrowDownToLine size={14} /> {cloudDbBusy === 'restore' ? 'Restoring…' : 'Restore from database'}
+            </button>
+            <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void disconnectOwnDatabase()}>
+              <X size={14} /> Disconnect
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="pos-help-note">Not connected · your data stays on this computer only. Paste a Neon, Supabase, or Postgres connection string to store compressed backups in your own free-tier cloud database.</p>
+          <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void connectOwnDatabase(); }}>
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={cloudDbInput}
+              onChange={(e) => setCloudDbInput(e.target.value)}
+              placeholder="postgresql://user:password@host/dbname?sslmode=require"
+              aria-label="Postgres connection string"
+              className="h-10 min-w-[260px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+            />
+            <button type="submit" className="pos-primary-action" disabled={cloudDbBusy !== 'idle' || !cloudDbInput.trim()}>
+              <Database size={14} /> {cloudDbBusy === 'connect' ? 'Connecting…' : 'Connect'}
+            </button>
+          </form>
+          <ul className="pos-help-list">
+            <li>Neon / Supabase: Dashboard → Connect → copy the connection string (with or without <code>psql</code>).</li>
+            <li>Data is gzip-compressed before storage so free-tier database size and data transfer stay minimal.</li>
+          </ul>
+        </>
+      )}
+    </div>
+  );
 
   // New or reset device: if this workspace is empty here, bring the cloud copy back automatically.
   const autoRestoreTried = React.useRef<string | null>(null);
@@ -3413,13 +3557,43 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (!products.length && !sales.length) void restoreFromCloud(true);
   }, [cloudAuto, cloudReady, activeTenantId, products.length, sales.length, restoreFromCloud]);
 
-  const oldBillPreview = oldLastBill.trim() ? seriesFromLastBill(oldLastBill) : null;
+  const currentResetOnApril1 = shop.billSeries?.resetOnApril1 !== false;
+  React.useEffect(() => {
+    const active = shop.billSeries || DEFAULT_BILL_SERIES;
+    setBillFormatInput(active.format || DEFAULT_BILL_SERIES.format);
+    setBillStartNextInput(active.startNext ? String(active.startNext) : '');
+  }, [shop.billSeries]);
+
+  const oldBillPreview = oldLastBill.trim() ? seriesFromLastBill(oldLastBill, new Date(), { resetOnApril1: currentResetOnApril1 }) : null;
   const applyOldLastBill = () => {
     if (!oldBillPreview || 'error' in oldBillPreview) return;
     setShop(prev => ({ ...prev, billSeries: oldBillPreview.series }));
     recordAudit('settings.updated', `Bill numbering continues from ${oldLastBill.trim()} (next ${oldBillPreview.next})`);
-    notify('success', 'Bill numbering updated', `Next bill: ${oldBillPreview.next}. Restarts at 1 on 1 April.`);
+    notify(
+      'success',
+      'Bill numbering updated',
+      currentResetOnApril1
+        ? `Next bill: ${oldBillPreview.next}. Restarts at 1 on 1 April.`
+        : `Next bill: ${oldBillPreview.next}. Continuous numbering across years.`,
+    );
     setOldLastBill('');
+  };
+
+  const applyCustomBillSeries = () => {
+    const rawFormat = billFormatInput.trim() || DEFAULT_BILL_SERIES.format;
+    const format = rawFormat.includes('{N}') ? rawFormat : `${rawFormat}{N}`;
+    const parsedNext = Number.parseInt(billStartNextInput.trim(), 10);
+    const fyNow = financialYearStart(new Date());
+    const nextSeries: BillSeries = {
+      ...(shop.billSeries || DEFAULT_BILL_SERIES),
+      format,
+      resetOnApril1: currentResetOnApril1,
+      ...(Number.isFinite(parsedNext) && parsedNext >= 1 ? { startFy: fyNow, startNext: parsedNext } : { startFy: undefined, startNext: undefined }),
+    };
+    const nextPreview = nextBillNumber(nextSeries, sales, new Date());
+    setShop(prev => ({ ...prev, billSeries: nextSeries }));
+    recordAudit('settings.updated', `Bill numbering updated: ${nextPreview} (April 1 reset: ${currentResetOnApril1 ? 'on' : 'off'})`);
+    notify('success', 'Bill numbering saved', `Next bill: ${nextPreview}.`);
   };
 
   /** Old bills from another software (BillPOS etc.) exported as Excel / CSV / JSON. */
@@ -3841,7 +4015,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         <div className="pos-mobile-quick-tabs md:hidden" role="navigation" aria-label="Quick tabs">
           {([
             { id: 'billing', label: 'New Bill' },
-            { id: 'all-orders', label: `Orders (${orderBook.length})` },
+            { id: 'all-orders', label: `Orders (${scopedOrderBook.length})` },
             { id: 'purchases', label: 'Purchases' },
             { id: 'inventory', label: 'Stock' },
             { id: 'products', label: 'Products' },
@@ -4631,7 +4805,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <button
                     type="button"
                     className="pos-secondary-action"
-                    onClick={() => { void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
+                    onClick={() => { setOrderDateScope('last-and-current-month'); void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
                   >
                     <RefreshCw size={15} /> Refresh Website
                   </button>
@@ -4680,7 +4854,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="pos-data-heading">
                 <div>
                   <h2>{tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
-                  <span>Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
+                  <span>{orderDateScope === 'last-and-current-month' ? `Showing ${recentMonthsLabel} (last & current month). ` : ''}Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {tab !== 'shop-orders' && (
@@ -4700,9 +4874,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap gap-2" role="tablist" aria-label="Order source">
                   {([
-                    { tabId: 'website-orders', bookId: 'website', label: `Website Orders (${websiteOrders.length})` },
-                    { tabId: 'shop-orders', bookId: 'shop', label: `Shop Orders (${sales.length})` },
-                    { tabId: 'all-orders', bookId: 'all', label: `All Orders (${orderBook.length})` },
+                    { tabId: 'website-orders', bookId: 'website', label: `Website Orders (${scopedWebsiteCount})` },
+                    { tabId: 'shop-orders', bookId: 'shop', label: `Shop Orders (${scopedShopCount})` },
+                    { tabId: 'all-orders', bookId: 'all', label: `All Orders (${scopedOrderBook.length})` },
                   ] as const).map(item => (
                     <button
                       key={item.tabId}
@@ -4715,7 +4889,21 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </button>
                   ))}
                 </div>
-                <label className="pos-search sm:w-64"><Search size={15} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order, customer, item…" /></label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Order period"
+                    value={orderDateScope}
+                    onChange={e => setOrderDateScope(e.target.value as OrderBookDateScope)}
+                    className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
+                  >
+                    <option value="last-and-current-month">Last &amp; current month ({recentMonthsLabel})</option>
+                    <option value="current-month">Current month only</option>
+                    <option value="last-month">Last month only</option>
+                    <option value="last-7-days">Last 7 days</option>
+                    <option value="all">All time ({orderBook.length})</option>
+                  </select>
+                  <label className="pos-search sm:w-64"><Search size={15} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order, customer, item…" /></label>
+                </div>
               </div>
 
               {visibleOrderBook.length ? (
@@ -5482,60 +5670,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               </div>
 
               {/* Optional: the shop's own Postgres database (Neon or any Postgres) */}
-              <div className="pos-data-card pos-help-card">
-                <div className="pos-data-heading"><div><h2>Your own cloud database</h2><span>Optional · Neon, Supabase or any Postgres</span></div><Database size={20} /></div>
-                {!getDesktopBridge()?.cloudDb ? (
-                  <p className="pos-help-note">Available in the OlaiBooks Windows / Mac app. Billing here stays on this device.</p>
-                ) : cloudDb?.configured ? (
-                  <>
-                    <div className={`pos-backup-status ${cloudDb.lastError ? 'warn' : 'ok'}`}>
-                      {cloudDb.lastError ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-                      <div>
-                        <b>Connected · {cloudDb.host} / {cloudDb.database}</b>
-                        <span>{cloudDb.lastError ? `Last sync failed: ${cloudDb.lastError}` : cloudDb.lastSyncAt ? `Last synced ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · syncs a few seconds after every change` : 'Not synced yet'}</span>
-                      </div>
-                    </div>
-                    <ul className="pos-help-list">
-                      <li>Tables are in the <b>olaibooks</b> schema: sales, products, purchases, stock and workspaces. View them in your database console.</li>
-                      <li>This computer stays the main copy. Billing works without internet; changes sync when you are back online.</li>
-                    </ul>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" className="pos-primary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void pushToOwnDatabase(true)}>
-                        <RefreshCw size={14} className={cloudDbBusy === 'sync' ? 'animate-spin' : ''} /> {cloudDbBusy === 'sync' ? 'Syncing…' : 'Sync now'}
-                      </button>
-                      <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void restoreFromOwnDatabase()}>
-                        <ArrowDownToLine size={14} /> {cloudDbBusy === 'restore' ? 'Restoring…' : 'Restore from database'}
-                      </button>
-                      <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void disconnectOwnDatabase()}>
-                        <X size={14} /> Disconnect
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <p className="pos-help-note">Not connected · your data stays on this computer only. To keep a cloud copy in your own database, paste its connection string.</p>
-                    <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void connectOwnDatabase(); }}>
-                      <input
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={cloudDbInput}
-                        onChange={(e) => setCloudDbInput(e.target.value)}
-                        placeholder="postgresql://user:password@host/dbname?sslmode=require"
-                        aria-label="Postgres connection string"
-                        className="h-10 min-w-[260px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
-                      />
-                      <button type="submit" className="pos-primary-action" disabled={cloudDbBusy !== 'idle' || !cloudDbInput.trim()}>
-                        <Database size={14} /> {cloudDbBusy === 'connect' ? 'Connecting…' : 'Connect'}
-                      </button>
-                    </form>
-                    <ul className="pos-help-list">
-                      <li>Neon: Dashboard → Connect → copy the connection string.</li>
-                      <li>Saved encrypted on this computer. It is never shown again or sent anywhere except your database.</li>
-                    </ul>
-                  </>
-                )}
-              </div>
+              {renderOwnCloudDbCard()}
               </>)}
 
               {helpTab === 'account' && (<>
@@ -5855,7 +5990,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       srcDoc={buildInvoiceHtml(buildSampleSale(taxEnabled ? taxRate : 0, false), shop, { template: invoiceTemplate === 'thermal' ? 'classic-gst' : invoiceTemplate, paperWidth, autoPrint: false })}
                     />
                     <button type="button" className="pos-secondary-action" onClick={() => setSettingsTab('invoice')}>
-                      <Printer size={14} /> Invoice &amp; printing options
+                      <Printer size={14} /> Bill numbering, April 1 reset &amp; printing
                     </button>
                   </div>
                 )}
@@ -6012,20 +6147,27 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </label>
                   </div>
                 </div>
+                {renderOwnCloudDbCard()}
                 </>)}
 
                 {settingsTab === 'invoice' && (<>
                 {/* Bill numbering (financial year) & old bills from another software */}
                 {(() => {
                   const series = shop.billSeries || DEFAULT_BILL_SERIES;
+                  const resetOnApril1 = series.resetOnApril1 !== false;
                   const fyNow = financialYearStart(new Date());
                   const nextNow = nextBillNumber(series, sales, new Date());
+                  const aprilNext = nextBillNumber(series, resetOnApril1 ? [] : [...sales, { number: nextNow, date: new Date().toISOString() }], new Date(fyNow + 1, 3, 1));
                   return (
                     <div className="pos-data-card pos-settings-card">
                       <div className="pos-data-heading">
                         <div>
-                          <h2>Bill numbering &amp; old bills</h2>
-                          <span>Financial year {financialYearLabel(fyNow)} · restarts at 1 every 1 April</span>
+                          <h2>Bill numbering &amp; April 1 reset</h2>
+                          <span>
+                            {resetOnApril1
+                              ? `Financial year ${financialYearLabel(fyNow)} · restarts at 1 every 1 April`
+                              : `Continuous numbering · keeps continuing across years`}
+                          </span>
                         </div>
                         <Receipt size={21} />
                       </div>
@@ -6033,11 +6175,66 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                         <CheckCircle2 size={18} />
                         <div>
                           <b>Next bill: {nextNow}</b>
-                          <span>Format {series.format.replace('{N}', 'number')} · 1 April {fyNow + 1} starts at {nextBillNumber(series, [], new Date(fyNow + 1, 3, 1))}{nextNow.length > 16 ? ' · longer than 16 characters (GST limit) — shorten the format' : ''}</span>
+                          <span>
+                            Format {series.format.replace('{N}', 'number')} ·{' '}
+                            {resetOnApril1
+                              ? `1 April ${fyNow + 1} restarts at ${aprilNext}`
+                              : `1 April ${fyNow + 1} continues at ${aprilNext}`}
+                            {nextNow.length > 16 ? ' · longer than 16 characters (GST limit) — shorten the format' : ''}
+                          </span>
                         </div>
                       </div>
+                      <div className="pos-setting-toggle">
+                        <span>
+                          <b>Reset bill no. to 1 every 1 April</b>
+                          <small>
+                            {resetOnApril1
+                              ? 'On: Bills continue within the financial year and automatically restart at 1 every 1 April (GST Rule 46).'
+                              : 'Off: Bill number keeps continuing sequentially every year without resetting on 1 April.'}
+                          </small>
+                        </span>
+                        <button
+                          type="button"
+                          className={`pos-switch ${resetOnApril1 ? 'on' : ''}`}
+                          onClick={() => {
+                            const nextReset = !resetOnApril1;
+                            const updated: BillSeries = { ...(shop.billSeries || DEFAULT_BILL_SERIES), resetOnApril1: nextReset };
+                            setShop(prev => ({ ...prev, billSeries: updated }));
+                            recordAudit('settings.updated', `April 1 bill reset turned ${nextReset ? 'on' : 'off'}`);
+                            notify('success', nextReset ? 'April 1 reset enabled' : 'Continuous numbering enabled', nextReset ? 'Bill number will restart at 1 every 1 April.' : 'Bill number will continue without resetting on 1 April.');
+                          }}
+                          aria-label="Toggle April 1 bill number reset"
+                        >
+                          <i />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label>
+                          Bill number format <span className="pos-label-muted">({'{FY}'} = year, {'{N}'} = number)</span>
+                          <input
+                            value={billFormatInput}
+                            onChange={e => setBillFormatInput(e.target.value)}
+                            placeholder="INV/{FY}/{N}"
+                          />
+                        </label>
+                        <label>
+                          Continue from bill no. <span className="pos-label-muted">(optional start/floor)</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={billStartNextInput}
+                            onChange={e => setBillStartNextInput(e.target.value)}
+                            placeholder="e.g. 1 or 1533"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="pos-secondary-action" onClick={applyCustomBillSeries}>
+                          <Check size={14} /> Save bill format &amp; start no.
+                        </button>
+                      </div>
                       <label>
-                        Continue numbering from your old software
+                        Or paste last bill from your old software
                         <input
                           value={oldLastBill}
                           onChange={e => setOldLastBill(e.target.value)}
@@ -6046,7 +6243,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                       </label>
                       {oldBillPreview && ('error' in oldBillPreview
                         ? <p className="pos-help-note text-rose-700">{oldBillPreview.error}</p>
-                        : <p className="pos-help-note">Next bill will be <b>{oldBillPreview.next}</b>{oldBillPreview.fyFound ? '; the year in it changes on 1 April and the number goes back to 1.' : '; the number goes back to 1 on 1 April.'}</p>)}
+                        : <p className="pos-help-note">Next bill will be <b>{oldBillPreview.next}</b>{resetOnApril1 ? '; the number goes back to 1 on 1 April.' : '; numbering continues across 1 April.'}</p>)}
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="pos-primary-action" disabled={!oldBillPreview || 'error' in oldBillPreview} onClick={applyOldLastBill}>
                           <Check size={14} /> Use this numbering
