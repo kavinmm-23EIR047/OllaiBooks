@@ -1,26 +1,25 @@
 /**
  * Optional cloud copy in the shop's OWN Postgres database (Neon, Supabase,
- * RDS, any Postgres). Local data on this computer is always the main copy;
- * with no database configured nothing leaves the laptop.
+ * RDS, Render, Railway, or any Postgres). Local data on this computer is always
+ * the main copy; with no database configured nothing leaves the laptop.
  *
  * - The connection string is encrypted with the OS key store (Windows DPAPI
  *   via Electron safeStorage) and never handed back to the web page.
  * - Everything lives in the "olaibooks" schema, so it never touches the
  *   company's other tables. Every row carries workspace_id, so several shops
  *   can share one database without seeing each other's rows in the app.
- * - Only rows that changed since the last sync are sent.
+ * - Only rows that changed since the last sync are sent, and payloads are
+ *   gzip-compressed (level 9) in bytea columns without duplicating JSONB,
+ *   minimizing storage and bandwidth consumption on free-tier Postgres hosts.
  */
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
-/*
- * For a short time one app version kept the tables in an "oolaibooks" schema.
- * If a shop's database was moved there, it is renamed back: a schema rename
- * moves every table with all of its rows in one step (and views the shop built
- * on them keep working), so nothing synced is lost.
- */
 const SCHEMA = 'olaibooks';
+const STATE_VERSION = 2;
+
 const SCHEMA_SQL = `
 DO $$
 BEGIN
@@ -34,8 +33,11 @@ CREATE TABLE IF NOT EXISTS olaibooks.workspaces (
   workspace_id text PRIMARY KEY,
   shop_name    text,
   settings     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  settings_gz  bytea,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE olaibooks.workspaces ADD COLUMN IF NOT EXISTS settings_gz bytea;
+
 CREATE TABLE IF NOT EXISTS olaibooks.sales (
   workspace_id text NOT NULL,
   id           text NOT NULL,
@@ -49,11 +51,15 @@ CREATE TABLE IF NOT EXISTS olaibooks.sales (
   payment      text,
   status       text,
   items        jsonb,
-  data         jsonb NOT NULL,
+  data         jsonb,
+  data_gz      bytea,
   updated_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
+ALTER TABLE olaibooks.sales ADD COLUMN IF NOT EXISTS data_gz bytea;
+ALTER TABLE olaibooks.sales ALTER COLUMN data DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS sales_workspace_date ON olaibooks.sales (workspace_id, bill_date DESC);
+
 CREATE TABLE IF NOT EXISTS olaibooks.products (
   workspace_id text NOT NULL,
   id           text NOT NULL,
@@ -62,10 +68,14 @@ CREATE TABLE IF NOT EXISTS olaibooks.products (
   price        numeric(14,2),
   stock        numeric(14,3),
   unit         text,
-  data         jsonb NOT NULL,
+  data         jsonb,
+  data_gz      bytea,
   updated_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
+ALTER TABLE olaibooks.products ADD COLUMN IF NOT EXISTS data_gz bytea;
+ALTER TABLE olaibooks.products ALTER COLUMN data DROP NOT NULL;
+
 CREATE TABLE IF NOT EXISTS olaibooks.purchases (
   workspace_id  text NOT NULL,
   id            text NOT NULL,
@@ -75,10 +85,14 @@ CREATE TABLE IF NOT EXISTS olaibooks.purchases (
   total         numeric(14,2),
   payment       text,
   items         jsonb,
-  data          jsonb NOT NULL,
+  data          jsonb,
+  data_gz       bytea,
   updated_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
+ALTER TABLE olaibooks.purchases ADD COLUMN IF NOT EXISTS data_gz bytea;
+ALTER TABLE olaibooks.purchases ALTER COLUMN data DROP NOT NULL;
+
 CREATE TABLE IF NOT EXISTS olaibooks.stock (
   workspace_id text NOT NULL,
   id           text NOT NULL,
@@ -87,41 +101,70 @@ CREATE TABLE IF NOT EXISTS olaibooks.stock (
   in_stock     numeric(14,3),
   unit         text,
   last_rate    numeric(14,2),
-  data         jsonb NOT NULL,
+  data         jsonb,
+  data_gz      bytea,
   updated_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, id)
 );
+ALTER TABLE olaibooks.stock ADD COLUMN IF NOT EXISTS data_gz bytea;
+ALTER TABLE olaibooks.stock ALTER COLUMN data DROP NOT NULL;
 `;
 
-/** Table → readable columns taken from each record (plus id and the full JSON). */
+/** Table → readable summary columns (full record is stored gzip-compressed in data_gz). */
 const TABLES = {
   sales: {
-    cols: ['bill_no', 'bill_date', 'customer', 'phone', 'total', 'gst', 'paid', 'payment', 'status', 'items'],
-    pick: (s) => [s.number, validDate(s.date), s.customer, s.phone, num(s.total), num(s.gst), num(s.paid), s.method, s.status === 'void' ? 'cancelled' : 'ok', json(s.items)],
+    cols: ['bill_no', 'bill_date', 'customer', 'phone', 'total', 'gst', 'paid', 'payment', 'status'],
+    nullCols: ['items', 'data'],
+    pick: (s) => [s.number, validDate(s.date), s.customer, s.phone, num(s.total), num(s.gst), num(s.paid), s.method, s.status === 'void' ? 'cancelled' : 'ok'],
   },
   products: {
     cols: ['name', 'category', 'price', 'stock', 'unit'],
+    nullCols: ['data'],
     pick: (p) => [p.name, p.category, num(p.price), num(p.stock), p.stockUnit || 'pcs'],
   },
   purchases: {
-    cols: ['purchase_date', 'supplier', 'bill_no', 'total', 'payment', 'items'],
-    pick: (p) => [validDate(p.purchaseDate), p.shopName, p.billNumber || null, num(p.totalAmount), p.paymentMethod, json(p.items)],
+    cols: ['purchase_date', 'supplier', 'bill_no', 'total', 'payment'],
+    nullCols: ['items', 'data'],
+    pick: (p) => [validDate(p.purchaseDate), p.shopName, p.billNumber || null, num(p.totalAmount), p.paymentMethod],
   },
   stock: {
     cols: ['name', 'kind', 'in_stock', 'unit', 'last_rate'],
+    nullCols: ['data'],
     pick: (i) => [i.name, i.kind, num(i.stock), i.unit, num(i.lastRate)],
   },
 };
-const JSON_COLS = new Set(['items']);
 
 function num(v) { const n = Number(v); return Number.isFinite(n) ? n : null; }
-function json(v) { return v === undefined ? null : JSON.stringify(v); }
 function validDate(v) { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null; }
 function hash(v) { return crypto.createHash('sha1').update(JSON.stringify(v)).digest('base64'); }
 
+function compressJson(value) {
+  const jsonText = JSON.stringify(value ?? null);
+  const rawBytes = Buffer.byteLength(jsonText, 'utf8');
+  const gz = zlib.gzipSync(Buffer.from(jsonText, 'utf8'), { level: 9 });
+  return { gz, rawBytes, compressedBytes: gz.length };
+}
+
+function decompressJson(gz, fallback) {
+  if (gz && (Buffer.isBuffer(gz) || gz instanceof Uint8Array) && gz.length > 0) {
+    const buf = Buffer.isBuffer(gz) ? gz : Buffer.from(gz);
+    return JSON.parse(zlib.gunzipSync(buf).toString('utf8'));
+  }
+  return fallback ?? null;
+}
+
+function cleanConnectionString(raw) {
+  let text = String(raw || '').trim();
+  if (/^psql\s+/i.test(text)) text = text.replace(/^psql\s+/i, '').trim();
+  if ((text.startsWith("'") && text.endsWith("'")) || (text.startsWith('"') && text.endsWith('"'))) {
+    text = text.slice(1, -1).trim();
+  }
+  return text.replace(/[\r\n]+/g, '');
+}
+
 /** Accepts postgres:// or postgresql:// only; returns a parsed URL or throws a friendly error. */
 function parseConnectionString(raw) {
-  const text = String(raw || '').trim();
+  const text = cleanConnectionString(raw);
   let url;
   try { url = new URL(text); } catch { throw new Error('Paste the full connection string, e.g. postgresql://user:password@host/dbname?sslmode=require'); }
   if (!/^postgres(?:ql)?:$/.test(url.protocol)) throw new Error('This is not a Postgres connection string (it must start with postgresql://).');
@@ -134,11 +177,29 @@ function isLocalHost(host) {
   return /^(?:localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i.test(host);
 }
 
-function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client }) {
+function isCertVerifyError(error) {
+  const code = String(error?.code || '');
+  const msg = String(error?.message || '');
+  return (
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'CERT_HAS_EXPIRED' ||
+    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
+    /self.signed|unable to verify|certificate/i.test(msg)
+  );
+}
+
+function defaultClientClass() {
+  return require('pg').Client;
+}
+
+function createCloudDb({ dir, encrypt, decrypt, Client }) {
   const configFile = path.join(dir, 'cloud-database.json');
   const stateFile = path.join(dir, 'cloud-database-state.json');
   let busy = Promise.resolve();
 
+  const resolveClient = () => Client || defaultClientClass();
   const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
   const writeJson = (file, value) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -147,32 +208,85 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
     fs.renameSync(tmp, file);
   };
 
-  function clientFor(connectionString) {
+  function buildClientConfig(connectionString, sslOverride) {
     const url = parseConnectionString(connectionString);
-    // Remote databases always use verified TLS; only a database on this
-    // computer may skip it.
-    const ssl = isLocalHost(url.hostname) && !/sslmode=require/i.test(url.search) ? false : { rejectUnauthorized: true };
+    const sslmode = (url.searchParams.get('sslmode') || '').toLowerCase();
     url.searchParams.delete('sslmode');
     url.searchParams.delete('channel_binding');
-    return new Client({ connectionString: url.toString(), ssl, connectionTimeoutMillis: 10000, statement_timeout: 60000, application_name: 'OlaiBooks POS' });
+    url.searchParams.delete('pgbouncer');
+
+    let ssl;
+    if (sslOverride !== undefined) {
+      ssl = sslOverride;
+    } else if (sslmode === 'disable') {
+      ssl = false;
+    } else if (isLocalHost(url.hostname) && !['require', 'verify-ca', 'verify-full'].includes(sslmode)) {
+      ssl = false;
+    } else if (sslmode === 'no-verify') {
+      ssl = { rejectUnauthorized: false };
+    } else {
+      ssl = { rejectUnauthorized: true };
+    }
+
+    return {
+      sslmode,
+      config: {
+        connectionString: url.toString(),
+        ssl,
+        connectionTimeoutMillis: 15000,
+        query_timeout: 60000,
+        application_name: 'OlaiBooks POS',
+      },
+    };
   }
 
-  // A database moved to the "oolaibooks" schema is moved back on the first
-  // sync after an update (see SCHEMA_SQL). Checked once per app start.
+  async function openConnectedClient(connectionString) {
+    const PgClient = resolveClient();
+    const { sslmode, config } = buildClientConfig(connectionString);
+    const client = new PgClient(config);
+    try {
+      await client.connect();
+      return client;
+    } catch (error) {
+      await client.end().catch(() => {});
+      // Cloud poolers (Supabase, Render, Aiven, etc.) often use intermediate certs
+      // that fail Node's default CA bundle unless rejectUnauthorized is false.
+      const allowTlsFallback = !['verify-ca', 'verify-full', 'disable'].includes(sslmode) && config.ssl !== false && config.ssl?.rejectUnauthorized === true;
+      if (allowTlsFallback && isCertVerifyError(error)) {
+        const retryClient = new PgClient(buildClientConfig(connectionString, { rejectUnauthorized: false }).config);
+        try {
+          await retryClient.connect();
+          return retryClient;
+        } catch (retryError) {
+          await retryClient.end().catch(() => {});
+          throw retryError;
+        }
+      }
+      throw error;
+    }
+  }
+
+  // Checked once per app start; ensures both tables and compressed columns exist.
   let schemaReady = false;
   async function ensureSchema(client) {
     if (schemaReady) return;
     const tables = ['workspaces', ...Object.keys(TABLES)].map((t) => `to_regclass('${SCHEMA}.${t}') IS NOT NULL`).join(' AND ');
-    const { rows } = await client.query(`SELECT ${tables} AS ready`);
-    if (!rows[0]?.ready) await client.query(SCHEMA_SQL);
+    const { rows } = await client.query(
+      `SELECT (${tables}) AS tables_ready,
+              EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='${SCHEMA}' AND table_name='sales' AND column_name='data_gz') AS sales_gz,
+              EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='${SCHEMA}' AND table_name='workspaces' AND column_name='settings_gz') AS ws_gz`,
+    );
+    const row = rows[0] || {};
+    if (!row.tables_ready || !row.sales_gz || !row.ws_gz) {
+      await client.query(SCHEMA_SQL);
+    }
     schemaReady = true;
   }
 
   async function withClient(fn) {
     const config = readJson(configFile, null);
     if (!config?.secret) throw new Error('No cloud database is connected.');
-    const client = clientFor(decrypt(config.secret));
-    await client.connect();
+    const client = await openConnectedClient(decrypt(config.secret));
     try {
       await ensureSchema(client);
       return await fn(client);
@@ -185,29 +299,40 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
   function status() {
     const config = readJson(configFile, null);
     if (!config?.secret) return { configured: false };
-    return { configured: true, host: config.host, database: config.database, connectedAt: config.connectedAt, lastSyncAt: config.lastSyncAt || null, lastError: config.lastError || null };
+    return {
+      configured: true,
+      host: config.host,
+      database: config.database,
+      connectedAt: config.connectedAt,
+      lastSyncAt: config.lastSyncAt || null,
+      lastError: config.lastError || null,
+      compressed: true,
+      lastStats: config.lastStats || null,
+    };
   }
 
-  /** Tests the connection, creates the tables, then saves the string encrypted. */
+  /** Tests the connection, creates/upgrades the tables, then saves the string encrypted. */
   function connect(connectionString) {
     return serial(async () => {
-      const url = parseConnectionString(connectionString);
-      const client = clientFor(connectionString);
+      const cleaned = cleanConnectionString(connectionString);
+      const url = parseConnectionString(cleaned);
+      let client;
       try {
-        await client.connect();
+        client = await openConnectedClient(cleaned);
         await client.query(SCHEMA_SQL);
+        schemaReady = true;
       } catch (error) {
         throw new Error(friendlyError(error));
       } finally {
-        await client.end().catch(() => {});
+        if (client) await client.end().catch(() => {});
       }
       writeJson(configFile, {
-        secret: encrypt(String(connectionString).trim()),
+        secret: encrypt(cleaned),
         host: url.hostname,
         database: decodeURIComponent(url.pathname.replace(/^\//, '')) || 'postgres',
         connectedAt: new Date().toISOString(),
       });
-      fs.rmSync(stateFile, { force: true }); // first sync sends everything
+      fs.rmSync(stateFile, { force: true }); // first sync sends everything compressed
       return status();
     });
   }
@@ -215,41 +340,55 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
   function disconnect() {
     fs.rmSync(configFile, { force: true });
     fs.rmSync(stateFile, { force: true });
+    schemaReady = false;
     return { configured: false };
   }
 
   async function upsert(client, table, workspaceId, records) {
-    const { cols, pick } = TABLES[table];
-    const all = ['workspace_id', 'id', ...cols, 'data', 'updated_at'];
-    for (let start = 0; start < records.length; start += 400) {
-      const chunk = records.slice(start, start + 400);
+    if (!records.length) return { rawBytes: 0, compressedBytes: 0 };
+    const { cols, nullCols, pick } = TABLES[table];
+    const all = ['workspace_id', 'id', ...cols, 'data_gz', 'updated_at'];
+    let rawBytes = 0;
+    let compressedBytes = 0;
+
+    for (let start = 0; start < records.length; start += 100) {
+      const chunk = records.slice(start, start + 100);
       const params = [];
       const rows = chunk.map((record) => {
-        const values = [workspaceId, String(record.id), ...pick(record), JSON.stringify(record)];
+        const compressed = compressJson(record);
+        rawBytes += compressed.rawBytes;
+        compressedBytes += compressed.compressedBytes;
+        const values = [workspaceId, String(record.id), ...pick(record), compressed.gz];
         const placeholders = values.map((v, i) => {
           params.push(v);
           const col = all[i];
-          return `$${params.length}${col === 'data' || JSON_COLS.has(col) ? '::jsonb' : ''}`;
+          return `$${params.length}${col === 'data_gz' ? '::bytea' : ''}`;
         });
         return `(${placeholders.join(',')},now())`;
       });
-      const updates = all.slice(2).map((c) => `${c}=EXCLUDED.${c}`).join(',');
+      const updates = [
+        ...all.slice(2).map((c) => `${c}=EXCLUDED.${c}`),
+        ...nullCols.map((c) => `${c}=NULL`),
+      ].join(',');
       await client.query(`INSERT INTO olaibooks.${table} (${all.join(',')}) VALUES ${rows.join(',')} ON CONFLICT (workspace_id,id) DO UPDATE SET ${updates}`, params);
     }
+
+    return { rawBytes, compressedBytes };
   }
 
   /**
-   * Sends what changed since the last sync. Bills are never deleted from the
-   * cloud (audit); products deleted in the app are removed by id.
+   * Sends only what changed since the last sync, compressed with gzip (level 9)
+   * so free-tier Postgres storage and transfer stay minimal. Bills are never
+   * deleted from the cloud (audit); products deleted in the app are removed by id.
    */
   function push(input) {
     return serial(async () => {
       const workspaceId = String(input?.workspaceId || '').slice(0, 120);
       if (!workspaceId) throw new Error('Workspace is not ready yet.');
-      // A sync record made for another schema name makes this computer send
-      // everything once more, so all its rows are surely in this schema.
       const saved = readJson(stateFile, {});
-      const state = saved.schema === SCHEMA ? saved : { schema: SCHEMA };
+      const state = saved.schema === SCHEMA && saved.version === STATE_VERSION
+        ? saved
+        : { schema: SCHEMA, version: STATE_VERSION };
       const seen = state[workspaceId] || {};
       const nextSeen = {};
       const changed = {};
@@ -266,23 +405,45 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
         }
         count += changed[table].length;
       }
-      const settingsHash = hash(input.settings || {});
+      const settingsPayload = input.settings || {};
+      const settingsHash = hash(settingsPayload);
+      const settingsChanged = seen.settingsHash !== settingsHash;
       const deleted = Array.isArray(input.deletedProductIds) ? input.deletedProductIds.map(String).slice(-5000) : [];
       const deletedHash = hash(deleted);
-      if (!count && seen.settingsHash === settingsHash && seen.deletedHash === deletedHash) {
-        return { ok: true, sent: 0, lastSyncAt: status().lastSyncAt };
+      const deletedChanged = seen.deletedHash !== deletedHash;
+      if (!count && !settingsChanged && !deletedChanged) {
+        return { ok: true, sent: 0, lastSyncAt: status().lastSyncAt, lastStats: status().lastStats };
       }
+
+      let totalRawBytes = 0;
+      let totalCompressedBytes = 0;
       try {
         await withClient(async (client) => {
           await client.query('BEGIN');
           try {
-            await client.query(
-              `INSERT INTO olaibooks.workspaces (workspace_id, shop_name, settings, updated_at) VALUES ($1,$2,$3::jsonb,now())
-               ON CONFLICT (workspace_id) DO UPDATE SET shop_name=EXCLUDED.shop_name, settings=EXCLUDED.settings, updated_at=now()`,
-              [workspaceId, input.settings?.shop?.name || null, JSON.stringify(input.settings || {})],
-            );
-            for (const table of Object.keys(TABLES)) await upsert(client, table, workspaceId, changed[table]);
-            if (deleted.length) await client.query('DELETE FROM olaibooks.products WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deleted]);
+            if (settingsChanged) {
+              const compressedSettings = compressJson(settingsPayload);
+              totalRawBytes += compressedSettings.rawBytes;
+              totalCompressedBytes += compressedSettings.compressedBytes;
+              await client.query(
+                `INSERT INTO olaibooks.workspaces (workspace_id, shop_name, settings, settings_gz, updated_at)
+                 VALUES ($1,$2,'{}'::jsonb,$3::bytea,now())
+                 ON CONFLICT (workspace_id) DO UPDATE SET
+                   shop_name=EXCLUDED.shop_name,
+                   settings='{}'::jsonb,
+                   settings_gz=EXCLUDED.settings_gz,
+                   updated_at=now()`,
+                [workspaceId, settingsPayload?.shop?.name || null, compressedSettings.gz],
+              );
+            }
+            for (const table of Object.keys(TABLES)) {
+              const stats = await upsert(client, table, workspaceId, changed[table]);
+              totalRawBytes += stats.rawBytes;
+              totalCompressedBytes += stats.compressedBytes;
+            }
+            if (deletedChanged && deleted.length) {
+              await client.query('DELETE FROM olaibooks.products WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deleted]);
+            }
             await client.query('COMMIT');
           } catch (error) {
             await client.query('ROLLBACK').catch(() => {});
@@ -294,24 +455,32 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
         if (config) writeJson(configFile, { ...config, lastError: friendlyError(error) });
         throw new Error(friendlyError(error));
       }
+
       state[workspaceId] = { ...nextSeen, settingsHash, deletedHash };
       writeJson(stateFile, state);
       const at = new Date().toISOString();
+      const savedPercent = totalRawBytes > 0
+        ? Math.max(0, Math.round(((totalRawBytes - totalCompressedBytes) / totalRawBytes) * 100))
+        : 0;
+      const lastStats = totalRawBytes > 0
+        ? { rawBytes: totalRawBytes, compressedBytes: totalCompressedBytes, savedPercent }
+        : (readJson(configFile, null)?.lastStats || null);
       const config = readJson(configFile, null);
-      if (config) writeJson(configFile, { ...config, lastSyncAt: at, lastError: null });
-      return { ok: true, sent: count, lastSyncAt: at };
+      if (config) writeJson(configFile, { ...config, lastSyncAt: at, lastError: null, lastStats });
+      return { ok: true, sent: count, lastSyncAt: at, lastStats };
     });
   }
 
-  /** Everything stored for this workspace, for "Restore from my database". */
+  /** Everything stored for this workspace, decompressed for "Restore from my database". */
   function pull(workspaceId) {
     return serial(() => withClient(async (client) => {
       const id = String(workspaceId || '');
-      const ws = await client.query('SELECT settings FROM olaibooks.workspaces WHERE workspace_id=$1', [id]);
-      const out = { settings: ws.rows[0]?.settings || null };
+      const ws = await client.query('SELECT settings_gz, settings FROM olaibooks.workspaces WHERE workspace_id=$1', [id]);
+      const wsRow = ws.rows[0];
+      const out = { settings: wsRow ? decompressJson(wsRow.settings_gz, wsRow.settings) : null };
       for (const table of Object.keys(TABLES)) {
-        const res = await client.query(`SELECT data FROM olaibooks.${table} WHERE workspace_id=$1`, [id]);
-        out[table] = res.rows.map((r) => r.data);
+        const res = await client.query(`SELECT data_gz, data FROM olaibooks.${table} WHERE workspace_id=$1`, [id]);
+        out[table] = res.rows.map((r) => decompressJson(r.data_gz, r.data)).filter(Boolean);
       }
       return out;
     }).catch((error) => { throw new Error(friendlyError(error)); }));
@@ -323,6 +492,7 @@ function createCloudDb({ dir, encrypt, decrypt, Client = require('pg').Client })
 function friendlyError(error) {
   const msg = String(error?.message || error || 'Unknown error');
   const code = error?.code;
+  if (code === 'MODULE_NOT_FOUND' || /Cannot find module ['"]pg['"]/i.test(msg)) return 'Postgres driver (pg) is not installed in this desktop build. Reinstall or update the desktop app.';
   if (code === '28P01' || /password authentication failed/i.test(msg)) return 'Wrong user name or password in the connection string.';
   if (code === '3D000') return 'That database name does not exist on the server.';
   if (code === '42501') return 'This database user is not allowed to create tables. Use the owner user (on Neon: the default role).';
@@ -332,4 +502,4 @@ function friendlyError(error) {
   return msg.replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[connection string]');
 }
 
-module.exports = { createCloudDb, parseConnectionString, SCHEMA_SQL };
+module.exports = { createCloudDb, parseConnectionString, cleanConnectionString, compressJson, decompressJson, SCHEMA_SQL };

@@ -17,7 +17,7 @@ export function CtaBanner() {
 
   return (
     <section className="py-20 bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 px-6 py-16 sm:px-12 sm:py-20 text-white shadow-2xl">
           {/* Subtle Ambient Background circles */}
           <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-white/10 blur-3xl pointer-events-none" />
@@ -30,21 +30,21 @@ export function CtaBanner() {
             </span>
 
             <h2 className="mt-4 text-3xl font-black tracking-tight sm:text-5xl">
-              Ready to Accelerate Your Billing & CRM to 10x Velocity?
+              Ready to Accelerate Your Store Billing?
             </h2>
 
             <p className="mt-4 text-base sm:text-lg text-blue-100 leading-relaxed max-w-2xl mx-auto">
-              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo; — From palm leaves to digital accounting. Generate instant GST invoices, run offline POS, and collect cash flow automatically with OlaiBooks.
+              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo; — From palm leaves to digital accounting. Start your 15-day free trial of OlaiBooks Offline POS, then ₹7,000 one-time setup + ₹1,200/month maintenance.
             </p>
 
             {/* CTAs */}
             <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
               {isLoggedIn ? (
                 <Link
-                  href="/dashboard"
+                  href="/web-offline"
                   className="inline-flex items-center gap-2 rounded-xl bg-white px-7 py-4 text-base font-extrabold text-blue-700 shadow-xl hover:bg-blue-50 active:scale-95 transition-all"
                 >
-                  <span>Open CRM Workspace</span>
+                  <span>Open Offline POS</span>
                   <ArrowRight className="h-5 w-5" />
                 </Link>
               ) : (
@@ -53,14 +53,14 @@ export function CtaBanner() {
                     href="/login?mode=register"
                     className="inline-flex items-center gap-2 rounded-xl bg-white px-7 py-4 text-base font-extrabold text-blue-700 shadow-xl hover:bg-blue-50 active:scale-95 transition-all"
                   >
-                    <span>Start 14-Day Free Trial</span>
+                    <span>Start 15-Day Free Trial</span>
                     <ArrowRight className="h-5 w-5" />
                   </Link>
                   <Link
                     href="/login"
                     className="inline-flex items-center gap-2 rounded-xl border-2 border-white/80 bg-blue-800/40 px-6 py-3.5 text-base font-bold text-white hover:bg-blue-800/60 active:scale-95 transition-all"
                   >
-                    <span>Sign In to CRM</span>
+                    <span>Sign In</span>
                   </Link>
                 </>
               )}

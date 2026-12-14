@@ -21,4 +21,18 @@ assert.ok(!book.some((e) => e.id === 'w2'), 'w2 not duplicated');
 assert.ok(book.some((e) => e.id === 'w3'), 'cancelled bill keeps its website order visible');
 const filtered = filterOrderBook(book, { tab: 'website', query: '' });
 assert.deepEqual(filtered.map((e) => e.serialNo), [4, 2], 'S.No stays the same when filtering');
-console.log('ok  order book: single time-ordered S.No, no duplicates, stable under filters');
+
+// Date scope filtering: last month + current month only
+const multiMonthShop = [
+  { id: 'oct', number: 'INV/26-27/1', date: '2026-10-31T18:00:00.000Z', customer: 'Oct', total: 10, items: [] },
+  { id: 'nov', number: 'INV/26-27/2', date: '2026-11-05T10:00:00.000Z', customer: 'Nov', total: 20, items: [] },
+  { id: 'dec', number: 'INV/26-27/3', date: '2026-12-14T10:00:00.000Z', customer: 'Dec', total: 30, items: [] },
+];
+const multiBook = buildOrderBook(multiMonthShop, []);
+const refDec = new Date(2026, 11, 14, 12, 0, 0);
+const recentOnly = filterOrderBook(multiBook, { tab: 'all', query: '', dateScope: 'last-and-current-month', referenceDate: refDec });
+assert.deepEqual(recentOnly.map((e) => e.id), ['dec', 'nov'], 'shows last month and current month only');
+const janRef = new Date(2027, 0, 5, 12, 0, 0);
+const janRecent = filterOrderBook(multiBook, { tab: 'all', query: '', dateScope: 'last-and-current-month', referenceDate: janRef });
+assert.deepEqual(janRecent.map((e) => e.id), ['dec'], 'handles year rollover (Jan -> Dec & Jan)');
+console.log('ok  order book: single time-ordered S.No, no duplicates, stable under filters & recent-month window');

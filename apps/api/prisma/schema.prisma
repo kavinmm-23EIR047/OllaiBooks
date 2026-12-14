@@ -199,6 +199,7 @@ model Tenant {
   isActive           Boolean  @default(true)
   isSuspended        Boolean  @default(false)
   offlineLicenseHash String?
+  appConfig          Json?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

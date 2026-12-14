@@ -1,4 +1,4 @@
-type Workspace = { tenantId: string; tenantName: string; tenantSlug: string; subscriptionEndsAt?: string };
+type Workspace = { tenantId: string; tenantName: string; tenantSlug: string; subscriptionEndsAt?: string; appConfig?: any };
 type OfflineIdentity = { version: 2; email: string; salt: string; verifier: string; workspace: Workspace; user: { id: string; email: string; firstName: string; lastName: string }; expiresAt: number };
 type ActiveDeviceLease = {
   version: 1;
@@ -70,6 +70,15 @@ function readIdentities(): OfflineIdentity[] {
     const value = JSON.parse(localStorage.getItem(STORE) || '[]');
     return Array.isArray(value) ? value.filter((item) => item?.version === 2 && typeof item?.email === 'string' && typeof item?.salt === 'string' && typeof item?.verifier === 'string' && item?.workspace?.tenantId && Number.isFinite(item?.expiresAt)) : [];
   } catch { return []; }
+}
+
+/** True when this device has a valid unexpired offline pass (for this email or any saved email). */
+export function hasOfflineIdentity(emailInput?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const now = Date.now();
+  const normalized = emailInput?.trim().toLowerCase();
+  const valid = readIdentities().filter((item) => item.expiresAt > now);
+  return normalized ? valid.some((item) => item.email === normalized) : valid.length > 0;
 }
 
 export async function rememberOfflineIdentity(input: {
@@ -237,6 +246,24 @@ function writeIdentities(identities: OfflineIdentity[]) {
  * saved offline login and device lease, so offline access always follows the
  * real subscription (extended when renewed, cut short when reduced).
  */
+export function applyServerWorkspaceConfig(tenantId: string, appConfig: unknown) {
+  if (!tenantId) return;
+  const nextConfig = appConfig ?? null;
+  writeIdentities(readIdentities().map((item) => item.workspace.tenantId === tenantId
+    ? { ...item, workspace: { ...item.workspace, appConfig: nextConfig } }
+    : item));
+  const lease = readActiveLease();
+  if (lease && lease.workspace.tenantId === tenantId) {
+    writeActiveLease({ ...lease, workspace: { ...lease.workspace, appConfig: nextConfig } });
+  }
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const workspaces = JSON.parse(sessionStorage.getItem('billpilot_workspaces') || '[]') as Workspace[];
+      sessionStorage.setItem('billpilot_workspaces', JSON.stringify(workspaces.map((w) => w.tenantId === tenantId ? { ...w, appConfig: nextConfig } : w)));
+    } catch { /* ignore */ }
+  }
+}
+
 export function applyServerSubscription(tenantId: string, subscriptionEndsAt?: string | null) {
   const end = subscriptionEndsAt ? new Date(subscriptionEndsAt).getTime() : Number.NaN;
   if (!Number.isFinite(end)) return;

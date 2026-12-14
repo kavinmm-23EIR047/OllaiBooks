@@ -3,10 +3,12 @@
 import * as React from 'react';
 import { WorkspaceHeader } from '@/components/workspace/header';
 import { Card } from '@/components/ui/card';
-import { Sliders, Save, Building, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Sliders, Save, Building, ShieldCheck, CheckCircle2, Receipt } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
 import { AiSymbol } from '@/components/ui/ai-symbol';
+import { DEFAULT_BILL_SERIES, financialYearLabel, financialYearStart, nextBillNumber, type BillSeries } from '@/lib/bill-series';
+import { loadOfflinePosData, saveOfflinePosData } from '@/lib/offline-pos-storage';
 
 export function SettingsPage() {
   const [profile, setProfile] = React.useState<any>({
@@ -19,6 +21,8 @@ export function SettingsPage() {
     state: 'Tamil Nadu',
     postalCode: '641001',
   });
+  const [billSeries, setBillSeries] = React.useState<BillSeries>(DEFAULT_BILL_SERIES);
+  const [billStartNextInput, setBillStartNextInput] = React.useState('');
   const [error, setError] = React.useState('');
   const [saved, setSaved] = React.useState(false);
 
@@ -30,6 +34,16 @@ export function SettingsPage() {
         }
       })
       .catch((reason) => setError(reason.message));
+
+    loadOfflinePosData()
+      .then((localRes) => {
+        const active = (localRes?.data?.shop as any)?.billSeries as BillSeries | undefined;
+        if (active && typeof active.format === 'string') {
+          setBillSeries({ ...DEFAULT_BILL_SERIES, ...active });
+          if (active.startNext) setBillStartNextInput(String(active.startNext));
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   // Autonomous Agent Listeners for Settings & GST Configuration
@@ -71,6 +85,29 @@ export function SettingsPage() {
         body: JSON.stringify(payload),
       });
       setProfile((prev: any) => ({ ...prev, ...res }));
+
+      const parsedStart = Number.parseInt(billStartNextInput.trim(), 10);
+      const normalizedSeries: BillSeries = {
+        ...billSeries,
+        format: (billSeries.format || DEFAULT_BILL_SERIES.format).includes('{N}')
+          ? (billSeries.format || DEFAULT_BILL_SERIES.format)
+          : `${billSeries.format || DEFAULT_BILL_SERIES.format}{N}`,
+        resetOnApril1: billSeries.resetOnApril1 !== false,
+        ...(Number.isFinite(parsedStart) && parsedStart >= 1
+          ? { startFy: financialYearStart(new Date()), startNext: parsedStart }
+          : { startFy: undefined, startNext: undefined }),
+      };
+      setBillSeries(normalizedSeries);
+
+      // Keep POS bill numbering (April 1 reset + continue number) in local device vault (synced only to Setting Cloud Postgres)
+      const local = await loadOfflinePosData().catch(() => null);
+      if (local && !local.unreadable) {
+        await saveOfflinePosData({
+          ...(local.data || {}),
+          shop: { ...(local.data?.shop || {}), billSeries: normalizedSeries },
+        }).catch(() => undefined);
+      }
+
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (reason: any) {
@@ -225,6 +262,69 @@ export function SettingsPage() {
                 className="w-full h-[38px] rounded-[4px] border border-[#CBD5E1] bg-white px-3 text-[14px] font-mono text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0066FF] focus:outline-none transition-colors"
               />
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#E2E8F0] space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-[4px] bg-[#EAF2FE] text-[#0066FF] flex items-center justify-center font-bold">
+                <Receipt className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-[14px] font-semibold text-[#0F172A]">Bill Numbering &amp; 1 April Yearly Reset</h4>
+                <p className="text-[12px] text-[#64748B]">
+                  {billSeries.resetOnApril1 !== false
+                    ? `FY ${financialYearLabel(financialYearStart(new Date()))} · bills continue sequentially and reset to 1 every 1 April`
+                    : 'Continuous bill numbering across years without resetting on 1 April'}
+                </p>
+              </div>
+            </div>
+
+            <label className="flex items-start justify-between gap-4 rounded-[4px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 cursor-pointer">
+              <div>
+                <span className="block text-[13px] font-semibold text-[#0F172A]">Reset bill no. to 1 every 1 April</span>
+                <span className="block text-[12px] text-[#64748B] mt-0.5">
+                  {billSeries.resetOnApril1 !== false
+                    ? 'Enabled: bill numbers continue during the year and restart at 1 on 1 April every year.'
+                    : 'Disabled: bill numbers continue sequentially across years without resetting on 1 April.'}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={billSeries.resetOnApril1 !== false}
+                onChange={(e) => setBillSeries(prev => ({ ...prev, resetOnApril1: e.target.checked }))}
+                className="mt-1 h-4 w-4 rounded border-[#CBD5E1] text-[#0066FF] focus:ring-[#0066FF]"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[13px] font-semibold text-[#334155] mb-1.5">POS Bill Format ({'{FY}'} = year, {'{N}'} = no.)</label>
+                <input
+                  type="text"
+                  placeholder="INV/{FY}/{N}"
+                  value={billSeries.format}
+                  onChange={(e) => setBillSeries(prev => ({ ...prev, format: e.target.value }))}
+                  className="w-full h-[38px] rounded-[4px] border border-[#CBD5E1] bg-white px-3 text-[14px] font-mono text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0066FF] focus:outline-none transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-[13px] font-semibold text-[#334155] mb-1.5">Continue from Bill No. (optional)</label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="e.g. 1 or 1533"
+                  value={billStartNextInput}
+                  onChange={(e) => setBillStartNextInput(e.target.value)}
+                  className="w-full h-[38px] rounded-[4px] border border-[#CBD5E1] bg-white px-3 text-[14px] font-mono text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0066FF] focus:outline-none transition-colors"
+                />
+              </div>
+            </div>
+
+            <p className="text-[12px] text-[#475569] bg-[#F1F5F9] rounded-[4px] px-3 py-2 font-mono">
+              Preview · Next bill: <b>{nextBillNumber({ ...billSeries, ...(Number.parseInt(billStartNextInput, 10) >= 1 ? { startFy: financialYearStart(new Date()), startNext: Number.parseInt(billStartNextInput, 10) } : {}) }, [], new Date())}</b>
+              {' · '}
+              1 April {financialYearStart(new Date()) + 1}: <b>{nextBillNumber({ ...billSeries, ...(Number.parseInt(billStartNextInput, 10) >= 1 ? { startFy: financialYearStart(new Date()), startNext: Number.parseInt(billStartNextInput, 10) } : {}) }, billSeries.resetOnApril1 !== false ? [] : [{ number: nextBillNumber({ ...billSeries, ...(Number.parseInt(billStartNextInput, 10) >= 1 ? { startFy: financialYearStart(new Date()), startNext: Number.parseInt(billStartNextInput, 10) } : {}) }, [], new Date()), date: new Date().toISOString() }], new Date(financialYearStart(new Date()) + 1, 3, 1))}</b>
+            </p>
           </div>
 
           <div className="pt-3 border-t border-[#E2E8F0] flex justify-end">

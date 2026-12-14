@@ -19,10 +19,42 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { PasswordSchema } from '../../common/password.policy';
+
+const TenantAppConfigSchema = z.object({
+  category: z.enum(['bakery', 'boutique', 'restaurant', 'salon', 'grocery', 'electronics', 'pharmacy', 'general']),
+  categoryLabel: z.string().trim().max(80).optional(),
+  features: z.object({
+    billing: z.boolean().optional(),
+    orders: z.boolean().optional(),
+    websiteOrders: z.boolean().optional(),
+    purchases: z.boolean().optional(),
+    inventory: z.boolean().optional(),
+    products: z.boolean().optional(),
+    reports: z.boolean().optional(),
+    kot: z.boolean().optional(),
+    tables: z.boolean().optional(),
+    preorders: z.boolean().optional(),
+    customDesignNotes: z.boolean().optional(),
+    variants: z.boolean().optional(),
+    gst: z.boolean().optional(),
+    calculator: z.boolean().optional(),
+    settings: z.boolean().optional(),
+  }).passthrough(),
+  labels: z.object({
+    catalogTitle: z.string().trim().max(80).optional(),
+    notesLabel: z.string().trim().max(80).optional(),
+    notesPlaceholder: z.string().trim().max(160).optional(),
+    dateLabel: z.string().trim().max(80).optional(),
+    orderTypes: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+    extraCategories: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+    hiddenCategories: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+  }).optional(),
+}).strict();
 
 const CreateCustomerSchema = z.object({
   businessName: z.string().trim().min(2).max(160),
@@ -33,10 +65,11 @@ const CreateCustomerSchema = z.object({
   phone: z.string().trim().max(40).optional(),
   planCode: z.string().trim().min(2).max(40),
   periodDays: z.number().int().min(1).max(366).optional(),
+  appConfig: TenantAppConfigSchema.optional(),
 }).strict();
 const UpdateSubscriptionSchema = z.object({
   planCode: z.string().trim().min(2).max(40),
-  status: z.enum(['ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID']),
+  status: z.enum(['TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID']),
   periodDays: z.number().int().min(1).max(366).optional(),
 }).strict();
 const UpdateLoginSchema = z.object({
@@ -166,12 +199,40 @@ export class AdminBridgeController {
   }
 
   private async ensureDefaultPlans() {
-    const plans = [
-      { code: 'STARTER', name: 'Starter', description: 'Essential billing and customer management', tier: 'STARTER' as const, priceMonthly: 999, priceAnnual: 9990, maxWebsites: 1, maxInvoicesMonthly: 500, maxWhatsAppMonthly: 1000, maxEmailsMonthly: 2000, maxVoiceMinutesMonthly: 0, maxStaff: 2, aiAssistant: false, voiceAgent: false, customBranding: false, advancedAnalytics: false },
-      { code: 'GROWTH', name: 'Growth', description: 'Connected orders, WhatsApp and automations', tier: 'GROWTH' as const, priceMonthly: 2499, priceAnnual: 24990, maxWebsites: 3, maxInvoicesMonthly: 2500, maxWhatsAppMonthly: 5000, maxEmailsMonthly: 10000, maxVoiceMinutesMonthly: 0, maxStaff: 10, aiAssistant: true, voiceAgent: false, customBranding: false, advancedAnalytics: true },
-      { code: 'BUSINESS_AI', name: 'Business AI', description: 'Advanced AI, voice and analytics tools', tier: 'BUSINESS_AI' as const, priceMonthly: 4999, priceAnnual: 49990, maxWebsites: 100, maxInvoicesMonthly: 50000, maxWhatsAppMonthly: 50000, maxEmailsMonthly: 50000, maxVoiceMinutesMonthly: 300, maxStaff: 100, aiAssistant: true, voiceAgent: true, customBranding: true, advancedAnalytics: true },
-    ];
-    for (const plan of plans) await this.prisma.subscriptionPlan.upsert({ where: { code: plan.code }, create: plan, update: {} });
+    await this.prisma.subscriptionPlan.upsert({
+      where: { code: 'STARTER' },
+      create: {
+        code: 'STARTER',
+        name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
+        description: '₹7,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
+        tier: 'STARTER',
+        priceMonthly: 1200,
+        priceAnnual: 14400,
+        maxWebsites: 1,
+        maxInvoicesMonthly: 50000,
+        maxWhatsAppMonthly: 1000,
+        maxEmailsMonthly: 2000,
+        maxVoiceMinutesMonthly: 0,
+        maxStaff: 5,
+        aiAssistant: false,
+        voiceAgent: false,
+        customBranding: true,
+        advancedAnalytics: true,
+        isActive: true,
+      },
+      update: {
+        name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
+        description: '₹7,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
+        priceMonthly: 1200,
+        priceAnnual: 14400,
+        isActive: true,
+      },
+    });
+    // Legacy web CRM tiers remain hidden so only Offline POS pricing is active.
+    await this.prisma.subscriptionPlan.updateMany({
+      where: { code: { in: ['GROWTH', 'BUSINESS_AI'] } },
+      data: { isActive: false },
+    });
   }
 
   @Get('overview')
@@ -194,6 +255,7 @@ export class AdminBridgeController {
             currency: true,
             isActive: true,
             isSuspended: true,
+            appConfig: true,
             createdAt: true,
             businessProfile: { select: { email: true, phone: true } },
             members: {
@@ -263,7 +325,8 @@ export class AdminBridgeController {
     const slugBase = businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'business';
     const slug = `${slugBase}-${randomBytes(3).toString('hex')}`;
     const now = new Date();
-    const periodEnd = new Date(now.getTime() + Math.max(1, Math.min(366, body.periodDays || 30)) * 86400000);
+    const periodDays = Math.max(1, Math.min(366, body.periodDays || 15));
+    const periodEnd = new Date(now.getTime() + periodDays * 86400000);
     const passwordHash = await bcrypt.hash(password, 12);
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -271,9 +334,10 @@ export class AdminBridgeController {
       const tenant = await tx.tenant.create({
         data: {
           name: businessName, slug, currency: 'INR',
+          ...(body.appConfig ? { appConfig: body.appConfig as Prisma.InputJsonValue } : {}),
           businessProfile: { create: { legalName: businessName, tradeName: businessName, email, phone: body.phone?.trim() || '', streetAddress: '', city: '', state: '', postalCode: '', invoicePrefix: 'INV-', invoiceNextNumber: 1001 } },
           members: { create: { userId: user.id, role: 'OWNER', permissions: ['*'] } },
-          subscriptions: { create: { planId: plan.id, status: 'ACTIVE', billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } },
+          subscriptions: { create: { planId: plan.id, status: periodDays <= 15 ? 'TRIALING' : 'ACTIVE', billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } },
         },
       });
       return { tenantId: tenant.id, tenantName: tenant.name, slug: tenant.slug, customerEmail: user.email, plan: plan.name, periodEnd };
@@ -290,7 +354,7 @@ export class AdminBridgeController {
     @Headers('authorization') authHeader?: string,
   ) {
     await this.verifyAdminAccess(providedKey, authHeader);
-    if (!['ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].includes(body.status)) throw new ForbiddenException('Invalid subscription status');
+    if (!['TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].includes(body.status)) throw new ForbiddenException('Invalid subscription status');
     const plan = await this.prisma.subscriptionPlan.findFirst({ where: { code: body.planCode, isActive: true } });
     if (!plan) throw new NotFoundException('Choose an active subscription plan');
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
@@ -302,6 +366,28 @@ export class AdminBridgeController {
       ? await this.prisma.tenantSubscription.update({ where: { id: current.id }, data: { planId: plan.id, status: body.status, currentPeriodStart: now, currentPeriodEnd: periodEnd } })
       : await this.prisma.tenantSubscription.create({ data: { tenantId, planId: plan.id, status: body.status, billingInterval: 'monthly', currentPeriodStart: now, currentPeriodEnd: periodEnd } });
     return { success: true, tenant, subscription: { ...subscription, plan }, message: `${tenant.name} subscription updated` };
+  }
+
+  @Patch('tenants/:id/config')
+  async updateTenantConfig(
+    @Param('id') tenantId: string,
+    @Body(new ZodValidationPipe(TenantAppConfigSchema)) body: z.infer<typeof TenantAppConfigSchema>,
+    @Headers('x-ak-admin-key') providedKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    await this.verifyAdminAccess(providedKey, authHeader);
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
+    if (!tenant) throw new NotFoundException('Customer workspace not found');
+    const updated = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { appConfig: body as Prisma.InputJsonValue },
+      select: { id: true, name: true, appConfig: true },
+    });
+    return {
+      success: true,
+      tenant: updated,
+      message: `${updated.name} category & module settings saved.`,
+    };
   }
 
   @Patch('tenants/:id/login')
@@ -354,6 +440,22 @@ export class AdminBridgeController {
       isSuspended: updated.isSuspended,
       message: `Tenant ${updated.name} is now ${updated.isSuspended ? 'SUSPENDED' : 'ACTIVE'}`,
     };
+  }
+
+  @Delete('tenants/:id')
+  async deleteTenant(
+    @Param('id') tenantId: string,
+    @Headers('x-ak-admin-key') providedKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    await this.verifyAdminAccess(providedKey, authHeader);
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
+    if (!tenant) throw new NotFoundException('Business workspace not found');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.order.updateMany({ where: { tenantId, invoiceId: { not: null } }, data: { invoiceId: null } });
+      await tx.tenant.delete({ where: { id: tenantId } });
+    });
+    return { success: true, message: `${tenant.name} deleted.` };
   }
 
   @Post('tenants')
@@ -472,6 +574,19 @@ export class AdminBridgeController {
       member: updated,
       message: body.password ? 'Password reset. The member must sign in online once so the offline app picks up the new password.' : 'Member updated.',
     };
+  }
+
+  @Delete('users/:id')
+  async deleteUser(
+    @Param('id') userId: string,
+    @Headers('x-ak-admin-key') providedKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    await this.verifyAdminAccess(providedKey, authHeader);
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+    if (!user) throw new NotFoundException('Member not found');
+    await this.prisma.user.delete({ where: { id: userId } });
+    return { success: true, message: `Member ${user.email} deleted.` };
   }
 
   /* ---------------- Version control: app releases ---------------- */

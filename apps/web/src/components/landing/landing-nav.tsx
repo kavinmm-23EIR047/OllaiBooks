@@ -35,7 +35,7 @@ export function LandingNav() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Brand Logo & Wordmark */}
         <Link href="/" className="group flex min-w-0 items-center gap-2.5 flex-shrink-0">
           <BrandLogo className="h-9 w-9 transition-transform group-hover:scale-105" />
@@ -69,11 +69,11 @@ export function LandingNav() {
           {isLoggedIn ? (
             <>
               <Link
-                href="/dashboard"
+                href="/web-offline"
                 className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-all"
               >
                 <LayoutDashboard className="h-4 w-4" />
-                <span>Enter CRM Workspace</span>
+                <span>Open Offline POS</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <button
@@ -97,7 +97,7 @@ export function LandingNav() {
                 href="/login?mode=register"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700 transition-all"
               >
-                <span>Get Started Free</span>
+                <span>Get Started (15-Day Trial)</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </>
@@ -136,12 +136,12 @@ export function LandingNav() {
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
             {isLoggedIn ? (
               <Link
-                href="/dashboard"
+                href="/web-offline"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white"
               >
                 <LayoutDashboard className="h-4 w-4" />
-                <span>Enter CRM Workspace</span>
+                <span>Open Offline POS</span>
               </Link>
             ) : (
               <>
@@ -151,14 +151,14 @@ export function LandingNav() {
                   className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 py-2.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-200"
                 >
                   <LogIn className="h-4 w-4" />
-                  <span>Sign In to CRM</span>
+                  <span>Sign In</span>
                 </Link>
                 <Link
                   href="/login?mode=register"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/20"
                 >
-                  <span>Start 14-Day Free Trial</span>
+                  <span>Start 15-Day Free Trial</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </>

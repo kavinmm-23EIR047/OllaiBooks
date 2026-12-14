@@ -135,7 +135,7 @@ export function DownloadAppSection() {
 
   return (
     <section id="download-app" className="border-y border-slate-200 bg-gradient-to-b from-slate-50 via-white to-blue-50/40 py-16 dark:border-slate-800 dark:from-slate-900 dark:via-slate-950 dark:to-slate-900 sm:py-24">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Top Showcase: Copy + Download Highlights on Left, Animated Multi-Device Illustration on Right */}
         <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="lg:col-span-6">
@@ -198,13 +198,13 @@ export function DownloadAppSection() {
             <p aria-live="polite" className="mt-3 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
               <ShieldCheck className="h-3.5 w-3.5 text-blue-600 flex-shrink-0" />
               <span>
-                {installStatus || 'Dedicated Offline POS & Billing App (separate from the mobile AI Voice Agent app).'}
+                {installStatus || '15-day free trial included · Works offline on Windows, macOS, Android & Web.'}
               </span>
             </p>
           </div>
 
           <div className="lg:col-span-6">
-            <OfflinePosAppAnimatedShowcase className="mx-auto max-w-xl" />
+            <OfflinePosAppAnimatedShowcase className="w-full" />
           </div>
         </div>
 

@@ -8,9 +8,9 @@ export function FaqSection() {
 
   const faqs = [
     {
-      question: 'How do I access the CRM after signing in?',
+      question: 'How does OlaiBooks Offline POS pricing work?',
       answer:
-        'When you click "Sign In to CRM" or "Get Started Free", you enter your business credentials. Once authenticated, OlaiBooks immediately routes you straight into the full CRM workspace (/dashboard). There you can manage deals, dispatch invoices, monitor real-time cash flow, configure AI telephony bots, and track customer payments.',
+        'You start with a completely free 15-day trial with no credit card required. After the trial, the Offline POS setup & license is ₹7,000 one-time, plus ₹1,200 per month for ongoing maintenance, software updates, and cloud backup support.',
     },
     {
       question: 'How fast does OlaiBooks generate and send an invoice?',
@@ -28,20 +28,20 @@ export function FaqSection() {
         'Yes, completely. OlaiBooks is built from the ground up for Indian GST as well as international VAT. It validates customer GSTINs, applies exact intra-state (CGST+SGST) or inter-state (IGST) rates, supports HSN/SAC item tags, and exports one-click audit reports formatted for GSTR-1 and GSTR-3B submissions.',
     },
     {
-      question: 'Can I connect Shopify, WooCommerce, or my custom payment gateways?',
+      question: 'Can I connect my own website orders, WooCommerce, or Shopify?',
       answer:
-        'Yes. OlaiBooks connects smoothly with your physical store POS and online website. When an order comes in, OlaiBooks immediately creates the GST invoice and updates your inventory automatically. We also integrate out of the box with Razorpay, BillDesk, Stripe, Cashfree, and UPI.',
+        'Yes. You can connect your own custom website, WooCommerce, or Shopify store securely and easily using signed API credentials. Online website orders land straight inside your OlaiBooks POS Orders tab so you can print bills and update stock in one click.',
     },
     {
-      question: 'Can I test OlaiBooks before committing?',
+      question: 'Can I test OlaiBooks before paying?',
       answer:
-        'Absolutely. You can sign up for a 14-day free trial with no credit card required. You get complete access to the CRM, smart invoicing engine, visual automations, and AI copilot right out of the box.',
+        'Absolutely. Your first 15 days are completely free with no credit card required. Try billing, thermal/A4 GST receipts, stock tracking, and Setting Cloud Postgres backup before choosing the ₹7,000 setup + ₹1,200/month maintenance plan.',
     },
   ];
 
   return (
     <section id="faq" className="py-20 bg-white border-t border-slate-200/80 dark:bg-slate-900 dark:border-slate-800">
-      <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Section Header */}
         <div className="text-center">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
@@ -52,12 +52,12 @@ export function FaqSection() {
             Frequently Asked Questions
           </h2>
           <p className="mt-4 text-base text-slate-600 dark:text-slate-300">
-            Everything you need to know about OlaiBooks's speed, CRM workflow, and automated collections.
+            Everything you need to know about OlaiBooks Offline POS, 15-day trial, pricing, and Setting Cloud sync.
           </p>
         </div>
 
         {/* FAQ Accordion */}
-        <div className="mt-12 space-y-4">
+        <div className="mt-12 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           {faqs.map((faq, index) => {
             const isOpen = openIndex === index;
             return (

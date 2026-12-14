@@ -4,9 +4,19 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import {
   Activity, AlertCircle, ArrowDownToLine, Building2, CheckCircle2, Clock, CloudOff, Database, Eye, EyeOff, KeyRound,
-  LayoutGrid, Lock, LogOut, Menu, Package, Plus, RefreshCw, Rocket, Search, ShieldCheck, Trash2, UserCog, Users, Wifi, X,
+  LayoutGrid, Lock, LogOut, Menu, Package, Plus, RefreshCw, Rocket, Search, ShieldCheck, SlidersHorizontal, Trash2, UserCog, Users, Wifi, X,
 } from 'lucide-react';
+import {
+  BUSINESS_CATEGORY_PRESETS,
+  FEATURE_TOGGLE_DEFS,
+  defaultConfigForCategory,
+  resolveTenantAppConfig,
+  type BusinessCategoryPreset,
+  type TenantAppConfig,
+  type TenantFeatureToggles,
+} from '@/lib/tenant-config';
 import { cn } from '@/lib/utils';
+import { clearSavedLogin, loadSavedLogins, saveDeviceLogin } from '@/lib/saved-credentials';
 import { ToastProvider, useNotify } from '@/components/ui/toast-provider';
 import { Avatar, Btn, EmptyState, Field, inputCls, Pill, relativeTime, SidePanel, StatStrip } from '@/components/crm/crm-ui';
 
@@ -77,8 +87,22 @@ function downloadJson(name: string, data: unknown) {
 function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
   const [adminId, setAdminId] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const [saveLogin, setSaveLogin] = React.useState(false);
+  const [hasSaved, setHasSaved] = React.useState(false);
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void loadSavedLogins('admin').then((accounts) => {
+      if (cancelled || !accounts.length) return;
+      setAdminId((prev) => prev || accounts[0].email);
+      setPassword((prev) => prev || accounts[0].password);
+      setSaveLogin(true);
+      setHasSaved(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,6 +113,8 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
       const res = await fetch(`${ADMIN_API_BASE}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ adminId: adminId.trim(), password }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || 'Could not sign in.');
+      if (saveLogin) await saveDeviceLogin(adminId.trim(), password, 'admin');
+      else await clearSavedLogin(undefined, 'admin');
       const session: AdminSession = { token: data.token, adminId: data.adminId, expiresAt: data.expiresAt };
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       onLogin(session);
@@ -101,7 +127,7 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
 
   return (
     <main className="grid min-h-screen place-items-center bg-gradient-to-br from-navy-900 via-navy-800 to-blue-700 px-4 py-10">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
+      <form onSubmit={submit} autoComplete="on" className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
         <div className="mb-6 flex items-center gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-navy-800 text-white shadow-lg"><ShieldCheck className="h-5 w-5" /></span>
           <div>
@@ -110,8 +136,29 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
           </div>
         </div>
         <div className="space-y-3">
-          <Field label="Admin ID"><input className={inputCls} value={adminId} onChange={(e) => setAdminId(e.target.value)} autoComplete="username" autoFocus required /></Field>
+          <Field label="Admin ID"><input name="username" className={inputCls} value={adminId} onChange={(e) => setAdminId(e.target.value)} autoComplete="username" autoFocus required /></Field>
           <Field label="Password"><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="At least 8 characters" /></Field>
+          <div className="flex items-center justify-between pt-0.5 text-[12px]">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-700 select-none">
+              <input type="checkbox" checked={saveLogin} onChange={(e) => setSaveLogin(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+              <span>Save login on this browser</span>
+            </label>
+            {hasSaved && (
+              <button
+                type="button"
+                onClick={() => {
+                  void clearSavedLogin(undefined, 'admin').then(() => {
+                    setHasSaved(false);
+                    setSaveLogin(false);
+                    setPassword('');
+                  });
+                }}
+                className="font-semibold text-rose-600 hover:underline"
+              >
+                Forget saved
+              </button>
+            )}
+          </div>
         </div>
         {error && <p role="alert" className="mt-3 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-700"><AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />{error}</p>}
         <Btn type="submit" variant="primary" disabled={busy || !adminId || !password} className="mt-5 h-10 w-full">{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />} Sign in securely</Btn>
@@ -125,11 +172,12 @@ function AdminLogin({ onLogin }: { onLogin: (s: AdminSession) => void }) {
 /* Sections                                                            */
 /* ------------------------------------------------------------------ */
 
-type Section = 'overview' | 'members' | 'subscriptions' | 'versions' | 'backups' | 'security';
+type Section = 'overview' | 'members' | 'subscriptions' | 'client-setup' | 'versions' | 'backups' | 'security';
 const NAV: Array<{ id: Section; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'members', label: 'Members & sign-ins', icon: Users },
   { id: 'subscriptions', label: 'Subscriptions', icon: Building2 },
+  { id: 'client-setup', label: 'Client setup & toggles', icon: SlidersHorizontal },
   { id: 'versions', label: 'App versions', icon: Rocket },
   { id: 'backups', label: 'Backups & data', icon: Database },
   { id: 'security', label: 'Security', icon: ShieldCheck },
@@ -243,6 +291,7 @@ function AdminApp({ session, onLogout }: { session: AdminSession; onLogout: () =
           {section === 'overview' && <OverviewSection overview={overview} members={members} onlineToday={onlineToday} offlineUsers={offlineUsers} go={setSection} />}
           {section === 'members' && <MembersSection members={members} call={call} reload={load} />}
           {section === 'subscriptions' && <SubscriptionsSection overview={overview} call={call} reload={load} />}
+          {section === 'client-setup' && <ClientSetupSection overview={overview} call={call} reload={load} />}
           {section === 'versions' && <VersionsSection releases={releases} call={call} reload={load} />}
           {section === 'backups' && <BackupsSection tenants={backups} call={call} />}
           {section === 'security' && <SecuritySection session={session} />}
@@ -304,6 +353,7 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
   const [editing, setEditing] = React.useState<any>(null);
   const [form, setForm] = React.useState({ email: '', firstName: '', lastName: '', phone: '', password: '', isActive: true });
   const [saving, setSaving] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   const list = members.filter((m) => {
     const text = `${m.firstName} ${m.lastName} ${m.email} ${m.tenants?.map((t: any) => t.name).join(' ')}`.toLowerCase();
@@ -339,6 +389,22 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
     }
   };
 
+  const removeMember = async (m: any) => {
+    const warn = m.isPlatformAdmin ? '\n\nWarning: this user is marked Platform admin.' : '';
+    if (!window.confirm(`Delete member ${m.firstName} ${m.lastName} (${m.email})?\n\nThis permanently removes their sign-in account.${warn}`)) return;
+    setDeletingId(m.id);
+    try {
+      const res = await call<any>(`/users/${m.id}`, { method: 'DELETE' });
+      notify('success', 'Member deleted', res.message || `${m.email} deleted.`);
+      if (editing?.id === m.id) setEditing(null);
+      await reload();
+    } catch (e) {
+      notify('error', 'Delete failed', (e as Error).message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <SectionCard
       title={`${list.length} member${list.length === 1 ? '' : 's'}`}
@@ -367,7 +433,12 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
                 <td className="px-4 py-2.5 text-[12px]">{m.lastLoginAt ? <span className="inline-flex items-center gap-1"><Wifi className="h-3.5 w-3.5 text-emerald-600" />{relativeTime(m.lastLoginAt)}</span> : <span className="text-silver-400">Never</span>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{m.usesOfflineApp ? <span className="inline-flex flex-col"><span className="inline-flex items-center gap-1 font-semibold text-amber-700"><CloudOff className="h-3.5 w-3.5" />{t?.offline?.bills || 0} bills synced</span><span className="text-silver-500">last {relativeTime(m.lastOfflineSyncAt)}</span></span> : <span className="text-silver-400">Not used</span>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{sub ? <><Pill tone={sub.status === 'ACTIVE' ? 'blue' : 'amber'}>{sub.plan?.name} · {sub.status}</Pill><div className="mt-0.5 text-silver-500">till {new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN')}</div></> : '—'}</td>
-                <td className="px-4 py-2.5 text-right"><Btn className="h-8" onClick={() => open(m)}><UserCog className="h-3.5 w-3.5" /> Edit sign-in</Btn></td>
+                <td className="px-4 py-2.5 text-right">
+                  <div className="flex justify-end gap-1.5">
+                    <Btn className="h-8" onClick={() => open(m)}><UserCog className="h-3.5 w-3.5" /> Edit sign-in</Btn>
+                    <Btn className="h-8" variant="danger" disabled={deletingId === m.id} onClick={() => void removeMember(m)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
+                  </div>
+                </td>
               </tr>
             );
           })}
@@ -396,6 +467,382 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
   );
 }
 
+function TenantConfigEditor({
+  config,
+  onChange,
+}: {
+  config: TenantAppConfig;
+  onChange: (next: TenantAppConfig) => void;
+}) {
+  const [newCategory, setNewCategory] = React.useState('');
+  const [newHiddenCategory, setNewHiddenCategory] = React.useState('');
+  const [newOrderType, setNewOrderType] = React.useState('');
+
+  const extraCategories = config.labels?.extraCategories || [];
+  const hiddenCategories = config.labels?.hiddenCategories || [];
+  const orderTypes = config.labels?.orderTypes || [];
+
+  const selectCategory = (category: BusinessCategoryPreset) => {
+    onChange(defaultConfigForCategory(category));
+  };
+
+  const toggleFeature = (key: keyof TenantFeatureToggles) => {
+    onChange({
+      ...config,
+      features: { ...config.features, [key]: !config.features[key] },
+    });
+  };
+
+  const addExtraCategory = () => {
+    const val = newCategory.trim();
+    if (!val || extraCategories.some((c) => c.toLowerCase() === val.toLowerCase())) return;
+    onChange({
+      ...config,
+      labels: {
+        ...config.labels,
+        extraCategories: [...extraCategories, val],
+        hiddenCategories: hiddenCategories.filter((h) => h.toLowerCase() !== val.toLowerCase()),
+      },
+    });
+    setNewCategory('');
+  };
+
+  const removeExtraCategory = (cat: string) => {
+    onChange({
+      ...config,
+      labels: { ...config.labels, extraCategories: extraCategories.filter((c) => c !== cat) },
+    });
+  };
+
+  const toggleHideCategory = (cat: string) => {
+    const isHidden = hiddenCategories.some((h) => h.toLowerCase() === cat.toLowerCase());
+    onChange({
+      ...config,
+      labels: {
+        ...config.labels,
+        hiddenCategories: isHidden
+          ? hiddenCategories.filter((h) => h.toLowerCase() !== cat.toLowerCase())
+          : [...hiddenCategories, cat],
+      },
+    });
+  };
+
+  const addHiddenCategory = () => {
+    const val = newHiddenCategory.trim();
+    if (!val || hiddenCategories.some((h) => h.toLowerCase() === val.toLowerCase())) return;
+    onChange({
+      ...config,
+      labels: { ...config.labels, hiddenCategories: [...hiddenCategories, val] },
+    });
+    setNewHiddenCategory('');
+  };
+
+  const addOrderType = () => {
+    const val = newOrderType.trim();
+    if (!val || orderTypes.some((o) => o.toLowerCase() === val.toLowerCase())) return;
+    onChange({
+      ...config,
+      labels: { ...config.labels, orderTypes: [...orderTypes, val] },
+    });
+    setNewOrderType('');
+  };
+
+  const removeOrderType = (val: string) => {
+    onChange({
+      ...config,
+      labels: { ...config.labels, orderTypes: orderTypes.filter((o) => o !== val) },
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b className="text-[13px] text-slate-900">1. Business Category Preset</b>
+            <p className="text-[12px] text-silver-600">Pick Bakery, Boutique, Restaurant, Salon, etc. to apply defaults, then customize below.</p>
+          </div>
+          <Btn onClick={() => selectCategory(config.category)}>Reset to {BUSINESS_CATEGORY_PRESETS[config.category].title} defaults</Btn>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(Object.values(BUSINESS_CATEGORY_PRESETS)).map((preset) => {
+            const active = config.category === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => selectCategory(preset.id)}
+                className={cn(
+                  'rounded-lg border px-3 py-2 text-left transition',
+                  active ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600' : 'border-silver-200 bg-white hover:bg-silver-50',
+                )}
+              >
+                <b className="block text-[13px] text-slate-900">{preset.title}</b>
+                <span className="block text-[11px] text-silver-600">{preset.shortHint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b className="text-[13px] text-slate-900">2. Show / Hide Modules &amp; POS Features</b>
+            <p className="text-[12px] text-silver-600">Turn options ON or OFF for this client (changes sync automatically to their app).</p>
+          </div>
+          <div className="flex gap-1.5">
+            <Btn className="h-7 text-[11px]" onClick={() => {
+              const next = { ...config.features };
+              FEATURE_TOGGLE_DEFS.forEach((d) => { next[d.key] = true; });
+              onChange({ ...config, features: next });
+            }}>Enable all</Btn>
+            <Btn className="h-7 text-[11px]" onClick={() => onChange({
+              ...config,
+              features: { ...config.features, kot: false, tables: false, websiteOrders: false, customDesignNotes: false },
+            })}>Minimal POS</Btn>
+          </div>
+        </div>
+        {(['modules', 'billing'] as const).map((group) => (
+          <div key={group} className="space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-silver-500">
+              {group === 'modules' ? 'App Navigation Modules' : 'Billing & Checkout Options'}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {FEATURE_TOGGLE_DEFS.filter((d) => d.group === group).map((def) => {
+                const enabled = Boolean(config.features[def.key]);
+                return (
+                  <label
+                    key={def.key}
+                    className={cn(
+                      'flex cursor-pointer items-start justify-between gap-3 rounded-lg border px-3 py-2 transition',
+                      enabled ? 'border-emerald-200 bg-emerald-50/40' : 'border-silver-200 bg-silver-50/70 opacity-80',
+                    )}
+                  >
+                    <div>
+                      <b className="block text-[12px] text-slate-900">{def.label}</b>
+                      <span className="block text-[11px] text-silver-600">{def.hint}</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={() => toggleFeature(def.key)}
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div>
+          <b className="text-[13px] text-slate-900">3. Product Categories (Add / Remove / Hide)</b>
+          <p className="text-[12px] text-silver-600">Add custom categories for this client or hide unwanted categories from their POS bar.</p>
+        </div>
+        <div className="flex gap-2">
+          <input
+            className={inputCls}
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addExtraCategory(); } }}
+            placeholder="Add category (e.g. Sarees, Kurtis, Alteration)"
+          />
+          <Btn onClick={addExtraCategory}><Plus className="h-4 w-4" /> Add</Btn>
+        </div>
+        {extraCategories.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {extraCategories.map((cat) => {
+              const hidden = hiddenCategories.some((h) => h.toLowerCase() === cat.toLowerCase());
+              return (
+                <span key={cat} className={cn('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-semibold', hidden ? 'border-amber-200 bg-amber-50 text-amber-800 line-through' : 'border-blue-200 bg-blue-50 text-blue-800')}>
+                  {cat}
+                  <button type="button" onClick={() => toggleHideCategory(cat)} className="ml-1 text-[10px] underline hover:no-underline" title={hidden ? 'Unhide category' : 'Hide category'}>
+                    {hidden ? 'Show' : 'Hide'}
+                  </button>
+                  <button type="button" onClick={() => removeExtraCategory(cat)} className="ml-0.5 text-rose-600 hover:text-rose-800" title="Remove category">
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+        <div className="pt-1">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-silver-500">Hide existing / imported categories</div>
+          <div className="flex gap-2">
+            <input
+              className={inputCls}
+              value={newHiddenCategory}
+              onChange={(e) => setNewHiddenCategory(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addHiddenCategory(); } }}
+              placeholder="Exact category name to hide (e.g. Beverages)"
+            />
+            <Btn onClick={addHiddenCategory}>Hide</Btn>
+          </div>
+          {hiddenCategories.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {hiddenCategories.map((cat) => (
+                <span key={cat} className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                  Hidden: {cat}
+                  <button type="button" onClick={() => toggleHideCategory(cat)} className="hover:text-rose-950" title="Unhide">
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
+        <div>
+          <b className="text-[13px] text-slate-900">4. Order Types &amp; Labels</b>
+          <p className="text-[12px] text-silver-600">Customize checkout labels (e.g. Boutique fitting notes &amp; trial dates).</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Catalog title">
+            <input
+              className={inputCls}
+              value={config.labels?.catalogTitle || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, catalogTitle: e.target.value } })}
+            />
+          </Field>
+          <Field label="Delivery / trial date label">
+            <input
+              className={inputCls}
+              value={config.labels?.dateLabel || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, dateLabel: e.target.value } })}
+            />
+          </Field>
+          <Field label="Custom notes / measurement label">
+            <input
+              className={inputCls}
+              value={config.labels?.notesLabel || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, notesLabel: e.target.value } })}
+            />
+          </Field>
+          <Field label="Notes placeholder">
+            <input
+              className={inputCls}
+              value={config.labels?.notesPlaceholder || ''}
+              onChange={(e) => onChange({ ...config, labels: { ...config.labels, notesPlaceholder: e.target.value } })}
+            />
+          </Field>
+        </div>
+        <div>
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-silver-500">Checkout order types</div>
+          <div className="flex gap-2">
+            <input
+              className={inputCls}
+              value={newOrderType}
+              onChange={(e) => setNewOrderType(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOrderType(); } }}
+              placeholder="e.g. Custom stitching, Alteration"
+            />
+            <Btn onClick={addOrderType}><Plus className="h-4 w-4" /> Add</Btn>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {orderTypes.map((ot) => (
+              <span key={ot} className="inline-flex items-center gap-1 rounded-full border border-silver-300 bg-silver-50 px-2.5 py-0.5 text-[12px] font-semibold text-slate-700">
+                {ot}
+                <button type="button" onClick={() => removeOrderType(ot)} className="text-rose-600 hover:text-rose-800" title="Remove">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ClientSetupSection({ overview, call, reload }: { overview: any; call: Call; reload: () => Promise<void> }) {
+  const notify = useNotify();
+  const tenants: any[] = overview?.tenants || [];
+  const [selected, setSelected] = React.useState<any>(null);
+  const [draftConfig, setDraftConfig] = React.useState<TenantAppConfig>(() => defaultConfigForCategory('general'));
+  const [saving, setSaving] = React.useState(false);
+
+  const openEditor = (tn: any) => {
+    setSelected(tn);
+    setDraftConfig(resolveTenantAppConfig(tn.appConfig).config);
+  };
+
+  const saveConfig = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const res = await call<any>(`/tenants/${selected.id}/config`, {
+        method: 'PATCH',
+        body: JSON.stringify(draftConfig),
+      });
+      notify('success', 'Client setup saved', res.message);
+      setSelected(null);
+      await reload();
+    } catch (e) {
+      notify('error', 'Save failed', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SectionCard
+      title="Client Setup, Category Presets & Feature Toggles"
+      subtitle="Control each client's business type (Bakery, Boutique, Restaurant…), show/hide modules, and add/remove/hide categories"
+    >
+      {tenants.length ? (
+        <Table head={['Business', 'Category preset', 'Enabled modules', 'Categories (added / hidden)', '']}>
+          {tenants.map((tn) => {
+            const resolved = resolveTenantAppConfig(tn.appConfig);
+            const activeCount = Object.values(resolved.config.features).filter(Boolean).length;
+            const totalCount = Object.keys(resolved.config.features).length;
+            const addedCats = resolved.config.labels?.extraCategories || [];
+            const hiddenCats = resolved.config.labels?.hiddenCategories || [];
+            return (
+              <tr key={tn.id} className="border-b border-silver-100 last:border-0 hover:bg-blue-50/40">
+                <td className="px-4 py-2.5"><div className="font-semibold">{tn.name}</div><div className="text-[12px] text-silver-600">{tn.slug}</div></td>
+                <td className="px-4 py-2.5">
+                  <Pill tone={resolved.hasAdminOverride ? 'blue' : 'silver'}>{resolved.config.categoryLabel || resolved.preset.title}</Pill>
+                </td>
+                <td className="px-4 py-2.5 text-[12px] text-slate-700">
+                  <b>{activeCount}/{totalCount}</b> enabled
+                  <div className="text-[11px] text-silver-500">
+                    {resolved.config.features.kot ? 'KOT on' : 'KOT off'} · {resolved.config.features.tables ? 'Tables on' : 'Tables off'} · {resolved.config.features.preorders ? 'Preorders on' : 'Preorders off'}
+                  </div>
+                </td>
+                <td className="px-4 py-2.5 text-[12px]">
+                  <span className="text-blue-700 font-semibold">{addedCats.length} active</span>
+                  {hiddenCats.length > 0 && <span className="ml-2 text-rose-600 font-semibold">{hiddenCats.length} hidden</span>}
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  <Btn className="h-8" variant="primary" onClick={() => openEditor(tn)}>
+                    <SlidersHorizontal className="h-3.5 w-3.5" /> Customize
+                  </Btn>
+                </td>
+              </tr>
+            );
+          })}
+        </Table>
+      ) : <EmptyState title="No businesses yet" body="Create a business in Subscriptions first." />}
+
+      <SidePanel
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected ? `Customize · ${selected.name}` : ''}
+        subtitle="Changes apply to this client's app on login and automatic sync"
+        footer={<><Btn onClick={() => setSelected(null)}>Cancel</Btn><Btn variant="primary" onClick={() => void saveConfig()} disabled={saving}>{saving ? 'Saving…' : 'Save setup'}</Btn></>}
+      >
+        <TenantConfigEditor config={draftConfig} onChange={setDraftConfig} />
+      </SidePanel>
+    </SectionCard>
+  );
+}
+
 function SubscriptionsSection({ overview, call, reload }: { overview: any; call: Call; reload: () => Promise<void> }) {
   const notify = useNotify();
   const plans: Array<{ code: string; name: string; priceMonthly: any }> = overview?.plans || [];
@@ -403,7 +850,8 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
   const [edit, setEdit] = React.useState<any>(null);
   const [subForm, setSubForm] = React.useState({ planCode: 'STARTER', status: 'ACTIVE', periodDays: 30 });
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30 });
+  const [deletingTenantId, setDeletingTenantId] = React.useState<string | null>(null);
+  const [c, setC] = React.useState({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 15, category: 'general' as BusinessCategoryPreset });
 
   const saveSub = async () => {
     try {
@@ -416,12 +864,29 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
     if (!window.confirm(`${tn.isSuspended ? 'Reactivate' : 'Suspend'} ${tn.name}?`)) return;
     try { const r = await call<any>(`/tenants/${tn.id}/toggle-status`, { method: 'POST' }); notify('success', r.message); await reload(); } catch (e) { notify('error', 'Couldn’t change status', (e as Error).message); }
   };
+  const removeTenant = async (tn: any) => {
+    if (!window.confirm(`Permanently delete business "${tn.name}"?\n\nThis removes its subscription, products, customers, invoices, and Main Cloud records. This cannot be undone.`)) return;
+    setDeletingTenantId(tn.id);
+    try {
+      const r = await call<any>(`/tenants/${tn.id}`, { method: 'DELETE' });
+      notify('success', 'Business deleted', r.message || `${tn.name} deleted.`);
+      await reload();
+    } catch (e) {
+      notify('error', 'Delete failed', (e as Error).message);
+    } finally {
+      setDeletingTenantId(null);
+    }
+  };
   const create = async () => {
     if (!PASSWORD_RULES(c.password).every((r) => r.ok)) { notify('warning', 'Password too weak', 'Use 8+ characters with a letter and a number.'); return; }
     try {
-      await call('/customers', { method: 'POST', body: JSON.stringify({ ...c, phone: c.phone || undefined }) });
-      notify('success', 'Business created', `${c.businessName} can sign in with ${c.email}.`);
-      setCreateOpen(false); setC({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 30 });
+      const { category, ...rest } = c;
+      await call('/customers', {
+        method: 'POST',
+        body: JSON.stringify({ ...rest, phone: c.phone || undefined, appConfig: defaultConfigForCategory(category) }),
+      });
+      notify('success', 'Business created', `${c.businessName} (${BUSINESS_CATEGORY_PRESETS[c.category].title}) can sign in with ${c.email}.`);
+      setCreateOpen(false); setC({ businessName: '', firstName: '', lastName: '', email: '', phone: '', password: '', planCode: 'STARTER', periodDays: 15, category: 'general' });
       await reload();
     } catch (e) { notify('error', 'Couldn’t create business', (e as Error).message); }
   };
@@ -438,13 +903,14 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
               <td className="px-4 py-2.5"><div className="font-semibold">{tn.name}</div><div className="text-[12px] text-silver-600">{tn.slug}</div></td>
               <td className="px-4 py-2.5 text-[12px]">{owner ? <>{owner.firstName} {owner.lastName}<div className="text-silver-500">{owner.email}</div></> : '—'}</td>
               <td className="px-4 py-2.5">{sub ? <Pill tone="blue">{sub.plan?.name}</Pill> : <Pill>None</Pill>}</td>
-              <td className="px-4 py-2.5">{tn.isSuspended ? <Pill tone="red">Suspended</Pill> : sub ? <Pill tone={sub.status === 'ACTIVE' ? 'green' : 'amber'}>{sub.status}</Pill> : '—'}</td>
+              <td className="px-4 py-2.5">{tn.isSuspended ? <Pill tone="red">Suspended</Pill> : sub ? <Pill tone={sub.status === 'ACTIVE' ? 'green' : sub.status === 'TRIALING' ? 'blue' : 'amber'}>{sub.status === 'TRIALING' ? '15-Day Trial' : sub.status}</Pill> : '—'}</td>
               <td className="px-4 py-2.5 text-[12px]">{sub ? <><div>{new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div><div className={daysLeft !== null && daysLeft < 7 ? 'font-semibold text-rose-600' : 'text-silver-500'}>{daysLeft !== null && daysLeft < 0 ? 'Expired' : `${daysLeft} days left`}</div></> : '—'}</td>
               <td className="px-4 py-2.5 text-[12px] text-silver-600">{tn._count?.invoices ?? 0} invoices · {tn._count?.customers ?? 0} customers</td>
               <td className="px-4 py-2.5 text-right">
                 <div className="flex justify-end gap-1.5">
-                  <Btn className="h-8" onClick={() => { setEdit(tn); setSubForm({ planCode: sub?.plan?.code || plans[0]?.code || 'STARTER', status: sub?.status === 'TRIALING' ? 'ACTIVE' : sub?.status || 'ACTIVE', periodDays: 30 }); }}>Edit plan</Btn>
+                  <Btn className="h-8" onClick={() => { setEdit(tn); setSubForm({ planCode: plans.some((p) => p.code === sub?.plan?.code) ? sub.plan.code : (plans[0]?.code || 'STARTER'), status: sub?.status || 'ACTIVE', periodDays: 30 }); }}>Edit plan</Btn>
                   <Btn className="h-8" variant={tn.isSuspended ? 'secondary' : 'danger'} onClick={() => void toggle(tn)}>{tn.isSuspended ? 'Reactivate' : 'Suspend'}</Btn>
+                  <Btn className="h-8" variant="danger" disabled={deletingTenantId === tn.id} onClick={() => void removeTenant(tn)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
                 </div>
               </td>
             </tr>
@@ -455,9 +921,9 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
       <SidePanel open={Boolean(edit)} onClose={() => setEdit(null)} title={edit?.name} subtitle="Change plan or extend the subscription" footer={<><Btn onClick={() => setEdit(null)}>Cancel</Btn><Btn variant="primary" onClick={() => void saveSub()}>Save</Btn></>}>
         <div className="space-y-3 rounded-xl border border-silver-200 bg-white p-4 shadow-sm">
           <Field label="Plan"><select className={inputCls} value={subForm.planCode} onChange={(e) => setSubForm({ ...subForm, planCode: e.target.value })}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name} · ₹{Number(p.priceMonthly).toLocaleString('en-IN')}/month</option>)}</select></Field>
-          <Field label="Status"><select className={inputCls} value={subForm.status} onChange={(e) => setSubForm({ ...subForm, status: e.target.value })}>{['ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].map((s) => <option key={s}>{s}</option>)}</select></Field>
-          <Field label="Valid for (days from today)" hint="The member’s offline app access also follows this date."><input className={inputCls} type="number" min={1} max={366} value={subForm.periodDays} onChange={(e) => setSubForm({ ...subForm, periodDays: Number(e.target.value) })} /></Field>
-          <div className="flex flex-wrap gap-1.5">{[30, 90, 180, 365].map((d) => <button key={d} type="button" onClick={() => setSubForm({ ...subForm, periodDays: d })} className={cn('rounded-full px-3 py-1 text-[12px] font-semibold ring-1', subForm.periodDays === d ? 'bg-blue-600 text-white ring-blue-600' : 'ring-silver-300 hover:bg-silver-50')}>{d === 365 ? '1 year' : `${d} days`}</button>)}</div>
+          <Field label="Status"><select className={inputCls} value={subForm.status} onChange={(e) => setSubForm({ ...subForm, status: e.target.value })}>{['TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID'].map((s) => <option key={s}>{s}</option>)}</select></Field>
+          <Field label="Valid for (days from today)" hint="First 15 days = Free trial · Then ₹7,000 Offline POS setup + ₹1,200/month maintenance."><input className={inputCls} type="number" min={1} max={366} value={subForm.periodDays} onChange={(e) => setSubForm({ ...subForm, periodDays: Number(e.target.value) })} /></Field>
+          <div className="flex flex-wrap gap-1.5">{[15, 30, 90, 180, 365].map((d) => <button key={d} type="button" onClick={() => setSubForm({ ...subForm, periodDays: d })} className={cn('rounded-full px-3 py-1 text-[12px] font-semibold ring-1', subForm.periodDays === d ? 'bg-blue-600 text-white ring-blue-600' : 'ring-silver-300 hover:bg-silver-50')}>{d === 15 ? '15-day trial' : d === 365 ? '1 year' : `${d} days`}</button>)}</div>
         </div>
       </SidePanel>
 
@@ -469,8 +935,15 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
           <Field label="Sign-in email"><input className={inputCls} type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} /></Field>
           <Field label="Mobile"><input className={inputCls} value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} /></Field>
           <Field label="Password" className="sm:col-span-2"><div className="flex gap-2"><div className="flex-1"><PasswordInput value={c.password} onChange={(v) => setC({ ...c, password: v })} autoComplete="new-password" /></div><Btn onClick={() => setC({ ...c, password: generatePassword() })}><KeyRound className="h-4 w-4" /> Generate</Btn></div></Field>
+          <Field label="Business category" className="sm:col-span-2">
+            <select className={inputCls} value={c.category} onChange={(e) => setC({ ...c, category: e.target.value as BusinessCategoryPreset })}>
+              {Object.values(BUSINESS_CATEGORY_PRESETS).map((p) => (
+                <option key={p.id} value={p.id}>{p.title} — {p.shortHint}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="Plan"><select className={inputCls} value={c.planCode} onChange={(e) => setC({ ...c, planCode: e.target.value })}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select></Field>
-          <Field label="Days"><input className={inputCls} type="number" min={1} max={366} value={c.periodDays} onChange={(e) => setC({ ...c, periodDays: Number(e.target.value) })} /></Field>
+          <Field label="Days (15 = free trial)"><input className={inputCls} type="number" min={1} max={366} value={c.periodDays} onChange={(e) => setC({ ...c, periodDays: Number(e.target.value) })} /></Field>
         </div>
       </SidePanel>
     </SectionCard>

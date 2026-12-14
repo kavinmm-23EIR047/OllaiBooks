@@ -164,57 +164,57 @@ export function SpeedComparisonGraphic({ className = 'w-full' }: { className?: s
           <span className="text-xs font-semibold text-rose-600 font-mono">Slow & Error-Prone</span>
         </div>
 
-        <h3 className="mt-4 text-lg font-bold text-slate-900">18–25 Days Cash Cycle</h3>
-        <p className="text-sm text-slate-600 mt-1">Manual spreadsheets, delayed follow-ups, and painful audits.</p>
+        <h3 className="mt-4 text-lg font-bold text-slate-900">Manual Paper &amp; Slow Spreadsheets</h3>
+        <p className="text-sm text-slate-600 mt-1">Handwritten bill books, slow tallying, and risky unbacked PCs.</p>
 
         <div className="mt-5 space-y-3">
-          <div className="flex items-center justify-between text-xs text-slate-700 border-b border-rose-200/60 pb-2">
-            <span>Creating 1 Invoice</span>
-            <span className="font-bold text-rose-700">15–20 minutes</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700 border-b border-rose-200/60 pb-2">
+            <span>Billing 1 Customer</span>
+            <span className="font-bold text-rose-700">2–3 minutes</span>
           </div>
-          <div className="flex items-center justify-between text-xs text-slate-700 border-b border-rose-200/60 pb-2">
-            <span>Payment Chasing</span>
-            <span className="font-bold text-rose-700">3–5 days phone tag</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700 border-b border-rose-200/60 pb-2">
+            <span>When Internet Drops</span>
+            <span className="font-bold text-rose-700">Cloud apps freeze</span>
           </div>
-          <div className="flex items-center justify-between text-xs text-slate-700 border-b border-rose-200/60 pb-2">
-            <span>Bank Reconciliation</span>
-            <span className="font-bold text-rose-700">18+ hours / month</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700 border-b border-rose-200/60 pb-2">
+            <span>Backup &amp; Restore</span>
+            <span className="font-bold text-rose-700">Lost if hard drive fails</span>
           </div>
-          <div className="flex items-center justify-between text-xs text-slate-700">
-            <span>GST & Tax Compliance</span>
-            <span className="font-bold text-rose-700">3 days end-of-month panic</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
+            <span>GST &amp; April 1 Reset</span>
+            <span className="font-bold text-rose-700">Manual register recount</span>
           </div>
         </div>
       </div>
 
-      {/* OlaiBooks AI Velocity Way */}
+      {/* OlaiBooks Offline POS Way */}
       <div className="rounded-xl border border-blue-300 bg-gradient-to-br from-blue-50/80 via-white to-emerald-50/40 p-6 shadow-md relative overflow-hidden">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
-            ⚡ OlaiBooks AI Velocity
+            ⚡ OlaiBooks Offline POS
           </span>
-          <span className="text-xs font-bold text-blue-700 font-mono">10x Acceleration</span>
+          <span className="text-xs font-bold text-blue-700 font-mono">Zero Counter Delay</span>
         </div>
 
-        <h3 className="mt-4 text-lg font-bold text-slate-900">Same-Day Instant Cash Flow</h3>
-        <p className="text-sm text-slate-600 mt-1">Autonomous generation, AI collections, and 1-click tax filing.</p>
+        <h3 className="mt-4 text-lg font-bold text-slate-900">12-Second Billing — Anywhere</h3>
+        <p className="text-sm text-slate-600 mt-1">Local encrypted speed with Setting Cloud compressed sync.</p>
 
         <div className="mt-5 space-y-3">
-          <div className="flex items-center justify-between text-xs text-slate-700 border-b border-blue-100 pb-2">
-            <span>Creating 1 Invoice</span>
-            <span className="font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded">12 seconds (AI auto-fill)</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700 border-b border-blue-100 pb-2">
+            <span>Billing 1 Customer</span>
+            <span className="font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded">~12 seconds (Thermal / A4)</span>
           </div>
-          <div className="flex items-center justify-between text-xs text-slate-700 border-b border-blue-100 pb-2">
-            <span>Payment Chasing</span>
-            <span className="font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">Autonomous WhatsApp & AI Voice</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700 border-b border-blue-100 pb-2">
+            <span>When Internet Drops</span>
+            <span className="font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">Keeps billing 100% offline</span>
           </div>
-          <div className="flex items-center justify-between text-xs text-slate-700 border-b border-blue-100 pb-2">
-            <span>Bank Reconciliation</span>
-            <span className="font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded">0 hours (Real-time auto-match)</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700 border-b border-blue-100 pb-2">
+            <span>Backup &amp; Restore</span>
+            <span className="font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded">Gzip Setting Cloud + ZIP</span>
           </div>
-          <div className="flex items-center justify-between text-xs text-slate-700">
-            <span>GST & Tax Compliance</span>
-            <span className="font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">1-Click GSTR-1 & 3B Ready</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
+            <span>GST &amp; April 1 Reset</span>
+            <span className="font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">Auto FY Reset &amp; CSVs</span>
           </div>
         </div>
       </div>
@@ -448,163 +448,181 @@ export function AutomationFlowGraphic({ className = 'w-full h-auto' }: { classNa
   );
 }
 
-// 7. Animated Offline POS App Multi-Device Showcase (Desktop + Mobile + Receipt + Offline Sync)
-export function OfflinePosAppAnimatedShowcase({ className = 'w-full h-auto' }: { className?: string }) {
+// 7. Redesigned Responsive Multi-Device Offline POS Showcase (Zero overlap on all screens)
+export function OfflinePosAppAnimatedShowcase({ className = '' }: { className?: string }) {
   return (
-    <div className={`relative select-none ${className}`}>
-      <svg viewBox="0 0 560 390" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-auto drop-shadow-xl">
-        <defs>
-          <linearGradient id="obAppBg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#EFF6FF" />
-            <stop offset="55%" stopColor="#F8FAFC" />
-            <stop offset="100%" stopColor="#ECFDF5" />
-          </linearGradient>
-          <linearGradient id="obAppBlue" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#0066FF" />
-            <stop offset="100%" stopColor="#1D4ED8" />
-          </linearGradient>
-        </defs>
+    <div
+      className={`relative overflow-hidden rounded-3xl border border-blue-200/80 bg-gradient-to-br from-blue-50/90 via-white to-emerald-50/70 p-4 sm:p-6 shadow-xl dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 ${className}`}
+    >
+      {/* Subtle Ambient Orbs */}
+      <div className="pointer-events-none -top-12 -left-12 absolute h-40 w-40 rounded-full bg-blue-200/40 blur-2xl dark:bg-blue-900/20" />
+      <div className="pointer-events-none -bottom-12 -right-12 absolute h-44 w-44 rounded-full bg-emerald-200/40 blur-2xl dark:bg-emerald-900/20" />
 
-        {/* Soft Backdrop */}
-        <rect x="8" y="12" width="544" height="366" rx="28" fill="url(#obAppBg)" stroke="#DBEAFE" strokeWidth="1.5" />
-        <circle cx="95" cy="82" r="54" fill="#DBEAFE" opacity="0.55" />
-        <circle cx="468" cy="300" r="64" fill="#D1FAE5" opacity="0.55" />
+      {/* Top Sync Architecture Pill + Moving Connection Beam */}
+      <div className="relative mx-auto mb-3 flex w-fit max-w-full items-center gap-2.5 overflow-hidden rounded-full border border-blue-200 bg-white/95 px-3.5 py-2 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div className="ob-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-20 bg-gradient-to-r from-transparent via-blue-200/35 to-transparent" />
+        <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[10px] sm:text-[11px] font-extrabold tracking-wide text-slate-900 dark:text-white">
+            OFFLINE DEVICE VAULT · SETTING CLOUD SYNC
+          </p>
+          <p className="truncate text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+            Zero data loss · Gzip compressed (~77% less bandwidth)
+          </p>
+        </div>
+      </div>
 
-        {/* Cloud Sync Node at Top */}
-        <g className="ob-pos-float">
-          <rect x="194" y="24" width="172" height="38" rx="19" fill="#FFFFFF" stroke="#BFDBFE" strokeWidth="1.5" />
-          <circle cx="215" cy="43" r="6" fill="#10B981" />
-          <circle cx="215" cy="43" r="10" stroke="#10B981" strokeWidth="1.5" opacity="0.35" />
-          <text x="229" y="40" fill="#0F172A" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">AES-256 OFFLINE VAULT</text>
-          <text x="229" y="51" fill="#059669" fontSize="8" fontWeight="700" fontFamily="sans-serif">Auto-Syncs Online · 0 Data Loss</text>
-        </g>
+      {/* Animated Sync Flow Connectors */}
+      <div className="relative mx-auto mb-3 hidden sm:grid max-w-sm grid-cols-2 gap-6 px-6">
+        <div className="relative h-1.5 overflow-hidden rounded-full bg-blue-100 dark:bg-slate-800">
+          <div className="ob-flow-beam h-full w-14 rounded-full bg-gradient-to-r from-transparent via-blue-600 to-transparent" />
+        </div>
+        <div className="relative h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-slate-800">
+          <div className="ob-flow-beam h-full w-14 rounded-full bg-gradient-to-r from-transparent via-emerald-500 to-transparent" style={{ animationDelay: '0.8s' }} />
+        </div>
+      </div>
 
-        {/* Animated Dashed Sync Connectors */}
-        <path d="M 240 62 C 210 78, 190 88, 178 106" stroke="#0066FF" strokeWidth="2.5" strokeLinecap="round" className="ob-pos-sync-dash" />
-        <path d="M 320 62 C 360 76, 392 86, 415 104" stroke="#10B981" strokeWidth="2.5" strokeLinecap="round" className="ob-pos-sync-dash" />
+      {/* Multi-Device Grid: Desktop (left) + Android Phone (right) */}
+      <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-12 items-stretch">
+        {/* Desktop Counter Window */}
+        <div className="ob-pos-float sm:col-span-8 flex flex-col justify-between rounded-2xl border-2 border-slate-900 bg-white shadow-lg overflow-hidden dark:border-slate-700 dark:bg-slate-900">
+          {/* Window Title Bar */}
+          <div className="flex items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-white">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-400 flex-shrink-0" />
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 flex-shrink-0" />
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 flex-shrink-0" />
+              <span className="ml-1.5 truncate text-[11px] font-bold">OlaiBooks POS · Offline Counter</span>
+            </div>
+            <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white whitespace-nowrap">
+              <span className="h-1.5 w-1.5 rounded-full bg-white" />
+              Offline Ready
+            </span>
+          </div>
 
-        {/* Desktop / Laptop Offline POS Window */}
-        <g>
-          <rect x="34" y="102" width="336" height="224" rx="14" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.5" />
-          {/* Top App Chrome */}
-          <rect x="34" y="102" width="336" height="30" rx="14" fill="#0F172A" />
-          <rect x="34" y="120" width="336" height="12" fill="#0F172A" />
-          <circle cx="52" cy="117" r="4" fill="#F87171" />
-          <circle cx="65" cy="117" r="4" fill="#FBBF24" />
-          <circle cx="78" cy="117" r="4" fill="#34D399" />
-          <text x="94" y="120" fill="#FFFFFF" fontSize="9.5" fontWeight="700" fontFamily="sans-serif">OlaiBooks Universal POS · Offline Counter</text>
-          <rect x="298" y="110" width="60" height="14" rx="7" fill="#059669" />
-          <text x="307" y="120" fill="#FFFFFF" fontSize="7.5" fontWeight="800" fontFamily="sans-serif">● OFFLINE OK</text>
+          {/* Desktop Interior Split */}
+          <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-12">
+            {/* Fast Billing Grid */}
+            <div className="sm:col-span-7 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500">FAST BILLING GRID</span>
+                <span className="text-[9px] font-bold text-blue-600">Bakery / Retail</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="ob-pos-card-pop relative rounded-lg border-2 border-blue-600 bg-blue-50/80 p-2 dark:bg-blue-950/40">
+                  <span className="absolute -top-1.5 -right-1.5 grid h-4 w-4 place-items-center rounded-full bg-blue-600 text-[9px] font-extrabold text-white">
+                    2
+                  </span>
+                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Masala Dosa</p>
+                  <p className="text-[11px] font-extrabold text-blue-600">₹90.00</p>
+                  <p className="text-[9px] text-slate-500">HSN 9963</p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
+                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Filter Coffee</p>
+                  <p className="text-[11px] font-extrabold text-slate-900 dark:text-white">₹40.00</p>
+                  <p className="text-[9px] text-slate-500">48 pcs left</p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
+                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Truffle Cake</p>
+                  <p className="text-[11px] font-extrabold text-slate-900 dark:text-white">₹650.00</p>
+                  <p className="text-[9px] text-slate-500">Preorder</p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
+                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Custom Fit</p>
+                  <p className="text-[11px] font-extrabold text-indigo-600">₹950.00</p>
+                  <p className="text-[9px] text-slate-500">Boutique</p>
+                </div>
+              </div>
+            </div>
 
-          {/* Left Product Grid */}
-          <rect x="46" y="142" width="194" height="170" rx="10" fill="#F8FAFC" stroke="#E2E8F0" strokeWidth="1" />
-          <text x="56" y="158" fill="#0F172A" fontSize="9" fontWeight="800" fontFamily="sans-serif">FAST BILLING GRID</text>
+            {/* Current Bill Summary (cleanly spaced, zero overlap) */}
+            <div className="sm:col-span-5 flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-950">
+              <div>
+                <div className="border-b border-slate-100 pb-1.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                  CURRENT BILL
+                </div>
+                <div className="mt-2 space-y-1 text-[10px]">
+                  <div className="flex justify-between gap-1 text-slate-700 dark:text-slate-300">
+                    <span className="truncate">Masala Dosa ×2</span>
+                    <span className="font-bold tabular-nums">₹180</span>
+                  </div>
+                  <div className="flex justify-between gap-1 text-slate-700 dark:text-slate-300">
+                    <span className="truncate">Filter Coffee ×2</span>
+                    <span className="font-bold tabular-nums">₹80</span>
+                  </div>
+                  <div className="flex justify-between gap-1 text-slate-500">
+                    <span>GST (5%)</span>
+                    <span className="font-semibold tabular-nums">₹13</span>
+                  </div>
+                </div>
+              </div>
 
-          {/* Animated Selected Item Tile */}
-          <g className="ob-pos-card-pop">
-            <rect x="56" y="166" width="84" height="62" rx="8" fill="#EFF6FF" stroke="#0066FF" strokeWidth="1.8" />
-            <circle cx="128" cy="176" r="8" fill="#0066FF" />
-            <text x="125" y="179" fill="#FFFFFF" fontSize="8" fontWeight="800" fontFamily="sans-serif">2</text>
-            <text x="64" y="198" fill="#0F172A" fontSize="8.5" fontWeight="700" fontFamily="sans-serif">Masala Dosa</text>
-            <text x="64" y="210" fill="#0066FF" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">₹90.00</text>
-            <text x="64" y="221" fill="#64748B" fontSize="7" fontFamily="sans-serif">HSN 996331</text>
-          </g>
+              <div className="mt-2.5 space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <span className="rounded-md border border-amber-300 bg-amber-50 py-1 text-center text-[9px] font-extrabold text-amber-800">
+                    HOLD
+                  </span>
+                  <span className="rounded-md border border-slate-200 bg-slate-100 py-1 text-center text-[9px] font-extrabold text-slate-700">
+                    KOT
+                  </span>
+                </div>
+                <div className="rounded-lg bg-gradient-to-r from-blue-600 to-blue-700 py-1.5 text-center text-[10px] font-extrabold text-white shadow-sm">
+                  SAVE &amp; BILL ₹273
+                </div>
+                <div className="flex items-center justify-between rounded-md bg-emerald-50 px-2 py-1 text-[9px] font-bold text-emerald-700 border border-emerald-200">
+                  <span>✓ Saved offline</span>
+                  <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[8px] font-extrabold text-white">PAID</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
 
-          <rect x="148" y="166" width="84" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1" />
-          <text x="156" y="198" fill="#0F172A" fontSize="8.5" fontWeight="700" fontFamily="sans-serif">Filter Coffee</text>
-          <text x="156" y="210" fill="#0F172A" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">₹40.00</text>
-          <text x="156" y="221" fill="#64748B" fontSize="7" fontFamily="sans-serif">48 pcs left</text>
+        {/* Mobile POS Phone Frame */}
+        <div className="ob-pos-float-delay sm:col-span-4 mx-auto w-full max-w-[210px] sm:max-w-none flex flex-col justify-between rounded-[22px] border-[3px] border-slate-900 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          <div>
+            <div className="mx-auto mb-1.5 h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="rounded-xl bg-blue-600 px-2.5 py-2 text-white">
+              <p className="text-[10px] font-extrabold tracking-tight">OlaiBooks Mobile POS</p>
+              <p className="text-[9px] text-blue-100">Android APK · Touch Ready</p>
+            </div>
 
-          <rect x="56" y="236" width="84" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1" />
-          <text x="64" y="268" fill="#0F172A" fontSize="8.5" fontWeight="700" fontFamily="sans-serif">Ghee Roast</text>
-          <text x="64" y="280" fill="#0F172A" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">₹110.00</text>
-          <text x="64" y="291" fill="#64748B" fontSize="7" fontFamily="sans-serif">Tap to add +</text>
+            <div className="mt-2 grid grid-cols-3 gap-1 text-center text-[9px] font-bold">
+              <span className="rounded-full bg-blue-600 py-0.5 text-white">Bill</span>
+              <span className="rounded-full bg-blue-50 py-0.5 text-blue-700">Orders</span>
+              <span className="rounded-full bg-blue-50 py-0.5 text-blue-700">Stock</span>
+            </div>
 
-          <rect x="148" y="236" width="84" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1" />
-          <text x="156" y="268" fill="#0F172A" fontSize="8.5" fontWeight="700" fontFamily="sans-serif">Website Order</text>
-          <text x="156" y="280" fill="#7C3AED" fontSize="8.5" fontWeight="800" fontFamily="sans-serif">#ORD-402</text>
-          <text x="156" y="291" fill="#64748B" fontSize="7" fontFamily="sans-serif">1-Click Bill</text>
+            <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800/60">
+              <p className="text-[9px] font-extrabold text-slate-700 dark:text-slate-200">OB-26/0418</p>
+              <p className="text-[9px] text-slate-500">3 items · Cash / UPI</p>
+              <p className="mt-1 text-sm font-black text-blue-600 tabular-nums">₹1,240.00</p>
+              <div className="mt-2 grid grid-cols-2 gap-1 text-center text-[9px] font-bold">
+                <span className="rounded bg-blue-600 py-1 text-white">PDF Bill</span>
+                <span className="rounded bg-emerald-100 py-1 text-emerald-800">UPI QR</span>
+              </div>
+            </div>
+          </div>
 
-          {/* Right Checkout Cart Panel */}
-          <rect x="248" y="142" width="110" height="170" rx="10" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.2" />
-          <text x="258" y="158" fill="#0F172A" fontSize="9" fontWeight="800" fontFamily="sans-serif">CURRENT BILL</text>
-          <line x1="258" y1="164" x2="348" y2="164" stroke="#E2E8F0" />
-          <text x="258" y="179" fill="#334155" fontSize="8" fontWeight="600" fontFamily="sans-serif">Masala Dosa ×2</text>
-          <text x="348" y="179" fill="#0F172A" fontSize="8" fontWeight="700" textAnchor="end" fontFamily="sans-serif">₹180</text>
-          <text x="258" y="194" fill="#334155" fontSize="8" fontWeight="600" fontFamily="sans-serif">Filter Coffee ×2</text>
-          <text x="348" y="194" fill="#0F172A" fontSize="8" fontWeight="700" textAnchor="end" fontFamily="sans-serif">₹80</text>
-          <text x="258" y="210" fill="#64748B" fontSize="7.5" fontFamily="sans-serif">GST (5%)</text>
-          <text x="348" y="210" fill="#0F172A" fontSize="7.5" fontWeight="600" textAnchor="end" fontFamily="sans-serif">₹13</text>
+          <div className="mt-2 rounded-xl bg-emerald-600 py-2 text-center text-[10px] font-extrabold text-white shadow-sm">
+            Bill &amp; Print →
+          </div>
+        </div>
+      </div>
 
-          {/* Hold + KOT Pills */}
-          <rect x="258" y="222" width="42" height="20" rx="5" fill="#FEF3C7" stroke="#FCD34D" />
-          <text x="279" y="235" fill="#92400E" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">HOLD</text>
-          <rect x="305" y="222" width="42" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1" />
-          <text x="326" y="235" fill="#334155" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">KOT</text>
-
-          {/* Pay & Print CTA */}
-          <rect x="258" y="249" width="90" height="28" rx="7" fill="url(#obAppBlue)" />
-          <text x="303" y="266" fill="#FFFFFF" fontSize="8.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">SAVE &amp; BILL ₹273</text>
-          <text x="303" y="294" fill="#059669" fontSize="7.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">✓ Saved to Device</text>
-
-          {/* Laptop Base */}
-          <path d="M 18 326 L 386 326 L 376 340 L 28 340 Z" fill="#1E293B" />
-          <rect x="165" y="328" width="74" height="4" rx="2" fill="#475569" />
-        </g>
-
-        {/* Animated Sliding Receipt Card */}
-        <g className="ob-pos-receipt">
-          <path d="M 326 244 L 392 244 L 392 330 L 384 324 L 376 330 L 368 324 L 360 330 L 352 324 L 344 330 L 336 324 L 326 330 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <text x="359" y="260" fill="#0066FF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">TAX INVOICE</text>
-          <line x1="335" y1="266" x2="383" y2="266" stroke="#CBD5E1" strokeDasharray="2 2" />
-          <line x1="335" y1="276" x2="375" y2="276" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="335" y1="286" x2="368" y2="286" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="335" y1="296" x2="380" y2="296" stroke="#16A34A" strokeWidth="3" strokeLinecap="round" />
-          <rect x="335" y="304" width="48" height="12" rx="4" fill="#DCFCE7" />
-          <text x="359" y="313" fill="#166534" fontSize="7" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">PAID · ₹273</text>
-        </g>
-
-        {/* Mobile POS Phone Frame (Android APK & iOS) */}
-        <g className="ob-pos-float-delay">
-          <rect x="412" y="96" width="118" height="236" rx="20" fill="#0F172A" stroke="#334155" strokeWidth="2" />
-          <rect x="419" y="106" width="104" height="216" rx="14" fill="#FFFFFF" />
-          {/* Phone Notch */}
-          <rect x="451" y="110" width="40" height="5" rx="2.5" fill="#CBD5E1" />
-          {/* Phone App Header */}
-          <rect x="419" y="120" width="104" height="26" fill="#0066FF" />
-          <text x="427" y="136" fill="#FFFFFF" fontSize="8.5" fontWeight="800" fontFamily="sans-serif">OlaiBooks POS</text>
-
-          {/* 3 Order Tabs Mini Strip */}
-          <rect x="425" y="152" width="30" height="14" rx="7" fill="#0066FF" />
-          <text x="440" y="161" fill="#FFFFFF" fontSize="6.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Web</text>
-          <rect x="457" y="152" width="30" height="14" rx="7" fill="#EEF6FF" />
-          <text x="472" y="161" fill="#0066FF" fontSize="6.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Shop</text>
-          <rect x="489" y="152" width="28" height="14" rx="7" fill="#EEF6FF" />
-          <text x="503" y="161" fill="#0066FF" fontSize="6.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">All</text>
-
-          {/* Phone Cart Card */}
-          <rect x="425" y="172" width="92" height="82" rx="8" fill="#F8FAFC" stroke="#E2E8F0" />
-          <text x="431" y="186" fill="#0F172A" fontSize="7.5" fontWeight="800" fontFamily="sans-serif">INV-261130-014</text>
-          <text x="431" y="198" fill="#475569" fontSize="7" fontFamily="sans-serif">3 items · Cash / UPI</text>
-          <text x="431" y="213" fill="#0066FF" fontSize="11" fontWeight="900" fontFamily="sans-serif">₹1,240.00</text>
-          <rect x="431" y="222" width="38" height="14" rx="4" fill="#0066FF" />
-          <text x="450" y="232" fill="#FFFFFF" fontSize="6.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">View Bill</text>
-          <rect x="473" y="222" width="38" height="14" rx="4" fill="#DCFCE7" />
-          <text x="492" y="232" fill="#166534" fontSize="6.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Share</text>
-
-          {/* Phone Bottom Bar */}
-          <rect x="425" y="286" width="92" height="26" rx="8" fill="#059669" />
-          <text x="471" y="302" fill="#FFFFFF" fontSize="8" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Bill &amp; Pay →</text>
-        </g>
-
-        {/* Bottom Platform Strip */}
-        <g>
-          <rect x="48" y="348" width="464" height="24" rx="12" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1" />
-          <text x="280" y="363" fill="#334155" fontSize="8.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">
-            Available for Android (.APK)  ·  Windows (.EXE)  ·  macOS (.DMG)  ·  iPhone &amp; iPad
-          </text>
-        </g>
-      </svg>
+      {/* Bottom Supported Platforms Strip */}
+      <div className="relative mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-slate-200 bg-white/95 px-4 py-1.5 text-[10px] sm:text-[11px] font-bold text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+        <span>Windows (.EXE)</span>
+        <span className="text-slate-300">·</span>
+        <span>Android (.APK)</span>
+        <span className="text-slate-300">·</span>
+        <span>macOS (.DMG)</span>
+        <span className="text-slate-300">·</span>
+        <span>Web Offline POS</span>
+      </div>
     </div>
   );
 }

@@ -88,11 +88,11 @@ export class AuthService {
         starterPlan = await tx.subscriptionPlan.create({
           data: {
             code: 'STARTER',
-            name: 'Starter Plan',
-            description: 'Essential billing and invoicing for small businesses',
+            name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
+            description: '₹7,000 one-time Offline POS setup + ₹1,200/month maintenance · 15-day free trial',
             tier: 'STARTER',
-            priceMonthly: 0,
-            priceAnnual: 0,
+            priceMonthly: 1200,
+            priceAnnual: 14400,
             maxWebsites: 1,
             maxInvoicesMonthly: 500,
             maxWhatsAppMonthly: 1000,
@@ -104,17 +104,17 @@ export class AuthService {
       }
 
       const now = new Date();
-      const nextMonth = new Date();
-      nextMonth.setDate(now.getDate() + 30);
+      const trialEnd = new Date();
+      trialEnd.setDate(now.getDate() + 15);
 
       await tx.tenantSubscription.create({
         data: {
           tenantId: tenant.id,
           planId: starterPlan.id,
-          status: 'ACTIVE',
+          status: 'TRIALING',
           billingInterval: 'monthly',
           currentPeriodStart: now,
-          currentPeriodEnd: nextMonth,
+          currentPeriodEnd: trialEnd,
         },
       });
 
@@ -133,7 +133,7 @@ export class AuthService {
           id: tenant.id,
           name: tenant.name,
           slug: tenant.slug,
-          subscriptionEndsAt: nextMonth.toISOString(),
+          subscriptionEndsAt: trialEnd.toISOString(),
         },
         token,
       };
@@ -146,7 +146,7 @@ export class AuthService {
       include: {
         tenantMemberships: {
           include: {
-            tenant: { select: { id: true, name: true, slug: true, isActive: true, isSuspended: true, subscriptions: true } },
+            tenant: { select: { id: true, name: true, slug: true, isActive: true, isSuspended: true, appConfig: true, subscriptions: true } },
           },
         },
       },
@@ -180,12 +180,13 @@ export class AuthService {
       permissions: m.permissions,
       tenantName: m.tenant.name,
       tenantSlug: m.tenant.slug,
+      appConfig: m.tenant.appConfig ?? null,
       subscriptionEndsAt: m.tenant.subscriptions
         .filter((sub) => ['ACTIVE', 'TRIALING'].includes(sub.status) && sub.currentPeriodEnd > new Date())
         .sort((a, b) => b.currentPeriodEnd.getTime() - a.currentPeriodEnd.getTime())[0]?.currentPeriodEnd.toISOString(),
     }));
     if (user.isPlatformAdmin && memberships.length === 0) {
-      memberships.push({ tenantId: '', role: 'ADMIN' as any, permissions: ['*'], tenantName: 'Platform Admin', tenantSlug: 'platform-admin', subscriptionEndsAt: undefined });
+      memberships.push({ tenantId: '', role: 'ADMIN' as any, permissions: ['*'], tenantName: 'Platform Admin', tenantSlug: 'platform-admin', appConfig: null, subscriptionEndsAt: undefined });
     }
 
     const token = this.generateJwt({

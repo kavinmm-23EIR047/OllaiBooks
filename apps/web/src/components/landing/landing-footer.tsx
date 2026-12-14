@@ -8,7 +8,7 @@ import { ShieldCheck } from 'lucide-react';
 export function LandingFooter() {
   return (
     <footer className="border-t border-slate-200 bg-slate-900 text-slate-400 dark:border-slate-800">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="w-full px-4 py-12 sm:px-6 lg:px-10 xl:px-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-8">
           {/* Brand Info & Heritage Quotes */}
           <div className="sm:col-span-2 space-y-3.5">
@@ -25,7 +25,7 @@ export function LandingFooter() {
               </span>
             </div>
             <p className="text-xs text-slate-400 max-w-sm leading-relaxed">
-              Enterprise Billing, Offline POS &amp; Autonomous Business CRM. Generate GST invoices in seconds, collect UPI payments faster, and sync effortlessly across Web, Windows &amp; Android.
+              Offline POS &amp; GST Billing software for Windows, Android &amp; Web. First 15 days free trial — generate GST bills without internet and sync securely with your own Setting Cloud database.
             </p>
             <div className="flex items-center gap-2 text-xs text-emerald-400">
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -35,13 +35,12 @@ export function LandingFooter() {
 
           {/* Column 1: Core Modules */}
           <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">Modules</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">Features</h4>
             <ul className="mt-3 space-y-2 text-xs">
-              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">Smart Invoicing</a></li>
-              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">CRM &amp; Deals</a></li>
-              <li><a href="#voice-agent-app" className="hover:text-white transition-colors">AI Voice Agent App</a></li>
-              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">WhatsApp Engine</a></li>
-              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">Visual Automations</a></li>
+              <li><a href="#what-olaibooks-does" className="hover:text-white transition-colors">GST &amp; Retail Billing</a></li>
+              <li><a href="#invoice-templates" className="hover:text-white transition-colors">Thermal &amp; A4 Receipts</a></li>
+              <li><a href="#download-app" className="hover:text-white transition-colors">Windows &amp; Android POS</a></li>
+              <li><a href="#pricing" className="hover:text-white transition-colors">15-Day Free Trial</a></li>
             </ul>
           </div>
 
@@ -49,10 +48,9 @@ export function LandingFooter() {
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">Apps &amp; Workspace</h4>
             <ul className="mt-3 space-y-2 text-xs">
-              <li><Link href="/login" className="hover:text-white transition-colors">Sign In to CRM</Link></li>
-              <li><Link href="/login?mode=register" className="hover:text-white transition-colors">Create Workspace</Link></li>
+              <li><Link href="/login" className="hover:text-white transition-colors">Sign In</Link></li>
+              <li><Link href="/login?mode=register" className="hover:text-white transition-colors">Start 15-Day Free Trial</Link></li>
               <li><Link href="/web-offline" className="hover:text-white transition-colors">Web Offline POS</Link></li>
-              <li><Link href="/dashboard" className="hover:text-white transition-colors">Dashboard Overview</Link></li>
               <li><Link href="/#download-app" className="hover:text-white transition-colors">Download Windows &amp; APK</Link></li>
             </ul>
           </div>

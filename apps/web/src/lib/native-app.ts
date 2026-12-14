@@ -17,6 +17,12 @@ export interface DesktopPaths {
   appVersion: string;
 }
 
+export interface CloudDbCompressionStats {
+  rawBytes: number;
+  compressedBytes: number;
+  savedPercent: number;
+}
+
 export interface CloudDbStatus {
   configured: boolean;
   host?: string;
@@ -24,6 +30,8 @@ export interface CloudDbStatus {
   connectedAt?: string;
   lastSyncAt?: string | null;
   lastError?: string | null;
+  compressed?: boolean;
+  lastStats?: CloudDbCompressionStats | null;
 }
 
 export interface CloudDbData {
@@ -66,8 +74,14 @@ export interface DesktopBridge {
     status: () => Promise<CloudDbStatus & { ok: boolean; error?: string }>;
     connect: (connectionString: string) => Promise<CloudDbStatus & { ok: boolean; error?: string }>;
     disconnect: () => Promise<{ ok: boolean; configured: false; error?: string }>;
-    push: (payload: CloudDbPayload) => Promise<{ ok: boolean; sent?: number; lastSyncAt?: string | null; error?: string }>;
+    push: (payload: CloudDbPayload) => Promise<{ ok: boolean; sent?: number; lastSyncAt?: string | null; lastStats?: CloudDbCompressionStats | null; error?: string }>;
     pull: (workspaceId: string) => Promise<{ ok: boolean; data?: CloudDbData; error?: string }>;
+  };
+  /** Encrypted OS credential storage for desktop "Save password" option. */
+  savedCredentials?: {
+    get: () => Promise<{ ok: boolean; accounts: Array<{ email: string; password: string; updatedAt: number }>; error?: string }>;
+    save: (input: { email: string; password: string }) => Promise<{ ok: boolean; error?: string }>;
+    clear: (email?: string) => Promise<{ ok: boolean; error?: string }>;
   };
   listBackups?: (business?: string) => Promise<Array<{ name: string; size: number; modifiedAt: string }>>;
   getUpdateStatus?: () => Promise<DesktopUpdateState>;

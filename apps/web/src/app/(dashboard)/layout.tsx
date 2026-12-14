@@ -1,15 +1,9 @@
-import * as React from 'react';
-import { DashboardShell } from '@/components/layout/dashboard-shell';
-import { AuthenticatedWorkspace } from '@/components/layout/authenticated-workspace';
+import { redirect } from 'next/navigation';
 
-export default function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <AuthenticatedWorkspace>
-      <DashboardShell>{children}</DashboardShell>
-    </AuthenticatedWorkspace>
-  );
+/**
+ * Web-based CRM dashboard is not implemented yet; route visitors directly
+ * to the live browser Offline POS workspace.
+ */
+export default function DashboardLayout() {
+  redirect('/web-offline');
 }

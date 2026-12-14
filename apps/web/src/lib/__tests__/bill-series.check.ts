@@ -33,4 +33,11 @@ for (const [last, next, april] of cases) {
   assert.equal(nextBillNumber(r.series, made, d('2027-04-01')), april, `${last} -> 1 April`);
 }
 assert.ok('error' in seriesFromLastBill('ABC'));
-console.log('ok  bill series: FY reset on 1 April, continues old formats');
+
+// Continuous numbering when resetOnApril1 is disabled vs enabled.
+const continuousSeries = { format: 'INV/{FY}/{N}', pad: 1, resetOnApril1: false };
+const fy26Bills = [{ number: 'INV/26-27/150', date: '2027-03-31T15:00:00' }];
+assert.equal(nextBillNumber(continuousSeries, fy26Bills, d('2027-04-01')), 'INV/27-28/151', 'continues across April 1 when resetOnApril1 is false');
+assert.equal(nextBillNumber({ ...continuousSeries, resetOnApril1: true }, fy26Bills, d('2027-04-01')), 'INV/27-28/1', 'resets to 1 on April 1 when resetOnApril1 is true');
+
+console.log('ok  bill series: FY reset on 1 April, continuous option, continues old formats');

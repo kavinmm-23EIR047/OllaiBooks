@@ -4,8 +4,9 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { forgetOfflineLogins, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, WifiOff } from 'lucide-react';
+import { forgetOfflineLogins, hasOfflineIdentity, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
+import { clearSavedLogin, loadSavedLogins, saveDeviceLogin, type SavedLoginAccount } from '@/lib/saved-credentials';
 import { isNativeApp } from '@/lib/native-app';
 import { DownloadAppGate } from '@/components/native/download-app-gate';
 
@@ -24,10 +25,13 @@ function LoginFormContent() {
   const [emailInput, setEmailInput] = React.useState('');
   const [passwordInput, setPasswordInput] = React.useState('');
   const [showPassword, setShowPassword] = React.useState(false);
+  const [savePassword, setSavePassword] = React.useState(true);
+  const [savedLogins, setSavedLogins] = React.useState<SavedLoginAccount[]>([]);
   const [nativeApp, setNativeApp] = React.useState(false);
   const [webOffline, setWebOffline] = React.useState(false);
   const [isOnline, setIsOnline] = React.useState(true);
   const lockReason = searchParams.get('reason');
+  const canOfflineSignIn = nativeApp && mode === 'login' && hasOfflineIdentity(emailInput);
   // New accounts are created on the website only (online). The app and any
   // offline screen show sign-in only.
   const canRegister = !nativeApp && isOnline;
@@ -44,7 +48,25 @@ function LoginFormContent() {
     update();
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+
+    let cancelled = false;
+    void loadSavedLogins().then((accounts) => {
+      if (cancelled) return;
+      setSavedLogins(accounts);
+      if (accounts.length > 0) {
+        setEmailInput((prev) => prev || accounts[0].email);
+        setPasswordInput((prev) => prev || accounts[0].password);
+        setSavePassword(true);
+      } else {
+        setSavePassword(native);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -56,6 +78,29 @@ function LoginFormContent() {
   React.useEffect(() => {
     if (!canRegister && mode === 'register') setMode('login');
   }, [canRegister, mode]);
+
+  async function completeOfflineLogin() {
+    await loginOffline(emailInput, passwordInput);
+    if (savePassword) await saveDeviceLogin(emailInput, passwordInput);
+    else await clearSavedLogin(emailInput);
+    router.replace('/offline-pos');
+  }
+
+  async function handleDirectOfflineLogin() {
+    setError('');
+    if (passwordInput.length < PASSWORD_MIN) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await completeOfflineLogin();
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not sign in offline.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -78,8 +123,7 @@ function LoginFormContent() {
         if (mode !== 'login') throw new Error('Create your account while connected to the internet.');
         // Browser = online only. Offline sign-in is available inside the installed app.
         if (!nativeApp) { setWebOffline(true); return; }
-        await loginOffline(emailInput, passwordInput);
-        router.replace('/offline-pos');
+        await completeOfflineLogin();
         return;
       }
 
@@ -88,18 +132,35 @@ function LoginFormContent() {
       let response: Response;
       try {
         const apiBase = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
-        response = await fetch(`${apiBase}/auth/${mode === 'login' ? 'login' : 'register'}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = nativeApp && controller ? window.setTimeout(() => controller.abort(), 8000) : null;
+        try {
+          response = await fetch(`${apiBase}/auth/${mode === 'login' ? 'login' : 'register'}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+        } finally {
+          if (timeoutId !== null) window.clearTimeout(timeoutId);
+        }
       } catch {
         if (mode !== 'login') throw new Error('Could not reach the billing API. Connect to the internet and try again.');
         if (!nativeApp) throw new Error('Can’t reach OlaiBooks right now. Check your internet connection and try again.');
-        await loginOffline(emailInput, passwordInput);
-        router.replace('/offline-pos');
+        await completeOfflineLogin();
         return;
       }
+
+      // If the API / local proxy returns 5xx (e.g. API unreachable while Windows Wi-Fi is on), fall back seamlessly to offline login inside the installed app.
+      if (mode === 'login' && nativeApp && response.status >= 500) {
+        try {
+          await completeOfflineLogin();
+          return;
+        } catch (offlineErr: any) {
+          throw new Error(offlineErr?.message || `The login service returned an error (${response.status}).`);
+        }
+      }
+
       const responseText = await response.text();
       let data: any;
       try {
@@ -144,11 +205,16 @@ function LoginFormContent() {
           workspace: activeWorkspace,
         });
       }
+      if (savePassword) {
+        await saveDeviceLogin(emailInput, passwordInput);
+      } else if (mode === 'login') {
+        await clearSavedLogin(emailInput);
+      }
       
-      // Respect safe internal ?next= route (e.g. /web-offline), otherwise open counter in native app or CRM in browser.
+      // Respect safe internal ?next= route (e.g. /web-offline), otherwise open counter POS.
       const nextParam = searchParams.get('next');
       const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
-      router.replace(safeNext || (nativeApp ? '/offline-pos' : '/dashboard'));
+      router.replace(safeNext || (nativeApp ? '/offline-pos' : '/web-offline'));
     } catch (reason: any) {
       setError(reason.message || 'Could not reach the billing API.');
     } finally {
@@ -199,17 +265,41 @@ function LoginFormContent() {
           </span>
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'login' ? (nativeApp ? 'Sign in to OlaiBooks' : 'Sign in to your CRM') : 'Create a business workspace'}
+          {mode === 'login' ? 'Sign in to OlaiBooks' : 'Start your 15-day free trial'}
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {mode === 'login'
-            ? (nativeApp ? 'Billing works with or without internet. Your bills sync when you’re online.' : 'Access your sales pipeline, autonomous billing & AI telephonic agents.')
-            : 'Create your business account with a business name, email, and password. Your administrator manages subscription access.'}
+            ? 'Billing works with or without internet. Your bills sync when you’re online.'
+            : 'Create your business account for a 15-day free trial of OlaiBooks Offline POS. Your administrator manages subscription access.'}
         </p>
       </div>
 
       {/* Auth Form */}
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} autoComplete="on" className="space-y-4">
+        {mode === 'login' && savedLogins.length > 1 && (
+          <div className="space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-500">Saved logins on this device</span>
+            <div className="flex flex-wrap gap-1.5">
+              {savedLogins.map((item) => {
+                const selected = item.email === emailInput.trim().toLowerCase();
+                return (
+                  <button
+                    key={item.email}
+                    type="button"
+                    onClick={() => { setEmailInput(item.email); setPasswordInput(item.password); setSavePassword(true); setError(''); }}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
+                      selected
+                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-300'
+                    }`}
+                  >
+                    {item.email}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {mode === 'register' && (
           <>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -233,7 +323,15 @@ function LoginFormContent() {
             type="email"
             required
             value={emailInput}
-            onChange={(e) => setEmailInput(e.target.value)}
+            onChange={(e) => {
+              const nextEmail = e.target.value;
+              setEmailInput(nextEmail);
+              const matched = savedLogins.find((s) => s.email === nextEmail.trim().toLowerCase());
+              if (matched && !passwordInput) {
+                setPasswordInput(matched.password);
+                setSavePassword(true);
+              }
+            }}
             autoComplete="email"
             placeholder="you@business.in"
             className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
@@ -282,6 +380,36 @@ function LoginFormContent() {
           </div>
         </div>
 
+        {mode === 'login' && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 select-none">
+              <input
+                type="checkbox"
+                checked={savePassword}
+                onChange={(e) => setSavePassword(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              <span>Save password on this device</span>
+            </label>
+            {savedLogins.some((s) => s.email === emailInput.trim().toLowerCase()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = emailInput.trim().toLowerCase();
+                  void clearSavedLogin(target).then(() => {
+                    setSavedLogins((prev) => prev.filter((s) => s.email !== target));
+                    setPasswordInput('');
+                    setSavePassword(false);
+                  });
+                }}
+                className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
+              >
+                Forget saved
+              </button>
+            )}
+          </div>
+        )}
+
         {error && (
           <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-medium text-rose-700 border border-rose-200">
             {error}
@@ -295,9 +423,21 @@ function LoginFormContent() {
           {busy
             ? 'Authenticating Workspace…'
             : mode === 'login'
-            ? (nativeApp ? 'Sign in' : 'Sign in to CRM Workspace')
-            : 'Create Workspace & Launch CRM'}
+            ? (nativeApp ? 'Sign in' : 'Sign in to Offline POS')
+            : 'Start 15-Day Free Trial'}
         </button>
+
+        {canOfflineSignIn && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDirectOfflineLogin()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Sign in offline (use saved device login)</span>
+          </button>
+        )}
       </form>
 
       {/* Switch Mode Toggle (website + online only; the app signs in only) */}
