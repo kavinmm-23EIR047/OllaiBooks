@@ -28,9 +28,9 @@ export function FaqSection() {
         'Yes, completely. OlaiBooks is built from the ground up for Indian GST as well as international VAT. It validates customer GSTINs, applies exact intra-state (CGST+SGST) or inter-state (IGST) rates, supports HSN/SAC item tags, and exports one-click audit reports formatted for GSTR-1 and GSTR-3B submissions.',
     },
     {
-      question: 'Can I connect Shopify, WooCommerce, or my custom payment gateways?',
+      question: 'Can I connect my own website orders, WooCommerce, or Shopify?',
       answer:
-        'Yes. OlaiBooks connects smoothly with your physical store POS and online website. When an order comes in, OlaiBooks immediately creates the GST invoice and updates your inventory automatically. We also integrate out of the box with Razorpay, BillDesk, Stripe, Cashfree, and UPI.',
+        'Yes. You can connect your own custom website, WooCommerce, or Shopify store securely and easily using signed API credentials. Online website orders land straight inside your OlaiBooks POS Orders tab so you can print bills and update stock in one click.',
     },
     {
       question: 'Can I test OlaiBooks before paying?',
@@ -41,7 +41,7 @@ export function FaqSection() {
 
   return (
     <section id="faq" className="py-20 bg-white border-t border-slate-200/80 dark:bg-slate-900 dark:border-slate-800">
-      <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Section Header */}
         <div className="text-center">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
@@ -52,12 +52,12 @@ export function FaqSection() {
             Frequently Asked Questions
           </h2>
           <p className="mt-4 text-base text-slate-600 dark:text-slate-300">
-            Everything you need to know about OlaiBooks's speed, CRM workflow, and automated collections.
+            Everything you need to know about OlaiBooks Offline POS, 15-day trial, pricing, and Setting Cloud sync.
           </p>
         </div>
 
         {/* FAQ Accordion */}
-        <div className="mt-12 space-y-4">
+        <div className="mt-12 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           {faqs.map((faq, index) => {
             const isOpen = openIndex === index;
             return (

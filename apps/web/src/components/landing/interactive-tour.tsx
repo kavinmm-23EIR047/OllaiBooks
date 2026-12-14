@@ -79,12 +79,12 @@ const FEATURE_CARDS: FeatureCardData[] = [
   },
   {
     id: 'copilot',
-    category: 'FRIENDLY 24/7 HELPER',
-    title: 'Your Tireless AI Business Co-Pilot',
+    category: 'CUSTOMIZED FOR EVERY BUSINESS',
+    title: 'Tailored POS for Bakeries, Boutiques & Restaurants',
     humanStory:
-      'Think of it as having your most organized assistant on duty 24 hours a day. It tracks customer orders, answers billing questions warmly, and sends polite courtesy reminders before dues so you never chase payments manually.',
+      'Every shop bills differently. From OlaiBooks Admin, switch presets in seconds — enable KOT & Tables for cafes, measurement notes & trial dates for boutiques, or barcode retail for supermarkets.',
     imageSrc: '/illustrations/hero-ai-robot-mascot.png',
-    imageAlt: 'OlaiBooks Autonomous AI Assistant Robot Mascot',
+    imageAlt: 'OlaiBooks Custom Business Store Presets',
     themeColor: {
       badgeBg: 'bg-emerald-100 dark:bg-emerald-950',
       badgeText: 'text-emerald-700 dark:text-emerald-300',
@@ -93,19 +93,19 @@ const FEATURE_CARDS: FeatureCardData[] = [
       glow: 'shadow-emerald-500/10',
     },
     metrics: {
-      stat: '15+ Hours',
-      label: 'Saved on Weekly Billing Chores',
+      stat: '8+ Presets',
+      label: 'Per-Client Modules & Categories',
     },
     benefits: [
-      'Courteous, natural customer reminders that preserve friendships & trust',
-      'Syncs online orders, counter bills, and inventory automatically',
-      'Always on duty — no customer bill or inquiry is ever forgotten',
+      'Toggle Billing, Orders, Purchases, Stock, Preorders & GST per store',
+      'Add, remove, or hide product categories cleanly from Admin',
+      'Changes apply automatically on the store counter next sign-in',
     ],
     statusPill: {
-      activeText: 'Friendly Assistant Active',
-      subText: '12 Customer Follow-ups Handled Today',
+      activeText: 'Multi-Category Store Ready',
+      subText: 'Bakery · Boutique · Restaurant · Retail',
     },
-    ctaText: 'Meet Your Business Co-Pilot',
+    ctaText: 'Start 15-Day Free Trial',
     ctaHref: '/login?mode=register',
   },
   {
@@ -180,7 +180,7 @@ export function InteractiveTour() {
       id="interactive-tour"
       className="py-20 sm:py-24 bg-gradient-to-b from-white via-slate-50 to-white dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 border-t border-slate-200/80 dark:border-slate-800"
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Section Header */}
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50/90 px-3.5 py-1 text-xs font-bold text-blue-700 shadow-xs dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">

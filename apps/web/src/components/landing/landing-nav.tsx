@@ -35,7 +35,7 @@ export function LandingNav() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Brand Logo & Wordmark */}
         <Link href="/" className="group flex min-w-0 items-center gap-2.5 flex-shrink-0">
           <BrandLogo className="h-9 w-9 transition-transform group-hover:scale-105" />

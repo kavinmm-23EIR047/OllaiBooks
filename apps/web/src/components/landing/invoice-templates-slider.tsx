@@ -221,7 +221,7 @@ export function InvoiceTemplatesSlider() {
       <div className="absolute top-1/2 left-0 w-96 h-96 bg-blue-500/5 blur-3xl rounded-full pointer-events-none" />
       <div className="absolute bottom-0 right-0 w-96 h-96 bg-sky-500/5 blur-3xl rounded-full pointer-events-none" />
 
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
+      <div className="relative w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Section Header */}
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50/90 px-3.5 py-1 text-xs font-bold text-blue-700 shadow-xs dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">

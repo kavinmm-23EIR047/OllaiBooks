@@ -17,6 +17,7 @@ export function PricingSection() {
       features: [
         'Full Offline POS access for 15 days (Windows, Android & Web)',
         'Fast GST billing, thermal & A4 PDF receipts, UPI QR',
+        'Connect your own website orders securely & easily',
         'Custom business setup (Bakery, Boutique, Restaurant, Salon & more)',
         'Product categories, stock tracking, purchases & monthly reports',
         'Local backup exports + optional Setting Cloud Postgres sync',
@@ -38,6 +39,7 @@ export function PricingSection() {
         '₹7,000 one-time Offline POS software & store counter setup',
         '₹1,200 / month maintenance & continuous app updates',
         'Unlimited local bills — works smoothly even without internet',
+        'Connect your own website orders securely (API, WooCommerce, Shopify)',
         'Compressed encrypted sync & restore with your own Setting Cloud DB',
         'Store-wise category & module customization managed via Admin',
         'Priority WhatsApp & remote support across Windows & Android',
@@ -50,7 +52,7 @@ export function PricingSection() {
 
   return (
     <section id="pricing" className="py-20 bg-slate-50 dark:bg-slate-950">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
             <Sparkles className="h-3.5 w-3.5 text-blue-600" />
@@ -64,7 +66,7 @@ export function PricingSection() {
           </p>
         </div>
 
-        <div className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch max-w-4xl mx-auto">
+        <div className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch w-full">
           {plans.map((plan) => {
             const Icon = plan.icon;
             return (

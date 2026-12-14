@@ -281,7 +281,9 @@ export interface Shop {
   appScrollbar?: 'theme' | 'grey' | 'hidden';
   /** Number of tables on the floor (restaurant mode). */
   tableCount?: number;
-  /** 'auto': bills + workspace copy sync whenever online. 'manual': device only until "Sync & back up now". */
+  /** Storage choice: 'local' keeps everything on this device only; 'cloud' mirrors compressed data to Setting Cloud. */
+  cloudStorage?: 'local' | 'cloud';
+  /** 'auto': compressed copy syncs automatically whenever online. 'manual': device only until "Sync now". */
   cloudSync?: 'auto' | 'manual';
   /** Bill number format; restarts at 1 every 1 April. Default INV/{FY}/{N}. */
   billSeries?: BillSeries;
@@ -1458,15 +1460,24 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     }));
     return Array.from(totals.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
   }, [dashSales]);
-  const cloudAuto = Boolean(cloudDb?.configured);
-  const pendingSales = React.useMemo(() => (cloudDb?.configured ? sales.filter(sale => sale.sync === 'pending') : []), [cloudDb?.configured, sales]);
+  const storageChoice: 'local' | 'cloud' = shop.cloudStorage ?? (cloudDb?.configured ? 'cloud' : 'local');
+  const syncMode: 'manual' | 'auto' = shop.cloudSync === 'auto' ? 'auto' : 'manual';
+  const cloudActive = storageChoice === 'cloud' && Boolean(cloudDb?.configured);
+  const cloudAuto = cloudActive && syncMode === 'auto';
+  const pendingSales = React.useMemo(() => (cloudActive ? sales.filter(sale => sale.sync === 'pending') : []), [cloudActive, sales]);
   const pendingCount = pendingSales.length;
   const pushToOwnDatabaseRef = React.useRef<(manual?: boolean) => Promise<boolean>>(async () => false);
   const syncPendingSales = React.useCallback(async (manual = false) => {
     if (syncingSales || !online || !ready || loadedTenantId !== activeTenantId) return;
+    if (storageChoice === 'local') {
+      if (manual) {
+        notify('info', 'Local device only mode', 'Your data stays strictly on this device. Switch to Local + Cloud in Backup & Help if you want to store a copy in Setting Cloud.');
+      }
+      return;
+    }
     if (!cloudDb?.configured) {
       if (manual) {
-        notify('info', 'Local-only mode', 'Main cloud stores login & subscription only. Connect your own Postgres database in Settings or Backup & Help to sync sales & reports.');
+        notify('info', 'Setting Cloud not connected', 'Main cloud stores login & subscription only. Connect your own Postgres database in Settings or Backup & Help to sync sales & reports.');
       }
       return;
     }
@@ -1482,14 +1493,23 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     } finally {
       setSyncingSales(false);
     }
-  }, [syncingSales, online, ready, loadedTenantId, activeTenantId, cloudDb?.configured, notify]);
+  }, [syncingSales, online, ready, loadedTenantId, activeTenantId, storageChoice, cloudDb?.configured, notify]);
 
   /** User clicked "Sync" — syncs only to Setting Cloud (client's own Postgres). */
   const requestSync = () => {
+    if (storageChoice === 'local') {
+      notify(
+        'info',
+        'Local device only mode',
+        'All sales, invoices & reports stay strictly on this device. Switch to Local + Cloud in Backup & Help if you want cloud sync.',
+        { duration: 7000, action: { label: 'Open Cloud Settings', onClick: () => { setTab('help'); setHelpTab('backup'); } } },
+      );
+      return;
+    }
     if (!cloudDb?.configured) {
       notify(
         'info',
-        'Local device only · Setting Cloud not connected',
+        'Setting Cloud not connected',
         'Main cloud only stores your account & subscription. Connect your own Postgres database in Backup & Help or Settings → Tax & Excel to store sales, invoices & reports in the cloud.',
         { duration: 8000, action: { label: 'Open Cloud DB', onClick: () => { setTab('help'); setHelpTab('backup'); } } },
       );
@@ -2953,6 +2973,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
   };
   const pushToOwnDatabase = React.useCallback(async (manual = false): Promise<boolean> => {
+    if (storageChoice === 'local') {
+      if (manual) notify('info', 'Local device only mode', 'Switch to Local + Cloud in Backup & Help to upload to Setting Cloud.');
+      return false;
+    }
     const api = getDesktopBridge()?.cloudDb;
     if (!api) return false;
     if (manual) setCloudDbBusy('sync');
@@ -3023,7 +3047,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     } finally {
       if (manual) setCloudDbBusy('idle');
     }
-  }, [cloudDbWorkspaceId, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
+  }, [cloudDbWorkspaceId, storageChoice, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
   pushToOwnDatabaseRef.current = pushToOwnDatabase;
 
   const exportBackup = async (options?: { silent?: boolean }) => {
@@ -3054,7 +3078,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           }
         } catch { /* the ZIP backup above is the source of truth */ }
       }
-      if (cloudDb?.configured) void pushToOwnDatabase();
+      if (cloudAuto) void pushToOwnDatabase();
       if (!options?.silent) {
         recordAudit('backup.exported', `Local ZIP backup saved (${sales.length} bills, ${products.length} products)`);
         notify('success', 'Backup saved', result.path, { duration: 8000, action: { label: 'Open folder', onClick: () => { void bridge.openFolder('backups', shop.name); } } });
@@ -3395,22 +3419,22 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     void api.status().then((st) => { if (st.ok) setCloudDb(st); });
   }, []);
 
-  // Internet back after a failed sync: retry, even if nothing changed since.
+  // Internet back after a failed sync: retry only when Local + Cloud + Automatic sync are active.
   const pushRef = React.useRef<() => void>(() => {});
-  pushRef.current = () => { if (cloudDb?.configured && cloudDb.lastError) void pushToOwnDatabase(); };
+  pushRef.current = () => { if (cloudAuto && cloudDb?.lastError) void pushToOwnDatabase(); };
   React.useEffect(() => {
     const onOnline = () => pushRef.current();
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, []);
 
-  // Auto-sync changed workspace data (compressed) to separate Postgres database
+  // Auto-sync changed workspace data (compressed) only when Local + Cloud AND Automatic sync are enabled
   React.useEffect(() => {
-    if (!cloudDb?.configured || !online || !ready || loadedTenantId !== activeTenantId) return;
+    if (!cloudAuto || !online || !ready || loadedTenantId !== activeTenantId) return;
     if (!sales.length && !products.length && !purchases.length && !inventory.length) return;
     const timer = window.setTimeout(() => { void pushToOwnDatabase(false); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [cloudDb?.configured, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length]);
+  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length]);
 
   const connectOwnDatabase = async () => {
     const api = getDesktopBridge()?.cloudDb;
@@ -3421,9 +3445,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       if (!result.ok) { notify('error', 'Could not connect', result.error || 'Check the connection string.'); return; }
       setCloudDb(result);
       setCloudDbInput('');
+      setShop((prev) => ({ ...prev, cloudStorage: 'cloud', cloudSync: prev.cloudSync || 'manual' }));
       recordAudit('settings.updated', `Cloud database connected (${result.host})`);
-      notify('success', 'Database connected', `${result.host} · compressing & syncing your data now…`);
-      await pushToOwnDatabase(true);
+      if (syncMode === 'auto') {
+        notify('success', 'Database connected', `${result.host} · compressing & syncing your data now…`);
+        await pushToOwnDatabase(true);
+      } else {
+        notify('success', 'Database connected (Manual sync)', `${result.host} · click "Sync now" whenever you want to upload.`);
+      }
     } catch (error) {
       notify('error', 'Could not connect', error instanceof Error ? error.message : 'Check the connection string.');
     } finally {
@@ -3468,25 +3497,132 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     <div className="pos-data-card pos-help-card">
       <div className="pos-data-heading">
         <div>
-          <h2>Your own cloud database (Compressed)</h2>
-          <span>Optional · Neon, Supabase or any Postgres · gzip-compressed for free tier</span>
+          <h2>Storage &amp; Setting Cloud sync</h2>
+          <span>Choose Local only or Local + Cloud, and Manual vs Automatic sync</span>
         </div>
         <Database size={20} />
       </div>
-      {!getDesktopBridge()?.cloudDb ? (
-        <p className="pos-help-note">Available in the OlaiBooks Windows / Mac app. Billing here stays on this device.</p>
+
+      {/* Step 1: Local only vs Local + Cloud */}
+      <div className="mb-3">
+        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Where to store sales, bills &amp; reports</div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShop((prev) => ({ ...prev, cloudStorage: 'local' }));
+              recordAudit('settings.updated', 'Storage mode set to Local device only');
+              notify('success', 'Local device only', 'Sales, bills & reports stay strictly on this device.');
+            }}
+            className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+              storageChoice === 'local'
+                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <b className="text-xs text-slate-900">Local device only</b>
+              {storageChoice === 'local' && <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
+            </div>
+            <span className="mt-1 text-[11px] text-slate-600">Recommended if you don&apos;t need cloud storage. Nothing leaves this computer.</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShop((prev) => ({ ...prev, cloudStorage: 'cloud', cloudSync: prev.cloudSync || 'manual' }));
+              recordAudit('settings.updated', 'Storage mode set to Local + Setting Cloud');
+              notify('success', 'Local + Cloud enabled', cloudDb?.configured ? `Sync mode: ${syncMode === 'auto' ? 'Automatic' : 'Manual'}.` : 'Connect your Postgres string below to sync to your own cloud.');
+            }}
+            className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+              storageChoice === 'cloud'
+                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <b className="text-xs text-slate-900">Local + Cloud (Setting Cloud)</b>
+              {storageChoice === 'cloud' && <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
+            </div>
+            <span className="mt-1 text-[11px] text-slate-600">Saves on this device AND keeps a gzip-compressed copy in your own Postgres DB.</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Step 2: Manual vs Automatic sync (visible when Local + Cloud selected) */}
+      {storageChoice === 'cloud' && (
+        <div className="mb-3">
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">2. When should it sync to Setting Cloud?</div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShop((prev) => ({ ...prev, cloudSync: 'manual' }));
+                recordAudit('settings.updated', 'Setting Cloud sync set to Manual');
+                notify('success', 'Manual sync active', 'No automatic background sync. Click "Sync now" whenever you want to upload.');
+              }}
+              className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                syncMode === 'manual'
+                  ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <b className="text-xs text-slate-900">Manual sync</b>
+                {syncMode === 'manual' && <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Selected</span>}
+              </div>
+              <span className="mt-1 text-[11px] text-slate-600">Syncs ONLY when you press &ldquo;Sync now&rdquo;. Zero automatic background usage.</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShop((prev) => ({ ...prev, cloudSync: 'auto' }));
+                recordAudit('settings.updated', 'Setting Cloud sync set to Automatic');
+                notify('success', 'Automatic sync enabled', 'New changes compress & sync automatically whenever online.');
+              }}
+              className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                syncMode === 'auto'
+                  ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <b className="text-xs text-slate-900">Automatic sync</b>
+                {syncMode === 'auto' && <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Selected</span>}
+              </div>
+              <span className="mt-1 text-[11px] text-slate-600">Compresses and syncs automatically whenever this device is online.</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {storageChoice === 'local' ? (
+        <div className="pos-backup-status ok">
+          <ShieldCheck size={18} />
+          <div>
+            <b>Local device only · Cloud sync is OFF</b>
+            <span>
+              {cloudDb?.configured
+                ? `Your Postgres (${cloudDb.host}) is saved but paused. Nothing is uploaded while Local device only is selected.`
+                : 'Sales, bills, products & reports are stored only on this computer. Choose Local + Cloud above if you ever want cloud storage.'}
+            </span>
+          </div>
+        </div>
+      ) : !getDesktopBridge()?.cloudDb ? (
+        <p className="pos-help-note">Setting Cloud Postgres sync is available in the OlaiBooks Windows / Mac desktop app. Browser billing stays on this device.</p>
       ) : cloudDb?.configured ? (
         <>
           <div className={`pos-backup-status ${cloudDb.lastError ? 'warn' : 'ok'}`}>
             {cloudDb.lastError ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
             <div>
-              <b>Connected · {cloudDb.host} / {cloudDb.database}</b>
+              <b>Connected · {cloudDb.host} / {cloudDb.database} ({syncMode === 'auto' ? 'Automatic' : 'Manual'})</b>
               <span>
                 {cloudDb.lastError
                   ? `Last sync failed: ${cloudDb.lastError}`
                   : cloudDb.lastSyncAt
-                    ? `Last synced ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · syncs automatically after changes`
-                    : 'Not synced yet'}
+                    ? `Last synced ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${syncMode === 'auto' ? 'syncs automatically after changes' : 'manual sync mode (click Sync now to update)'}`
+                    : syncMode === 'manual' ? 'Manual sync mode · click Sync now when ready' : 'Not synced yet'}
                 {cloudDb.lastStats && cloudDb.lastStats.rawBytes > 0
                   ? ` · Compressed ${formatBytesShort(cloudDb.lastStats.rawBytes)} → ${formatBytesShort(cloudDb.lastStats.compressedBytes)} (${cloudDb.lastStats.savedPercent}% saved)`
                   : ''}
@@ -3511,7 +3647,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         </>
       ) : (
         <>
-          <p className="pos-help-note">Not connected · your data stays on this computer only. Paste a Neon, Supabase, or Postgres connection string to store compressed backups in your own free-tier cloud database.</p>
+          <p className="pos-help-note">Paste a Neon, Supabase, or Postgres connection string below to store compressed backups in your own free-tier cloud database.</p>
           <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void connectOwnDatabase(); }}>
             <input
               type="password"
@@ -3536,13 +3672,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     </div>
   );
 
-  // New or reset device: if Setting Cloud is connected and this device is empty, bring Setting Cloud data back automatically.
+  // New or reset device: if Local + Cloud is enabled and this device is empty, bring Setting Cloud data back automatically.
   const autoRestoreTried = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!cloudDb?.configured || !online || !ready || loadedTenantId !== activeTenantId || autoRestoreTried.current === activeTenantId) return;
+    if (!cloudActive || !online || !ready || loadedTenantId !== activeTenantId || autoRestoreTried.current === activeTenantId) return;
     autoRestoreTried.current = activeTenantId;
     if (!products.length && !sales.length) void restoreFromCloud(true);
-  }, [cloudDb?.configured, online, ready, loadedTenantId, activeTenantId, products.length, sales.length, restoreFromCloud]);
+  }, [cloudActive, online, ready, loadedTenantId, activeTenantId, products.length, sales.length, restoreFromCloud]);
 
   const currentResetOnApril1 = shop.billSeries?.resetOnApril1 !== false;
   React.useEffect(() => {
@@ -3931,18 +4067,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           <button
             type="button"
             onClick={requestSync}
-            className={`pos-connection ${!online ? 'disconnected' : !cloudDb?.configured ? 'connected' : pendingCount || syncingSales ? 'pending' : 'connected'}`}
+            className={`pos-connection ${!online ? 'disconnected' : !cloudActive ? 'connected' : pendingCount || syncingSales ? 'pending' : 'connected'}`}
             title={
               !online
                 ? 'Offline mode — bills are saved locally on this device'
-                : !cloudDb?.configured
-                  ? 'Local-only mode · Main cloud holds login & subscription only. Connect your own Postgres in Settings for cloud backup.'
-                  : 'Click to sync compressed sales, invoices & reports to your Setting Cloud database'
+                : storageChoice === 'local'
+                  ? 'Local device only · Nothing is uploaded to the cloud. Switch to Local + Cloud in Backup & Help if needed.'
+                  : !cloudDb?.configured
+                    ? 'Setting Cloud not connected yet. Open Backup & Help to paste your Postgres URL.'
+                    : `Click to sync compressed sales, invoices & reports to Setting Cloud (${syncMode === 'auto' ? 'Automatic' : 'Manual'})`
             }
           >
             {!online ? (
               <WifiOff size={15} />
-            ) : !cloudDb?.configured ? (
+            ) : !cloudActive ? (
               <ShieldCheck size={15} />
             ) : syncingSales || cloudDbBusy === 'sync' ? (
               <RefreshCw size={15} className="animate-spin" />
@@ -3954,15 +4092,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             <span>
               {!online
                 ? 'Offline · Saved on device'
-                : !cloudDb?.configured
-                  ? 'Online · Local Vault'
-                  : syncingSales || cloudDbBusy === 'sync'
-                    ? 'Setting Cloud · Syncing…'
-                    : pendingCount
-                      ? 'Setting Cloud · Pending'
-                      : 'Setting Cloud · Synced'}
+                : storageChoice === 'local'
+                  ? 'Online · Local Only'
+                  : !cloudDb?.configured
+                    ? 'Local + Cloud · Setup'
+                    : syncingSales || cloudDbBusy === 'sync'
+                      ? 'Setting Cloud · Syncing…'
+                      : pendingCount
+                        ? `Setting Cloud (${syncMode === 'auto' ? 'Auto' : 'Manual'})`
+                        : `Setting Cloud · ${syncMode === 'auto' ? 'Auto Synced' : 'Manual'}`}
             </span>
-            {cloudDb?.configured && pendingCount > 0 && <i className="pos-connection-count">{pendingCount}</i>}
+            {cloudActive && pendingCount > 0 && <i className="pos-connection-count">{pendingCount}</i>}
           </button>
 
           <div className="pos-date">
@@ -4124,20 +4264,24 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     ? 'Compressing & syncing to your Setting Cloud…'
                     : cloudDb?.lastError || cloudBackupError
                       ? 'Setting Cloud needs attention'
-                      : !cloudDb?.configured
-                        ? 'Local-only mode · Main cloud stores login & subscription only'
-                        : cloudDb.lastSyncAt
-                          ? `Setting Cloud synced: ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-                          : 'Setting Cloud connected · ready to sync'}
+                      : storageChoice === 'local'
+                        ? 'Local device only · Cloud storage is turned off'
+                        : !cloudDb?.configured
+                          ? 'Local + Cloud selected · connect your Postgres below'
+                          : cloudDb.lastSyncAt
+                            ? `Setting Cloud (${syncMode === 'auto' ? 'Auto' : 'Manual'}): ${new Date(cloudDb.lastSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+                            : `Setting Cloud connected (${syncMode === 'auto' ? 'Automatic' : 'Manual'})`}
                 </b>
                 <span>
-                  {cloudDb?.lastError || cloudBackupError || (!cloudDb?.configured
-                    ? 'Sales, invoices & reports stay on this device. Connect your own Postgres in Settings or Backup & Help if you want compressed cloud storage.'
-                    : !online
-                      ? 'You’re offline. New changes stay safe on this device and sync to your Setting Cloud when online.'
-                      : pendingCount
-                        ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} waiting to sync to your Setting Cloud.`
-                        : 'All sales, invoices & reports are stored compressed in your own Setting Cloud database.')}
+                  {cloudDb?.lastError || cloudBackupError || (storageChoice === 'local'
+                    ? 'Sales, invoices & reports stay strictly on this device. Switch to Local + Cloud in Cloud settings if needed.'
+                    : !cloudDb?.configured
+                      ? 'Connect your own Postgres in Settings or Backup & Help to store compressed cloud backups.'
+                      : !online
+                        ? 'You’re offline. New changes stay safe on this device.'
+                        : pendingCount
+                          ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} ready to sync (${syncMode === 'auto' ? 'syncs automatically' : 'manual mode — click Sync now'}).`
+                          : 'All sales, invoices & reports are stored compressed in your own Setting Cloud database.')}
                 </span>
               </div>
               <button type="button" className="pos-secondary-action" onClick={() => { setTab('help'); setHelpTab('backup'); }}>Cloud settings</button>
@@ -5600,7 +5744,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 </div>
                 <ul className="pos-help-list">
                   <li>Keep one copy <b>off this laptop</b> — a pen drive or Google Drive — every week.</li>
-                  <li>{(shop.cloudSync ?? 'manual') === 'auto' ? 'Cloud sync is enabled for this workspace.' : 'Cloud sync is off. Enable it in settings only if you want a cloud copy.'}</li>
+                  <li>{cloudActive ? `Local + Cloud active (${syncMode === 'auto' ? 'Automatic sync' : 'Manual sync — click Sync now when ready'}).` : 'Local device only — zero sales data sent to the cloud.'}</li>
                   <li>To move to a new laptop: install the app, sign in online, then <b>Restore backup</b> in Store &amp; Tax Setup.</li>
                 </ul>
                 <button type="button" className="pos-primary-action mt-3" onClick={() => void exportBackup()}><ArrowDownToLine size={14} /> Back up now</button>
@@ -5612,7 +5756,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 <div className="pos-backup-status ok">
                   <CheckCircle2 size={18} />
                   <div>
-                    <b>{cloudDb?.configured ? `Setting Cloud active · ${cloudDb.host} / ${cloudDb.database}` : 'Local-only storage · zero sales uploaded to main cloud'}</b>
+                    <b>{cloudActive ? `Setting Cloud active (${syncMode === 'auto' ? 'Automatic' : 'Manual'}) · ${cloudDb?.host} / ${cloudDb?.database}` : 'Local-only storage · zero sales uploaded to cloud'}</b>
                     <span>
                       Main OlaiBooks server stores only your client tenant ID, email, password &amp; subscription. All sales, invoices, reports, products, purchases &amp; stock stay on this device and sync only to your Setting Cloud Postgres below.
                     </span>
@@ -6499,7 +6643,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             OlaiBooks POS · {shop.name}
           </span>
           <span>
-            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {cloudDb?.configured ? (pendingCount ? `${pendingCount} to sync (Setting Cloud)` : 'Setting Cloud synced') : 'Local only'}
+            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {cloudActive ? (pendingCount ? `${pendingCount} to sync (${syncMode === 'auto' ? 'Auto' : 'Manual'})` : `Setting Cloud (${syncMode === 'auto' ? 'Auto' : 'Manual'})`) : 'Local only'}
           </span>
         </footer>
       </section>

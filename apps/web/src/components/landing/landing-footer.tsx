@@ -8,7 +8,7 @@ import { ShieldCheck } from 'lucide-react';
 export function LandingFooter() {
   return (
     <footer className="border-t border-slate-200 bg-slate-900 text-slate-400 dark:border-slate-800">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="w-full px-4 py-12 sm:px-6 lg:px-10 xl:px-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-8">
           {/* Brand Info & Heritage Quotes */}
           <div className="sm:col-span-2 space-y-3.5">
