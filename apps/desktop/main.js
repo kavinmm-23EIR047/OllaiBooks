@@ -636,7 +636,7 @@ function waitForServer(url, timeoutMs = 30000) {
       request.setTimeout(1500, () => request.destroy());
       request.on('error', () => {
         if (Date.now() - startedAt >= timeoutMs) reject(new Error('The bundled offline POS server did not start.'));
-        else setTimeout(check, 300);
+        else setTimeout(check, 80);
       });
     };
     check();
@@ -644,7 +644,7 @@ function waitForServer(url, timeoutMs = 30000) {
 }
 
 async function getPosUrl() {
-  if (!app.isPackaged) return process.env.POS_URL || 'http://localhost:3000/offline-pos';
+  if (!app.isPackaged) return process.env.POS_URL || 'http://localhost:3000/login?next=%2Foffline-pos';
   if (posUrlPromise) return posUrlPromise;
 
   posUrlPromise = (async () => {
@@ -666,9 +666,9 @@ async function getPosUrl() {
       if (code && app.isReady()) console.error(`Offline POS server exited with code ${code}.`);
     });
 
-    const localUrl = `http://127.0.0.1:${POS_PORT}/offline-pos`;
-    await waitForServer(localUrl);
-    return localUrl;
+    const loginUrl = `http://127.0.0.1:${POS_PORT}/login?next=%2Foffline-pos`;
+    await waitForServer(loginUrl);
+    return loginUrl;
   })();
   return posUrlPromise;
 }
@@ -680,7 +680,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 700,
     title: 'OlaiBooks',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#f8fafc',
     autoHideMenuBar: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -713,7 +713,17 @@ function createWindow() {
     void mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
   });
 
-  getPosUrl().then((targetUrl) => mainWindow && mainWindow.loadURL(targetUrl)).catch((err) => {
+  void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
+      <!DOCTYPE html>
+      <html>
+      <head><title>OlaiBooks</title>
+      <style>body{background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center}.spin{width:28px;height:28px;border:3px solid #cbd5e1;border-top-color:#0066ff;border-radius:50%;animation:r .7s linear infinite;margin:0 auto 12px}@keyframes r{to{transform:rotate(360deg)}}p{margin:6px 0 0;color:#64748b;font-size:13px}</style>
+      </head>
+      <body><div><div class="spin"></div><b>OlaiBooks</b><p>Starting billing workspace…</p></div></body>
+      </html>
+    `)}`);
+
+  getPosUrl().then((targetUrl) => mainWindow && !mainWindow.isDestroyed() && mainWindow.loadURL(targetUrl)).catch((err) => {
     console.error('Could not start the offline POS.', err.message);
     if (!mainWindow) return;
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
@@ -832,6 +842,7 @@ function registerPermissionHandlers() {
 
 app.whenReady().then(() => {
   if (!hasAppLock) return;
+  if (app.isPackaged) void getPosUrl().catch(() => undefined);
   registerPermissionHandlers();
   registerFileHandlers();
   registerUpdateHandlers();
