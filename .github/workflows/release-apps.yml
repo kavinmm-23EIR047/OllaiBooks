@@ -18,6 +18,10 @@ on:
       - '.github/workflows/release-apps.yml'
   workflow_dispatch:
     inputs:
+      build_macos:
+        description: 'Also build the macOS DMG/ZIP'
+        type: boolean
+        default: false
       build_ios:
         description: 'Also build the (unsigned) iOS IPA'
         type: boolean
@@ -91,6 +95,7 @@ jobs:
           retention-days: 1
 
   build-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_macos
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -274,7 +279,7 @@ jobs:
   # uses); macOS / Android / iOS files are added when their builds succeed.
   publish-release:
     needs: [build-windows, build-macos, build-android, build-ios]
-    if: ${{ !cancelled() && needs.build-windows.result == 'success' }}
+    if: ${{ !cancelled() && (needs.build-windows.result == 'success' || needs.build-android.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
