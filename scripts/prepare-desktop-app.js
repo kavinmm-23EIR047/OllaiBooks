@@ -49,7 +49,7 @@ const NEXT_BUILD_ONLY_SUBPATHS = [
 const DESKTOP_UNUSED_PUBLIC = ['illustrations', 'sample-pos-products.csv'];
 const JUNK_DIRS = new Set(['test', 'tests', '__tests__', 'docs', 'example', 'examples']);
 const JUNK_FILE_RE = /\.(?:map|d\.ts|d\.mts|md|markdown)$/i;
-const JUNK_BASENAME_RE = /^(?:README|CHANGELOG|HISTORY|LICEN[CS]E)(?:\..+)?$/i;
+const JUNK_BASENAME_RE = /^(?:README|CHANGELOG|HISTORY|LICEN[CS]E)(?:\.(?:txt|md|markdown))?$/i;
 
 function copyDirectory(source, destination) {
   if (!fs.existsSync(source)) throw new Error(`Required build output was not found: ${source}`);
@@ -178,6 +178,5 @@ function ensureDesktopRuntimeDeps() {
 }
 
 ensureDesktopRuntimeDeps();
-pruneJunkTree(path.join(desktopDir, 'node_modules'), true);
 console.log(`Bundled offline POS server at ${packagedServerDir}`);
 console.log(`Trimmed ${(before / 1048576).toFixed(1)} MB → ${(after / 1048576).toFixed(1)} MB`);
