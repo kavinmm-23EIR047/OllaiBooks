@@ -40,6 +40,7 @@ export interface CloudDbData {
   products: any[];
   purchases: any[];
   stock: any[];
+  website_orders?: any[];
 }
 
 export interface CloudDbPayload {
@@ -49,7 +50,9 @@ export interface CloudDbPayload {
   products: unknown[];
   purchases: unknown[];
   stock: unknown[];
+  website_orders?: unknown[];
   deletedProductIds: string[];
+  deletedWebsiteOrderIds?: string[];
 }
 
 export interface DesktopUpdateState {

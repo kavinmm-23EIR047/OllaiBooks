@@ -1,15 +1,20 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { AutomationsService } from '../automations/automations.service';
-import { generateInvoiceFromOrderTx } from './order-invoice.helper';
 
 @Injectable()
 export class OrdersService {
-  constructor(
-    private readonly prisma: PrismaService,
-    @Optional() private readonly automations?: AutomationsService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
+
+  private attachCustomerAndInvoice<T extends { rawPayload?: any; customerName?: string | null; customerEmail?: string | null; customerPhone?: string | null }>(order: T) {
+    const rawCustomer = order.rawPayload && typeof order.rawPayload === 'object' ? (order.rawPayload as any).customer : undefined;
+    const customer = rawCustomer || {
+      name: order.customerName || 'Website customer',
+      email: order.customerEmail || undefined,
+      phone: order.customerPhone || undefined,
+    };
+    return { ...order, customer, invoice: null };
+  }
 
   async listOrders(tenantId: string, filter: any = {}) {
     const page = Math.max(1, Number.parseInt(String(filter?.page ?? '1'), 10) || 1);
@@ -22,42 +27,38 @@ export class OrdersService {
     if (search) {
       where.OR = [
         { orderNumber: { contains: search, mode: 'insensitive' } },
-        { customer: { name: { contains: search, mode: 'insensitive' } } },
+        { customerName: { contains: search, mode: 'insensitive' } },
       ];
     }
 
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       this.prisma.order.findMany({
         where,
         skip,
         take: limit,
         orderBy: { orderDate: 'desc' },
         include: {
-          customer: true,
-          items: { include: { product: { select: { hsnCode: true } } } },
+          items: true,
           website: true,
-          invoice: true,
         },
       }),
       this.prisma.order.count({ where }),
     ]);
 
-    return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+    return { items: rows.map((row) => this.attachCustomerAndInvoice(row)), total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
   async getOrderById(tenantId: string, id: string) {
     const order = await this.prisma.order.findFirst({
       where: { id, tenantId },
       include: {
-        customer: true,
-        items: { include: { product: { select: { hsnCode: true } } } },
+        items: true,
         website: true,
-        invoice: true,
       },
     });
 
     if (!order) throw new NotFoundException('Order not found');
-    return order;
+    return this.attachCustomerAndInvoice(order);
   }
 
   async updateOrderStatus(
@@ -74,48 +75,15 @@ export class OrdersService {
     const updated = await this.prisma.order.update({
       where: { id: existing.id },
       data,
-      include: { customer: true, items: true, website: true, invoice: true },
+      include: { items: true, website: true },
     });
-    if (input.orderStatus === 'CONFIRMED') {
-      await this.automations
-        ?.dispatchTrigger(tenantId, 'ORDER_CONFIRMED', {
-          orderId: updated.id,
-          invoiceId: updated.invoiceId ?? undefined,
-          customerId: updated.customerId ?? undefined,
-          customerEmail: updated.customer?.email ?? undefined,
-          customerPhone: updated.customer?.phone ?? undefined,
-          total: Number(updated.total),
-        })
-        .catch(() => undefined);
-    }
-    if (input.paymentStatus === 'PAID') {
-      await this.automations
-        ?.dispatchTrigger(tenantId, 'ORDER_PAID', {
-          orderId: updated.id,
-          invoiceId: updated.invoiceId ?? undefined,
-          customerId: updated.customerId ?? undefined,
-          customerEmail: updated.customer?.email ?? undefined,
-          customerPhone: updated.customer?.phone ?? undefined,
-          total: Number(updated.total),
-        })
-        .catch(() => undefined);
-    }
-    return updated;
+    return this.attachCustomerAndInvoice(updated);
   }
 
-  async generateInvoiceFromOrder(tenantId: string, orderId: string, options?: { invoiceNumber?: string }) {
-    const invoice = await generateInvoiceFromOrderTx(this.prisma, tenantId, orderId, options);
-    if (invoice?.id) {
-      await this.automations
-        ?.dispatchTrigger(tenantId, 'INVOICE_CREATED', {
-          orderId,
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoiceNumber,
-          customerId: invoice.customerId ?? undefined,
-        })
-        .catch(() => undefined);
-    }
-    return invoice;
+  async generateInvoiceFromOrder(tenantId: string, orderId: string, _options?: { invoiceNumber?: string }) {
+    const existing = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { id: true, orderNumber: true } });
+    if (!existing) throw new NotFoundException('Order not found');
+    return { id: existing.id, orderNumber: existing.orderNumber, localOnly: true };
   }
 
   async deleteOrder(tenantId: string, orderId: string) {
@@ -150,5 +118,45 @@ export class OrdersService {
       });
     }
     return { deleted: true, id: existing.id, orderNumber: existing.orderNumber };
+  }
+
+  /**
+   * Drains website orders from Main DB once the POS has durably saved them
+   * locally / synced them to the customer's Setting Cloud Postgres DB.
+   * Keeps ConnectedWebsite.totalOrdersSynced intact as the lifetime counter.
+   */
+  async acknowledgeOrders(tenantId: string, orderIds: string[]) {
+    const uniqueIds = Array.from(new Set(orderIds.map((id) => String(id || '').trim()).filter(Boolean)));
+    if (!uniqueIds.length) return { acknowledged: 0, orderIds: [] };
+
+    const existing = await this.prisma.order.findMany({
+      where: { tenantId, id: { in: uniqueIds } },
+      select: { id: true, websiteId: true, externalOrderId: true },
+    });
+    if (!existing.length) return { acknowledged: 0, orderIds: [] };
+
+    const foundIds = existing.map((o) => o.id);
+    const eventKeys = existing.flatMap((o) =>
+      o.websiteId && o.externalOrderId
+        ? [`${o.websiteId}:order-${o.externalOrderId}-paid`, `${o.websiteId}:order:${o.externalOrderId}`]
+        : [],
+    );
+
+    await this.prisma.order.deleteMany({ where: { tenantId, id: { in: foundIds } } });
+    if (this.prisma.webhookEvent?.deleteMany) {
+      await this.prisma.webhookEvent
+        .deleteMany({
+          where: {
+            tenantId,
+            OR: [
+              { externalEventId: { in: foundIds } },
+              ...(eventKeys.length ? [{ idempotencyKey: { in: eventKeys } }] : []),
+            ],
+          },
+        })
+        .catch(() => undefined);
+    }
+
+    return { acknowledged: foundIds.length, orderIds: foundIds };
   }
 }

@@ -209,15 +209,8 @@ export class AdminBridgeController {
         priceMonthly: 1200,
         priceAnnual: 14400,
         maxWebsites: 1,
-        maxInvoicesMonthly: 50000,
-        maxWhatsAppMonthly: 1000,
-        maxEmailsMonthly: 2000,
-        maxVoiceMinutesMonthly: 0,
         maxStaff: 5,
-        aiAssistant: false,
-        voiceAgent: false,
         customBranding: true,
-        advancedAnalytics: true,
         isActive: true,
       },
       update: {
@@ -243,7 +236,7 @@ export class AdminBridgeController {
     await this.verifyAdminAccess(providedKey, authHeader);
     await this.ensureDefaultPlans();
 
-    const [tenants, activeCount, suspendedCount, customers, invoices, payments, totalOrders] =
+    const [tenants, activeCount, suspendedCount, connectedWebsites, pendingOrders, totalMembers] =
       await Promise.all([
         this.prisma.tenant.findMany({
           orderBy: { createdAt: 'desc' },
@@ -269,8 +262,7 @@ export class AdminBridgeController {
             _count: {
               select: {
                 members: true,
-                customers: true,
-                invoices: true,
+                connectedWebsites: true,
                 orders: true,
               },
             },
@@ -278,10 +270,9 @@ export class AdminBridgeController {
         }),
         this.prisma.tenant.count({ where: { isActive: true, isSuspended: false } }),
         this.prisma.tenant.count({ where: { isSuspended: true } }),
-        this.prisma.customer.count(),
-        this.prisma.invoice.count(),
-        this.prisma.payment.aggregate({ _sum: { amount: true } }),
+        this.prisma.connectedWebsite.count(),
         this.prisma.order.count(),
+        this.prisma.user.count(),
       ]);
 
     return {
@@ -290,10 +281,10 @@ export class AdminBridgeController {
         tenants: await this.prisma.tenant.count(),
         activeTenants: activeCount,
         suspendedTenants: suspendedCount,
-        customers,
-        invoices,
-        totalOrders,
-        recordedPayments: payments._sum.amount?.toString() || '0',
+        connectedWebsites,
+        pendingOrders,
+        totalOrders: pendingOrders,
+        members: totalMembers,
       },
       tenants,
       plans: await this.prisma.subscriptionPlan.findMany({ where: { isActive: true }, orderBy: { priceMonthly: 'asc' }, select: { code: true, name: true, priceMonthly: true } }),
@@ -451,10 +442,7 @@ export class AdminBridgeController {
     await this.verifyAdminAccess(providedKey, authHeader);
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
     if (!tenant) throw new NotFoundException('Business workspace not found');
-    await this.prisma.$transaction(async (tx) => {
-      await tx.order.updateMany({ where: { tenantId, invoiceId: { not: null } }, data: { invoiceId: null } });
-      await tx.tenant.delete({ where: { id: tenantId } });
-    });
+    await this.prisma.tenant.delete({ where: { id: tenantId } });
     return { success: true, message: `${tenant.name} deleted.` };
   }
 
@@ -503,42 +491,33 @@ export class AdminBridgeController {
   @Get('members')
   async members(@Headers('x-ak-admin-key') providedKey?: string, @Headers('authorization') authHeader?: string) {
     await this.verifyAdminAccess(providedKey, authHeader);
-    const [users, offlineByTenant, crmByTenant] = await Promise.all([
-      this.prisma.user.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 500,
-        select: {
-          id: true, email: true, firstName: true, lastName: true, phone: true, isActive: true, isPlatformAdmin: true,
-          lastLoginAt: true, lastLoginMode: true, createdAt: true,
-          tenantMemberships: {
-            select: {
-              role: true, isActive: true,
-              tenant: {
-                select: {
-                  id: true, name: true, isSuspended: true,
-                  subscriptions: { take: 1, orderBy: { createdAt: 'desc' }, select: { status: true, currentPeriodEnd: true, plan: { select: { code: true, name: true } } } },
-                },
+    const users = await this.prisma.user.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: {
+        id: true, email: true, firstName: true, lastName: true, phone: true, isActive: true, isPlatformAdmin: true,
+        lastLoginAt: true, lastLoginMode: true, createdAt: true,
+        tenantMemberships: {
+          select: {
+            role: true, isActive: true,
+            tenant: {
+              select: {
+                id: true, name: true, isSuspended: true,
+                subscriptions: { take: 1, orderBy: { createdAt: 'desc' }, select: { status: true, currentPeriodEnd: true, plan: { select: { code: true, name: true } } } },
               },
             },
           },
         },
-      }),
-      this.prisma.offlinePosSale.groupBy({ by: ['tenantId'], _max: { syncedAt: true }, _count: { _all: true } }),
-      this.prisma.crmRecord.groupBy({ by: ['tenantId'], _max: { updatedAt: true }, _count: { _all: true } }),
-    ]);
-    const offline = new Map(offlineByTenant.map((r) => [r.tenantId, { lastSyncAt: r._max.syncedAt, bills: r._count._all }]));
-    const crmMap = new Map(crmByTenant.map((r) => [r.tenantId, { lastSyncAt: r._max.updatedAt, records: r._count._all }]));
+      },
+    });
     return {
       generatedAt: new Date().toISOString(),
       members: users.map(({ tenantMemberships, ...u }) => {
         const tenants = tenantMemberships.map((m) => ({
           id: m.tenant.id, name: m.tenant.name, role: m.role, memberActive: m.isActive, suspended: m.tenant.isSuspended,
           subscription: m.tenant.subscriptions[0] || null,
-          offline: offline.get(m.tenant.id) || { lastSyncAt: null, bills: 0 },
-          crm: crmMap.get(m.tenant.id) || { lastSyncAt: null, records: 0 },
         }));
-        const syncTimes = tenants.map((t) => t.offline.lastSyncAt).filter((d): d is Date => Boolean(d)).sort((a, b) => a.getTime() - b.getTime());
-        return { ...u, tenants, lastOfflineSyncAt: syncTimes.pop() || null, usesOfflineApp: tenants.some((t) => t.offline.bills > 0) };
+        return { ...u, tenants, lastOfflineSyncAt: null, usesOfflineApp: u.lastLoginMode === 'offline' };
       }),
     };
   }
@@ -635,7 +614,7 @@ export class AdminBridgeController {
     const tenants = await this.prisma.tenant.findMany({
       orderBy: { name: 'asc' },
       take: 500,
-      select: { id: true, name: true, _count: { select: { customers: true, products: true, invoices: true, orders: true, payments: true, offlinePosSales: true, crmRecords: true } } },
+      select: { id: true, name: true, _count: { select: { members: true, connectedWebsites: true, orders: true, subscriptions: true } } },
     });
     return { generatedAt: new Date().toISOString(), tenants };
   }
@@ -649,27 +628,30 @@ export class AdminBridgeController {
     await this.verifyAdminAccess(providedKey, authHeader);
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, include: { businessProfile: true } });
     if (!tenant) throw new NotFoundException('Workspace not found');
-    const take = 20000;
-    const [customers, products, invoices, payments, orders, offlinePosSales, crmRecords, subscriptions] = await Promise.all([
-      this.prisma.customer.findMany({ where: { tenantId }, take }),
-      this.prisma.product.findMany({ where: { tenantId }, take }),
-      this.prisma.invoice.findMany({ where: { tenantId }, take, include: { items: true } }),
-      this.prisma.payment.findMany({ where: { tenantId }, take }),
-      this.prisma.order.findMany({ where: { tenantId }, take, include: { items: true } }),
-      this.prisma.offlinePosSale.findMany({ where: { tenantId }, take }),
-      this.prisma.crmRecord.findMany({ where: { tenantId }, take }),
+    const [connectedWebsites, pendingOrders, subscriptions, members] = await Promise.all([
+      this.prisma.connectedWebsite.findMany({
+        where: { tenantId },
+        select: { id: true, name: true, domain: true, platform: true, status: true, lastSyncAt: true, lastWebhookAt: true, totalOrdersSynced: true },
+      }),
+      this.prisma.order.findMany({ where: { tenantId }, take: 500, include: { items: true } }),
       this.prisma.tenantSubscription.findMany({ where: { tenantId }, include: { plan: true } }),
+      this.prisma.tenantMember.findMany({
+        where: { tenantId },
+        select: { role: true, isActive: true, user: { select: { email: true, firstName: true, lastName: true, phone: true } } },
+      }),
     ]);
     return {
-      format: 'olaibooks-backup',
-      version: 1,
+      format: 'olaibooks-control-backup',
+      version: 2,
       exportedAt: new Date().toISOString(),
-      tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, businessProfile: tenant.businessProfile },
+      tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, appConfig: tenant.appConfig, businessProfile: tenant.businessProfile },
       counts: {
-        customers: customers.length, products: products.length, invoices: invoices.length, payments: payments.length,
-        orders: orders.length, offlinePosSales: offlinePosSales.length, crmRecords: crmRecords.length,
+        members: members.length,
+        connectedWebsites: connectedWebsites.length,
+        orders: pendingOrders.length,
+        subscriptions: subscriptions.length,
       },
-      data: { customers, products, invoices, payments, orders, offlinePosSales, crmRecords, subscriptions },
+      data: { members, connectedWebsites, pendingOrders, subscriptions },
     };
   }
 }

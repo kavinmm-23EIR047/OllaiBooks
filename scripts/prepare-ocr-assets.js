@@ -29,22 +29,19 @@ const filesToCopy = [
     dest: path.join(webPublicTesseract, 'worker.min.js'),
   },
   {
-    src: findModuleFile(path.join('tesseract.js-core', 'tesseract-core-lstm.wasm.js')),
-    dest: path.join(coreOutDir, 'tesseract-core-lstm.wasm.js'),
-  },
-  {
     src: findModuleFile(path.join('tesseract.js-core', 'tesseract-core-simd-lstm.wasm.js')),
     dest: path.join(coreOutDir, 'tesseract-core-simd-lstm.wasm.js'),
-  },
-  {
-    src: findModuleFile(path.join('tesseract.js-core', 'tesseract-core-relaxedsimd-lstm.wasm.js')),
-    dest: path.join(coreOutDir, 'tesseract-core-relaxedsimd-lstm.wasm.js'),
   },
   {
     src: findModuleFile(path.join('@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz')),
     dest: path.join(langOutDir, 'eng.traineddata.gz'),
   },
 ];
+
+// Clean up redundant core variants copied by older runs to save ~7.4 MB
+for (const obsolete of ['tesseract-core-lstm.wasm.js', 'tesseract-core-relaxedsimd-lstm.wasm.js']) {
+  fs.rmSync(path.join(coreOutDir, obsolete), { force: true });
+}
 
 let copied = 0;
 for (const entry of filesToCopy) {

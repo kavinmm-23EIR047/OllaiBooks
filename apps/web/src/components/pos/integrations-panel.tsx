@@ -315,7 +315,7 @@ export function IntegrationsPanel({
               </div>
               <div className="space-y-3 p-4 pt-0">
                 <div className="pos-int-stats">
-                  <div><span>Orders received</span><b>{site._count?.orders ?? site.totalOrdersSynced ?? 0}</b></div>
+                  <div><span>Orders received</span><b>{Math.max(site.totalOrdersSynced ?? 0, site._count?.orders ?? 0)}</b></div>
                   <div><span>Last verified</span><b>{verifiedAt ? new Date(verifiedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not verified'}</b></div>
                   <div><span>Last order</span><b>{site.lastWebhookAt ? new Date(site.lastWebhookAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not yet'}</b></div>
                   <div><span>Failed</span><b className={unresolvedFailedCount ? 'text-rose-600' : ''}>{unresolvedFailedCount}</b></div>
@@ -353,13 +353,13 @@ export function IntegrationsPanel({
           )}
 
           <div className="pos-data-card pos-int-site">
-            <div className="pos-data-heading"><div><h2>Orders on this device</h2><span>Downloaded copy, works offline</span></div><RefreshCw size={20} /></div>
+            <div className="pos-data-heading"><div><h2>Orders on this device &amp; Setting Cloud</h2><span>Stored locally on device and synced to your own DB</span></div><RefreshCw size={20} /></div>
             <div className="space-y-2 p-4 pt-0 text-xs text-slate-600">
               <div className="pos-int-stats">
                 <div><span>Website orders</span><b>{websiteOrderCount}</b></div>
                 <div><span>Last fetched</span><b>{websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}</b></div>
               </div>
-              <p>Orders are fetched automatically when online. Use “Fetch website orders” to check right now.</p>
+              <p>Incoming website orders are downloaded from the webhook inbox, stored encrypted on this device, synced to your Setting Cloud (<code>olaibooks.website_orders</code>) if connected, and cleared from the Main Cloud.</p>
             </div>
           </div>
         </div>

@@ -153,7 +153,7 @@
   padding: 7px 10px;
   margin-bottom: 20px;
   background: var(--silver-soft);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-store-select:hover {
@@ -228,7 +228,7 @@
   font-weight: 600;
   color: #475569;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-nav-item:hover {
@@ -331,7 +331,7 @@
   font-weight: 600;
   cursor: pointer;
   border-radius: 8px;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-signout:hover {
@@ -416,7 +416,7 @@
   color: #64748b;
   cursor: pointer;
   border-radius: 8px;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-help:hover,
@@ -609,7 +609,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-categories button:hover {
@@ -851,7 +851,7 @@
   place-items: center;
   color: #475569;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-quantity button:hover {
@@ -1058,7 +1058,7 @@
   color: #475569;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-payment-methods button.selected {
@@ -1087,7 +1087,7 @@
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-charge-button:hover:not(:disabled) {
@@ -1285,7 +1285,7 @@
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-primary-action {
@@ -1855,7 +1855,7 @@
   cursor: pointer;
   white-space: nowrap;
   text-align: center;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pos-order-pill:hover {

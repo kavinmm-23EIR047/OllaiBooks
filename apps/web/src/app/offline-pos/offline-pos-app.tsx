@@ -636,10 +636,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([]);
   const [pendingWebsiteUpdates, setPendingWebsiteUpdates] = React.useState<PendingWebsiteUpdate[]>([]);
   const [remoteWebsiteOrders, setWebsiteOrders] = React.useState<any[]>([]);
-  // Orders imported from a JSON / Excel / CSV file. Kept apart from the API copy
-  // (which is replaced on every refresh) and stored encrypted on this device.
+  const [deletedWebsiteOrderIds, setDeletedWebsiteOrderIds] = React.useState<string[]>([]);
+  const [websiteOrdersLoadedFor, setWebsiteOrdersLoadedFor] = React.useState<string | null>(null);
+  // Orders imported from a JSON / Excel / CSV file. Kept apart from the live webhook copy
+  // and stored encrypted on this device + customer Setting Cloud DB.
   const [importedWebsiteOrders, setImportedWebsiteOrders] = React.useState<ImportedWebsiteOrder[]>([]);
   const [importedLoadedFor, setImportedLoadedFor] = React.useState<string | null>(null);
+  const remoteWebsiteOrdersRef = React.useRef<any[]>(remoteWebsiteOrders);
+  remoteWebsiteOrdersRef.current = remoteWebsiteOrders;
+  const importedWebsiteOrdersRef = React.useRef<ImportedWebsiteOrder[]>(importedWebsiteOrders);
+  importedWebsiteOrdersRef.current = importedWebsiteOrders;
+  const deletedWebsiteOrderIdsRef = React.useRef<string[]>(deletedWebsiteOrderIds);
+  deletedWebsiteOrderIdsRef.current = deletedWebsiteOrderIds;
   const [orderImportOpen, setOrderImportOpen] = React.useState(false);
   const websiteOrders = React.useMemo(() => {
     const remoteIds = new Set(remoteWebsiteOrders.map(o => String(o.id)));
@@ -1206,33 +1214,92 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, [online, ready, notify, recordAudit]);
 
   /**
-   * Website orders: when online we download the latest 100 orders from the API
-   * and keep an AES-encrypted copy on this device, so the order book (and KOT
-   * printing) still works offline. Offline, we show that last saved copy.
+   * Website orders: stored encrypted on this device and synced to the customer's
+   * own Setting Cloud DB (olaibooks.website_orders). When online, we drain any
+   * pending webhook orders from the Main DB inbox, merge them locally, and
+   * acknowledge them so Main DB does not retain customer website orders.
    */
   const [websiteOrdersSavedAt, setWebsiteOrdersSavedAt] = React.useState<string | null>(null);
+  const websiteOrdersSavedAtRef = React.useRef<string | null>(null);
+  websiteOrdersSavedAtRef.current = websiteOrdersSavedAt;
   const refreshWebsiteOrders = React.useCallback(async () => {
     const tenantId = activeTenantId;
+    if (!tenantId) return;
+    const cached = await loadEncryptedCache<{ items: any[]; deletedIds?: string[]; savedAt: string } | null>('website-orders', null, tenantId).catch(() => null);
+    const localItems = cached?.items?.length ? cached.items : remoteWebsiteOrdersRef.current;
+    const pendingDeleteIds = new Set(pendingWebsiteUpdatesRef.current.filter(item => item.deleteOrder).map(item => String(item.orderId)));
+    const deletedSet = new Set<string>([
+      ...(Array.isArray(cached?.deletedIds) ? cached.deletedIds.map(String) : []),
+      ...deletedWebsiteOrderIdsRef.current.map(String),
+      ...Array.from(pendingDeleteIds),
+    ]);
+    const deletedList = Array.from(deletedSet).slice(-5000);
+
     try {
       const data = await ApiClient.get<any>('/orders?limit=100');
-      const deletedIds = new Set(pendingWebsiteUpdatesRef.current.filter(item => item.deleteOrder).map(item => item.orderId));
-      const items = (Array.isArray(data?.items) ? data.items : []).filter((o: any) => !deletedIds.has(String(o?.id)));
+      const incoming = (Array.isArray(data?.items) ? data.items : []).filter((o: any) => o?.id && !deletedSet.has(String(o.id)));
       const savedAt = new Date().toISOString();
-      setWebsiteOrders(items);
+
+      const deletedChanged = deletedList.length !== (Array.isArray(cached?.deletedIds) ? cached.deletedIds.length : deletedWebsiteOrderIdsRef.current.length);
+      const localHadDeleted = localItems.some((prev: any) => prev?.id && deletedSet.has(String(prev.id)));
+
+      if (incoming.length > 0 || deletedChanged || localHadDeleted || !cached) {
+        // Merge newly fetched inbox orders with existing locally saved website orders.
+        const pendingByOrderId = new Map<string, PendingWebsiteUpdate>();
+        for (const upd of pendingWebsiteUpdatesRef.current) {
+          if (!upd.deleteOrder) pendingByOrderId.set(String(upd.orderId), upd);
+        }
+        const byId = new Map<string, any>();
+        for (const prev of localItems) {
+          if (prev?.id && !deletedSet.has(String(prev.id))) byId.set(String(prev.id), prev);
+        }
+        for (const order of incoming) {
+          const id = String(order.id);
+          const existing = byId.get(id);
+          const pendingUpd = pendingByOrderId.get(id);
+          byId.set(id, {
+            ...(existing || {}),
+            ...order,
+            ...(pendingUpd?.orderStatus ? { orderStatus: pendingUpd.orderStatus } : {}),
+            ...(pendingUpd?.paymentStatus ? { paymentStatus: pendingUpd.paymentStatus } : {}),
+          });
+        }
+        const merged = Array.from(byId.values()).sort((a, b) => {
+          const da = Date.parse(String(a?.orderDate || a?.createdAt || 0)) || 0;
+          const db = Date.parse(String(b?.orderDate || b?.createdAt || 0)) || 0;
+          return db - da;
+        });
+
+        setWebsiteOrders(merged);
+        if (deletedChanged) setDeletedWebsiteOrderIds(deletedList);
+        setWebsiteOrdersLoadedFor(tenantId);
+        await saveEncryptedCache('website-orders', { items: merged, deletedIds: deletedList, savedAt }, tenantId);
+        clearOfflineCache('orders');
+      }
       setWebsiteOrdersSavedAt(savedAt);
-      await saveEncryptedCache('website-orders', { items, savedAt }, tenantId);
-      clearOfflineCache('orders');
+
+      // Now that the local encrypted vault holds these orders, drain them from Main DB inbox.
+      const rawFetchedIds = (Array.isArray(data?.items) ? data.items : [])
+        .map((o: any) => String(o?.id || '').trim())
+        .filter(Boolean);
+      if (rawFetchedIds.length) {
+        await ApiClient.post('/orders/acknowledge', { orderIds: rawFetchedIds }).catch(() => undefined);
+      }
     } catch {
-      const cached = await loadEncryptedCache<{ items: any[]; savedAt: string } | null>('website-orders', null, tenantId);
       if (cached) {
-        setWebsiteOrders(cached.items || []);
+        if (!remoteWebsiteOrdersRef.current.length && cached.items?.length) {
+          setWebsiteOrders(cached.items.filter((o: any) => o?.id && !deletedSet.has(String(o.id))));
+        }
         setWebsiteOrdersSavedAt(cached.savedAt || null);
+        setWebsiteOrdersLoadedFor(tenantId);
       } else {
         // One-time migration from the old plain-text cache
         const legacy = getOfflineCache<any[]>('orders', []);
-        setWebsiteOrders(legacy);
-        if (legacy.length) {
-          await saveEncryptedCache('website-orders', { items: legacy, savedAt: new Date().toISOString() }, tenantId).catch(() => undefined);
+        const filteredLegacy = legacy.filter((o: any) => o?.id && !deletedSet.has(String(o.id)));
+        if (filteredLegacy.length) setWebsiteOrders(filteredLegacy);
+        setWebsiteOrdersLoadedFor(tenantId);
+        if (filteredLegacy.length) {
+          await saveEncryptedCache('website-orders', { items: filteredLegacy, deletedIds: deletedList, savedAt: new Date().toISOString() }, tenantId).catch(() => undefined);
           clearOfflineCache('orders');
         }
       }
@@ -1240,8 +1307,41 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, [activeTenantId]);
 
   React.useEffect(() => {
-    if (ready && loadedTenantId === activeTenantId) void refreshWebsiteOrders();
-  }, [ready, loadedTenantId, activeTenantId, refreshWebsiteOrders]);
+    if (!ready || loadedTenantId !== activeTenantId) return;
+    let cancelled = false;
+    setWebsiteOrdersLoadedFor(null);
+    loadEncryptedCache<{ items: any[]; deletedIds?: string[]; savedAt: string } | null>('website-orders', null, activeTenantId)
+      .then(cached => {
+        if (cancelled) return;
+        if (cached) {
+          const cachedDeleted = Array.isArray(cached.deletedIds) ? cached.deletedIds.map(String) : [];
+          const delSet = new Set(cachedDeleted);
+          setDeletedWebsiteOrderIds(cachedDeleted);
+          setWebsiteOrders((cached.items || []).filter((o: any) => o?.id && !delSet.has(String(o.id))));
+          setWebsiteOrdersSavedAt(cached.savedAt || null);
+        }
+        setWebsiteOrdersLoadedFor(activeTenantId);
+        if (posSessionMode === 'online' && navigator.onLine) {
+          void refreshWebsiteOrders();
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWebsiteOrdersLoadedFor(activeTenantId);
+          if (posSessionMode === 'online' && navigator.onLine) void refreshWebsiteOrders();
+        }
+      });
+    return () => { cancelled = true; };
+  }, [ready, loadedTenantId, activeTenantId, posSessionMode, refreshWebsiteOrders]);
+
+  React.useEffect(() => {
+    if (!activeTenantId || websiteOrdersLoadedFor !== activeTenantId) return;
+    void saveEncryptedCache(
+      'website-orders',
+      { items: remoteWebsiteOrders, deletedIds: deletedWebsiteOrderIds, savedAt: websiteOrdersSavedAtRef.current || new Date().toISOString() },
+      activeTenantId,
+    ).catch(() => undefined);
+  }, [remoteWebsiteOrders, deletedWebsiteOrderIds, websiteOrdersLoadedFor, activeTenantId]);
 
   React.useEffect(() => {
     if (!ready || loadedTenantId !== activeTenantId) return;
@@ -2016,6 +2116,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     if (isImportedOrderId(orderId)) {
       if (!window.confirm(`Delete imported order ${label}?\n\nIt will be removed from this device.`)) return false;
       setImportedWebsiteOrders(current => current.filter(o => o.id !== orderId));
+      setDeletedWebsiteOrderIds(prev => Array.from(new Set([...prev, orderId])).slice(-5000));
       notify('success', `Order ${label} deleted`, 'Removed from the imported orders on this device.');
       return true;
     }
@@ -2024,9 +2125,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     if (!window.confirm(`Delete website order ${label}${amountHint}?\n\nIt will be removed from Website Orders and All Orders.`)) return false;
 
     setWorkingWebsiteOrderId(orderId);
+    const nextDeletedIds = Array.from(new Set([...deletedWebsiteOrderIdsRef.current, orderId])).slice(-5000);
+    setDeletedWebsiteOrderIds(nextDeletedIds);
     setWebsiteOrders(current => {
       const next = current.filter(o => String(o.id) !== orderId);
-      void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+      void saveEncryptedCache('website-orders', { items: next, deletedIds: nextDeletedIds, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
       return next;
     });
     setPendingWebsiteUpdates(prev => prev.filter(item => item.orderId !== orderId));
@@ -2102,16 +2205,15 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       return;
     }
     setWorkingWebsiteOrderId(orderId);
-    // Update local cached website order immediately so UI reflects the work offline too
+    // Update local cached website order immediately so UI reflects the work offline & in Setting Cloud
     setWebsiteOrders(current => {
       const next = current.map(o => o.id === orderId ? { ...o, ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) } : o);
-      void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+      void saveEncryptedCache('website-orders', { items: next, deletedIds: deletedWebsiteOrderIdsRef.current, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
       return next;
     });
 
     if (!online || posSessionMode !== 'online') {
-      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
-      notify('offline', 'Saved locally for website sync', 'This website order update will sync automatically once internet returns.');
+      notify('offline', 'Order updated locally', 'Saved on this device and queued for Setting Cloud sync.');
       setWorkingWebsiteOrderId(null);
       return;
     }
@@ -2119,13 +2221,19 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       const updated = await ApiClient.patch<any>(`/orders/${orderId}/status`, { ...(orderStatus ? { orderStatus } : {}), ...(paymentStatus ? { paymentStatus } : {}) });
       setWebsiteOrders(current => {
         const next = current.map(o => o.id === orderId ? updated : o);
-        void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+        void saveEncryptedCache('website-orders', { items: next, deletedIds: deletedWebsiteOrderIdsRef.current, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
         return next;
       });
       notify('success', 'Website order updated', `Status: ${orderStatus || updated.orderStatus}${paymentStatus ? ` · ${paymentStatus}` : ''}`);
     } catch (err) {
-      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
-      notify('warning', 'Queued for website sync', err instanceof Error ? err.message : 'Will retry syncing status shortly.');
+      const msg = err instanceof Error ? err.message : '';
+      if (/not found|404/i.test(msg)) {
+        // Order already drained from Main DB into local device & Setting Cloud
+        notify('success', 'Website order updated', `Status: ${orderStatus || ''}${paymentStatus ? ` · ${paymentStatus}` : ''}`);
+      } else {
+        setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
+        notify('warning', 'Saved locally', msg || 'Will retry syncing status shortly.');
+      }
     } finally {
       setWorkingWebsiteOrderId(null);
     }
@@ -2979,7 +3087,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   }, [recordAudit]);
 
   // Full Device Backup & Restore (JSON)
-  const backupData = () => ({ tenantId: activeTenantId, shop, products, deletedProductIds, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
+  const backupData = () => ({ tenantId: activeTenantId, shop, products, deletedProductIds, deletedWebsiteOrderIds, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, websiteOrders: remoteWebsiteOrders, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
   const backupArchive = () => createLocalBackupArchive(backupData());
   const archiveToBase64 = (archive: Uint8Array) => {
     let binary = '';
@@ -3006,6 +3114,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (manual) setCloudDbBusy('sync');
     try {
       const normalizedSales = sales.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const } : s));
+      const seenWebOrderIds = new Set(remoteWebsiteOrdersRef.current.map(o => String(o?.id)));
+      const combinedWebsiteOrders = [
+        ...remoteWebsiteOrdersRef.current,
+        ...importedWebsiteOrdersRef.current.filter(o => !seenWebOrderIds.has(String(o?.id))),
+      ];
       const result = await api.push({
         workspaceId: cloudDbWorkspaceId,
         settings: {
@@ -3017,12 +3130,15 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           auditLog: auditLog.slice(-5000),
           pendingWebsiteUpdates,
           deletedProductIds,
+          deletedWebsiteOrderIds: deletedWebsiteOrderIdsRef.current,
         },
         sales: normalizedSales,
         products,
         purchases,
         stock: inventory,
+        website_orders: combinedWebsiteOrders,
         deletedProductIds,
+        deletedWebsiteOrderIds: deletedWebsiteOrderIdsRef.current,
       });
       const syncedAt = result.lastSyncAt || new Date().toISOString();
       setCloudDb((prev) => prev
@@ -3189,6 +3305,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             await ApiClient.patch(`/orders/${item.orderId}/status`, {
               ...(item.orderStatus ? { orderStatus: item.orderStatus } : {}),
               ...(item.paymentStatus ? { paymentStatus: item.paymentStatus } : {}),
+            }).catch(err => {
+              if (err instanceof Error && /not found|404/i.test(err.message)) return;
+              throw err;
             });
           }
         } catch {
@@ -3350,15 +3469,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       if (api) {
         const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
         if (pulled?.ok && pulled.data) {
-          const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = pulled.data;
+          const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = pulled.data;
           const localSaleIds = new Set(sales.map((s) => s.id));
           const localProdIds = new Set(products.map((p) => p.id));
+          const localWebOrderIds = new Set(websiteOrders.map((o) => String(o.id)));
           const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
             || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
+            || (dbWebsiteOrders as any[]).some((o) => o?.id && !localWebOrderIds.has(String(o.id)))
             || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || Boolean(settings)));
           if (hasIncoming) {
             mergeRemoteCopy(
-              { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+              { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
               (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
               true,
               'Setting Cloud',
@@ -3393,7 +3514,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const cloudHeldOrders: HeldOrder[] = Array.isArray(data.heldOrders) ? data.heldOrders : [];
       const cloudPendingWebsiteUpdates: PendingWebsiteUpdate[] = Array.isArray(data.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates : [];
       const cloudAudit: AuditEntry[] = Array.isArray(data.auditLog) ? data.auditLog : [];
-      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudHeldOrders.length && !cloudPendingWebsiteUpdates.length && !data.shop) {
+      const cloudDeletedWebIds: string[] = Array.isArray(data.deletedWebsiteOrderIds)
+        ? data.deletedWebsiteOrderIds.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      const mergedDeletedWebIds = Array.from(new Set([...deletedWebsiteOrderIdsRef.current, ...cloudDeletedWebIds])).slice(-5000);
+      const deletedWebSet = new Set(mergedDeletedWebIds);
+      const cloudWebsiteOrders: any[] = (Array.isArray(data.websiteOrders) ? data.websiteOrders : [])
+        .filter((o: any) => o?.id && !deletedWebSet.has(String(o.id)));
+      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudHeldOrders.length && !cloudPendingWebsiteUpdates.length && !cloudWebsiteOrders.length && !data.shop) {
         if (!automatic) notify('info', `Nothing in ${sourceLabel} yet`, 'Sync once to make the first copy.');
         return;
       }
@@ -3406,12 +3534,23 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       const newProducts = visibleCloudProducts.filter(p => !products.some(local => local.id === p.id)).length;
       setSales(current => mergeById(current, cloudSales).sort((a, b) => b.date.localeCompare(a.date)));
       setDeletedProductIds(mergedDeletedIds);
+      setDeletedWebsiteOrderIds(mergedDeletedWebIds);
       setProducts(current => mergeById(current.filter(p => !deletedSet.has(p.id)), visibleCloudProducts));
       setPurchases(current => mergeById(current, cloudPurchases).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setInventory(current => mergeById(current, cloudInventory));
       setReminders(current => mergeById(current, cloudReminders));
       if (cloudHeldOrders.length) setHeldOrders(current => mergeById(current, cloudHeldOrders));
       setPendingWebsiteUpdates(current => mergeById(current, cloudPendingWebsiteUpdates));
+      if (cloudWebsiteOrders.length || mergedDeletedWebIds.length) {
+        const cloudImported = cloudWebsiteOrders.filter((o: any) => String(o?.id).startsWith('imp-'));
+        const cloudRemoteWeb = cloudWebsiteOrders.filter((o: any) => !String(o?.id).startsWith('imp-'));
+        setImportedWebsiteOrders(current => mergeById(current.filter(o => !deletedWebSet.has(o.id)), cloudImported));
+        setWebsiteOrders(current => mergeById(current.filter(o => !deletedWebSet.has(String(o.id))), cloudRemoteWeb).sort((a, b) => {
+          const da = Date.parse(String(a?.orderDate || a?.createdAt || 0)) || 0;
+          const db = Date.parse(String(b?.orderDate || b?.createdAt || 0)) || 0;
+          return db - da;
+        }));
+      }
       setAuditLog(current => mergeById(current, cloudAudit));
       if (data.shop) {
         setShop(prev => {
@@ -3442,10 +3581,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         if (!automatic) notify('error', 'Couldn’t restore from Setting Cloud', result.error || 'Check your internet and database connection.');
         return;
       }
-      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = result.data;
+      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = result.data;
       cloudChecked.current = activeTenantId;
       mergeRemoteCopy(
-        { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+        { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
         (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
         automatic,
         'Setting Cloud',
@@ -3475,10 +3614,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   // Auto-sync changed workspace data (compressed) only when Local + Cloud AND Automatic sync are enabled
   React.useEffect(() => {
     if (!cloudAuto || !online || !ready || loadedTenantId !== activeTenantId) return;
-    if (!sales.length && !products.length && !purchases.length && !inventory.length) return;
+    if (!sales.length && !products.length && !purchases.length && !inventory.length && !remoteWebsiteOrders.length && !importedWebsiteOrders.length && !deletedWebsiteOrderIds.length) return;
     const timer = window.setTimeout(() => { void pushToOwnDatabase(false); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length]);
+  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, importedWebsiteOrders.length, deletedWebsiteOrderIds.length]);
 
   const connectOwnDatabase = async () => {
     const api = getDesktopBridge()?.cloudDb;
@@ -3493,15 +3632,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       recordAudit('settings.updated', `Cloud database connected (${result.host})`);
       const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
       if (pulled?.ok && pulled.data) {
-        const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = pulled.data;
+        const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = pulled.data;
         const localSaleIds = new Set(sales.map((s) => s.id));
         const localProdIds = new Set(products.map((p) => p.id));
+        const localWebOrderIds = new Set(websiteOrders.map((o) => String(o.id)));
         const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
           || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
+          || (dbWebsiteOrders as any[]).some((o) => o?.id && !localWebOrderIds.has(String(o.id)))
           || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || Boolean(settings)));
         if (hasIncoming) {
           mergeRemoteCopy(
-            { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+            { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
             (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
             true,
             'Setting Cloud',
@@ -3540,9 +3681,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     try {
       const result = await api.pull(cloudDbWorkspaceId);
       if (!result.ok || !result.data) { notify('error', 'Could not restore', result.error || 'Unknown error'); return; }
-      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock } = result.data;
+      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = result.data;
       mergeRemoteCopy(
-        { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock },
+        { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
         (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
         false,
         'your Setting Cloud database',
@@ -3691,7 +3832,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             </div>
           </div>
           <ul className="pos-help-list">
-            <li>All local details (bills, products, purchases, stock, settings, reminders, held orders &amp; audit log) are stored <b>gzip-compressed</b> in the <b>olaibooks</b> schema.</li>
+            <li>All local details (bills, website orders, products, purchases, stock, settings, reminders, held orders &amp; audit log) are stored <b>gzip-compressed</b> in the <b>olaibooks</b> schema.</li>
             <li>Only changed records are uploaded, minimizing storage and bandwidth on free Postgres plans.</li>
           </ul>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -3853,6 +3994,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       if (Array.isArray(data.inventory)) setInventory(current => mergeById(current, data.inventory));
       if (Array.isArray(data.reminders)) setReminders(current => mergeById(current, data.reminders));
       if (Array.isArray(data.heldOrders)) setHeldOrders(current => mergeById(current, data.heldOrders));
+      if (Array.isArray(data.websiteOrders)) setWebsiteOrders(current => mergeById(current, data.websiteOrders));
+      if (Array.isArray(data.deletedWebsiteOrderIds)) setDeletedWebsiteOrderIds(prev => Array.from(new Set([...prev, ...data.deletedWebsiteOrderIds])).slice(-5000));
       if (Array.isArray(data.importedWebsiteOrders)) setImportedWebsiteOrders(current => mergeById(current, data.importedWebsiteOrders));
       if (Array.isArray(data.pendingWebsiteUpdates)) setPendingWebsiteUpdates(current => mergeById(current, data.pendingWebsiteUpdates));
       if (Array.isArray(data.auditLog)) setAuditLog(current => mergeById(current, data.auditLog));
@@ -5819,13 +5962,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <div>
                     <b>{cloudActive ? `Setting Cloud active (${syncMode === 'auto' ? 'Automatic' : 'Manual'}) · ${cloudDb?.host} / ${cloudDb?.database}` : 'Local-only storage · zero sales uploaded to cloud'}</b>
                     <span>
-                      Main OlaiBooks server stores only your client tenant ID, email, password &amp; subscription. All sales, invoices, reports, products, purchases &amp; stock stay on this device and sync only to your Setting Cloud Postgres below.
+                      Main OlaiBooks server stores only your client tenant ID, email, password &amp; subscription (plus a temporary relay while online orders wait for delivery). All sales, invoices, website orders, reports, products, purchases &amp; stock stay on this device and sync only to your Setting Cloud Postgres below.
                     </span>
                   </div>
                 </div>
                 <ul className="pos-help-list">
                   <li><b>Main Cloud:</b> Account login (tenant ID, email, password) and subscription status only.</li>
-                  <li><b>Setting Cloud (Your own Postgres):</b> Compressed storage for all sales, bills/invoices, reports, purchases, stock, products, reminders, and settings.</li>
+                  <li><b>Setting Cloud (Your own Postgres):</b> Compressed storage for all sales, website orders, bills/invoices, reports, purchases, stock, products, reminders, and settings.</li>
                 </ul>
               </div>
 
@@ -6762,7 +6905,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         };
         return (
           <div
-            className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/50 backdrop-blur-sm sm:items-center sm:p-4"
+            className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4"
             role="dialog" aria-modal="true" aria-label={isPreorder ? 'Book pre-order' : 'Complete bill'}
             onClick={() => setCheckoutOpen(false)}
             onKeyDown={e => { if (e.key === 'Escape') setCheckoutOpen(false); }}
@@ -7181,7 +7324,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
       {/* Counter PIN Lock Overlay */}
       {counterLocked && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/90 p-4">
           <form
             onSubmit={async e => {
               e.preventDefault();

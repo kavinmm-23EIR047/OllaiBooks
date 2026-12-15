@@ -905,7 +905,7 @@ async function runOfflineBillOcr(
   const tesseract = await import('tesseract.js');
   const worker = await tesseract.createWorker('eng', tesseract.OEM.LSTM_ONLY, {
     workerPath: '/tesseract/worker.min.js',
-    corePath: '/tesseract/core',
+    corePath: '/tesseract/core/tesseract-core-simd-lstm.wasm.js',
     langPath: '/tesseract/lang',
     workerBlobURL: false,
     gzip: true,

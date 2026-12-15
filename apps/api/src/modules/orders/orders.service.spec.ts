@@ -1,49 +1,45 @@
-import { Prisma } from '@prisma/client';
 import { OrdersService } from './orders.service';
 
-describe('order invoice generation', () => {
-  it('allocates a unique sequence value and stores decimal tax splits in the workspace currency', async () => {
-    const order: any = { id: 'order-a', tenantId: 'tenant-a', invoiceId: null, customerId: 'customer-a', currency: 'INR', subtotal: new Prisma.Decimal('100'), taxTotal: new Prisma.Decimal('18'), shippingTotal: new Prisma.Decimal('0'), discountTotal: new Prisma.Decimal('0'), total: new Prisma.Decimal('118'), paymentStatus: 'PENDING', items: [{ productId: 'product-a', name: 'Consulting', sku: 'SVC', quantity: 1, unitPrice: new Prisma.Decimal('100'), discount: new Prisma.Decimal('0'), taxRate: new Prisma.Decimal('18'), taxAmount: new Prisma.Decimal('18'), total: new Prisma.Decimal('118') }] };
-    const tx: any = {
-      order: { findFirst: jest.fn().mockResolvedValue(order), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      businessProfile: { update: jest.fn().mockResolvedValue({ invoicePrefix: 'INV-', invoiceNextNumber: 101 }), findUnique: jest.fn().mockResolvedValue({ legalName: 'Acme', email: 'billing@acme.test', phone: '+911234567890', streetAddress: '1 Main Road', city: 'Chennai', state: 'Tamil Nadu', postalCode: '600001' }) },
-      invoice: { create: jest.fn().mockResolvedValue({ id: 'invoice-a', invoiceNumber: 'INV-100', currency: 'INR' }) },
-      auditLog: { create: jest.fn() },
+describe('orders inbox service', () => {
+  it('attaches customer object from rawPayload when listing temporary inbox orders', async () => {
+    const prisma: any = {
+      order: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'order-1',
+            orderNumber: 'WEB-101',
+            customerName: 'Priya',
+            customerEmail: 'priya@example.com',
+            customerPhone: '9876543210',
+            rawPayload: { customer: { name: 'Priya', phone: '9876543210', address: '12 Main Rd' } },
+            items: [],
+            website: { name: 'The Chocolate Mine', domain: 'thechocolatemine.in' },
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(1),
+      },
     };
-    const prisma: any = { $transaction: jest.fn((callback) => callback(tx)) };
     const service = new OrdersService(prisma);
-    await service.generateInvoiceFromOrder('tenant-a', 'order-a');
-    const invoice = tx.invoice.create.mock.calls[0][0].data;
-    expect(invoice.invoiceNumber).toBe('INV-100');
-    expect(invoice.currency).toBe('INR');
-    expect(invoice.cgstTotal.toFixed(2)).toBe('9.00');
-    expect(invoice.sgstTotal.toFixed(2)).toBe('9.00');
-    expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'order-a', tenantId: 'tenant-a', invoiceId: null }, data: { invoiceId: 'invoice-a' } });
+    const res = await service.listOrders('tenant-a', { limit: 100 });
+    expect(res.total).toBe(1);
+    expect(res.items[0].customer).toEqual({ name: 'Priya', phone: '9876543210', address: '12 Main Rd' });
+    expect(res.items[0].invoice).toBeNull();
   });
 
-  it('uses the POS bill number when it is free, without advancing the cloud series', async () => {
-    const order: any = { id: 'order-b', tenantId: 'tenant-a', invoiceId: null, customerId: null, currency: 'INR', subtotal: new Prisma.Decimal('100'), taxTotal: new Prisma.Decimal('0'), shippingTotal: new Prisma.Decimal('0'), discountTotal: new Prisma.Decimal('0'), total: new Prisma.Decimal('100'), paymentStatus: 'PAID', items: [] };
-    const tx: any = {
-      order: { findFirst: jest.fn().mockResolvedValue(order), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      businessProfile: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ legalName: 'Acme', email: 'a@b.c', phone: '1', streetAddress: '1', city: 'C', state: 'TN', postalCode: '6' }) },
-      invoice: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'invoice-b', invoiceNumber: '2050' }) },
-      auditLog: { create: jest.fn() },
+  it('returns localOnly stub for legacy generateInvoiceFromOrder endpoint', async () => {
+    const prisma: any = {
+      order: { findFirst: jest.fn().mockResolvedValue({ id: 'order-a', orderNumber: 'WEB-100' }) },
     };
-    const service = new OrdersService({ $transaction: jest.fn((callback) => callback(tx)) } as any);
-    await service.generateInvoiceFromOrder('tenant-a', 'order-b', { invoiceNumber: '2050' });
-    expect(tx.invoice.create.mock.calls[0][0].data.invoiceNumber).toBe('2050');
-    expect(tx.businessProfile.update).not.toHaveBeenCalled();
-  });
-
-  it('returns the existing invoice on retries', async () => {
-    const linked = { id: 'invoice-a' };
-    const tx: any = { order: { findFirst: jest.fn().mockResolvedValue({ id: 'order-a', invoiceId: 'invoice-a', invoice: linked }) } };
-    const service = new OrdersService({ $transaction: jest.fn((callback) => callback(tx)) } as any);
-    await expect(service.generateInvoiceFromOrder('tenant-a', 'order-a')).resolves.toBe(linked);
+    const service = new OrdersService(prisma);
+    await expect(service.generateInvoiceFromOrder('tenant-a', 'order-a')).resolves.toEqual({
+      id: 'order-a',
+      orderNumber: 'WEB-100',
+      localOnly: true,
+    });
   });
 
   it('updates website order status and payment status within the tenant', async () => {
-    const updated = { id: 'order-a', orderStatus: 'DELIVERED', paymentStatus: 'PAID' };
+    const updated = { id: 'order-a', orderStatus: 'DELIVERED', paymentStatus: 'PAID', customerName: 'Priya', rawPayload: null };
     const prisma: any = {
       order: {
         findFirst: jest.fn().mockResolvedValue({ id: 'order-a' }),
@@ -51,11 +47,36 @@ describe('order invoice generation', () => {
       },
     };
     const service = new OrdersService(prisma);
-    await expect(service.updateOrderStatus('tenant-a', 'order-a', { orderStatus: 'DELIVERED', paymentStatus: 'PAID' })).resolves.toBe(updated);
+    await expect(service.updateOrderStatus('tenant-a', 'order-a', { orderStatus: 'DELIVERED', paymentStatus: 'PAID' })).resolves.toMatchObject({
+      id: 'order-a',
+      orderStatus: 'DELIVERED',
+      paymentStatus: 'PAID',
+      customer: { name: 'Priya' },
+      invoice: null,
+    });
     expect(prisma.order.update).toHaveBeenCalledWith({
       where: { id: 'order-a' },
       data: { orderStatus: 'DELIVERED', paymentStatus: 'PAID' },
-      include: { customer: true, items: true, website: true, invoice: true },
+      include: { items: true, website: true },
     });
+  });
+
+  it('acknowledges and drains delivered website orders from Main DB without resetting site counters', async () => {
+    const prisma: any = {
+      order: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'order-1', websiteId: 'site-1', externalOrderId: 'EXT-10' },
+        ]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      webhookEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      connectedWebsite: { updateMany: jest.fn() },
+    };
+    const service = new OrdersService(prisma);
+    const res = await service.acknowledgeOrders('tenant-a', ['order-1', 'order-1']);
+    expect(res).toEqual({ acknowledged: 1, orderIds: ['order-1'] });
+    expect(prisma.order.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 'tenant-a', id: { in: ['order-1'] } } });
+    expect(prisma.webhookEvent.deleteMany).toHaveBeenCalled();
+    expect(prisma.connectedWebsite.updateMany).not.toHaveBeenCalled();
   });
 });

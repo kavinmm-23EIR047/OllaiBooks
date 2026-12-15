@@ -23,11 +23,33 @@ const standaloneDir = path.join(webDir, '.next', 'standalone');
 const standaloneAppDir = path.join(standaloneDir, 'apps', 'web');
 const packagedServerDir = path.join(desktopDir, 'pos-server');
 
-const BUILD_ONLY_PACKAGES = [
+const BUILD_ONLY_PACKAGES = new Set([
   'webpack', 'webpack-sources', 'terser', 'terser-webpack-plugin', 'uglify-js', 'minimizer-webpack-plugin',
   '@webassemblyjs', '@xtuc', 'enhanced-resolve', 'watchpack', 'typescript', 'eslint', '@types',
+  'acorn', 'sass-loader', 'chrome-trace-event', 'jest-worker',
+]);
+const NEXT_BUILD_ONLY_SUBPATHS = [
+  path.join('compiled', 'babel'),
+  path.join('compiled', 'babel-packages'),
+  path.join('compiled', '@next', 'font'),
+  path.join('compiled', 'postcss-preset-env'),
+  path.join('compiled', 'cssnano-simple'),
+  path.join('compiled', 'amphtml-validator'),
+  path.join('compiled', 'watchpack'),
+  path.join('compiled', 'webpack-sources3'),
+  path.join('compiled', 'sass-loader'),
+  path.join('compiled', 'postcss-scss'),
+  path.join('compiled', 'mini-css-extract-plugin'),
+  path.join('compiled', 'loader-utils2'),
+  path.join('compiled', 'loader-utils3'),
+  path.join('compiled', 'webpack'),
+  path.join('compiled', 'schema-utils3'),
+  path.join('compiled', 'jest-worker'),
 ];
 const DESKTOP_UNUSED_PUBLIC = ['illustrations', 'sample-pos-products.csv'];
+const JUNK_DIRS = new Set(['test', 'tests', '__tests__', 'docs', 'example', 'examples']);
+const JUNK_FILE_RE = /\.(?:map|d\.ts|d\.mts|md|markdown)$/i;
+const JUNK_BASENAME_RE = /^(?:README|CHANGELOG|HISTORY|LICEN[CS]E)(?:\..+)?$/i;
 
 function copyDirectory(source, destination) {
   if (!fs.existsSync(source)) throw new Error(`Required build output was not found: ${source}`);
@@ -43,11 +65,28 @@ function dirSize(dir) {
   return total;
 }
 
-function removeMaps(dir) {
+function pruneJunkTree(dir, insideNodeModules = false) {
+  if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) removeMaps(p);
-    else if (entry.name.endsWith('.map')) fs.rmSync(p, { force: true });
+    if (entry.isDirectory()) {
+      const nextInside = insideNodeModules || entry.name === 'node_modules';
+      if (insideNodeModules && (BUILD_ONLY_PACKAGES.has(entry.name) || JUNK_DIRS.has(entry.name.toLowerCase()))) {
+        fs.rmSync(p, { recursive: true, force: true });
+        continue;
+      }
+      if (insideNodeModules && entry.name === 'next') {
+        for (const sub of NEXT_BUILD_ONLY_SUBPATHS) {
+          fs.rmSync(path.join(p, 'dist', sub), { recursive: true, force: true });
+        }
+      }
+      pruneJunkTree(p, nextInside);
+    } else if (
+      JUNK_FILE_RE.test(entry.name)
+      || (insideNodeModules && JUNK_BASENAME_RE.test(entry.name))
+    ) {
+      fs.rmSync(p, { force: true });
+    }
   }
 }
 
@@ -87,7 +126,7 @@ for (const pkg of BUILD_ONLY_PACKAGES) {
 for (const item of DESKTOP_UNUSED_PUBLIC) {
   fs.rmSync(path.join(packagedServerDir, 'apps', 'web', 'public', item), { recursive: true, force: true });
 }
-removeMaps(packagedServerDir);
+pruneJunkTree(packagedServerDir);
 const after = dirSize(packagedServerDir);
 
 fs.mkdirSync(path.join(desktopDir, 'node_modules'), { recursive: true });
@@ -139,5 +178,6 @@ function ensureDesktopRuntimeDeps() {
 }
 
 ensureDesktopRuntimeDeps();
+pruneJunkTree(path.join(desktopDir, 'node_modules'), true);
 console.log(`Bundled offline POS server at ${packagedServerDir}`);
 console.log(`Trimmed ${(before / 1048576).toFixed(1)} MB → ${(after / 1048576).toFixed(1)} MB`);

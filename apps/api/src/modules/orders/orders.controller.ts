@@ -17,6 +17,10 @@ const GenerateInvoiceSchema = z.object({
   invoiceNumber: z.string().trim().min(1).max(40).optional(),
 }).strict();
 
+const AcknowledgeOrdersSchema = z.object({
+  orderIds: z.array(z.string().trim().min(1).max(120)).min(1).max(200),
+}).strict();
+
 @Controller('api/v1/orders')
 @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 export class OrdersController {
@@ -58,6 +62,15 @@ export class OrdersController {
     @Body(new ZodValidationPipe(UpdateOrderStatusSchema)) body: z.infer<typeof UpdateOrderStatusSchema>,
   ) {
     return this.ordersService.updateOrderStatus(tenantId, id, body);
+  }
+
+  @Post('acknowledge')
+  @RequirePermissions('order:read')
+  async acknowledgeOrders(
+    @CurrentTenantId() tenantId: string,
+    @Body(new ZodValidationPipe(AcknowledgeOrdersSchema)) body: z.infer<typeof AcknowledgeOrdersSchema>,
+  ) {
+    return this.ordersService.acknowledgeOrders(tenantId, body.orderIds);
   }
 
   @Delete(':id')

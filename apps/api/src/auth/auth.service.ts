@@ -94,11 +94,7 @@ export class AuthService {
             priceMonthly: 1200,
             priceAnnual: 14400,
             maxWebsites: 1,
-            maxInvoicesMonthly: 500,
-            maxWhatsAppMonthly: 1000,
-            maxEmailsMonthly: 2000,
-            maxVoiceMinutesMonthly: 0,
-            maxStaff: 2,
+            maxStaff: 5,
           },
         });
       }

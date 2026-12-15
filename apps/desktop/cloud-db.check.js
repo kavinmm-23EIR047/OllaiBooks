@@ -35,7 +35,7 @@ assert.deepEqual(decompressJson(gz), sampleSale);
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'olaibooks-clouddb-'));
 try {
   const queries = [];
-  const storedRows = { workspaces: [], sales: [], products: [], purchases: [], stock: [] };
+  const storedRows = { workspaces: [], sales: [], products: [], purchases: [], stock: [], website_orders: [] };
   let connectAttempts = 0;
 
   class MockClient {
@@ -67,6 +67,16 @@ try {
         storedRows.sales = [{ data_gz: gz, data: null }];
         return { rows: [] };
       }
+      if (sql.startsWith('INSERT INTO olaibooks.website_orders')) {
+        const gz = params[params.length - 1];
+        storedRows.website_orders = [{ id: params[1], data_gz: gz, data: null }];
+        return { rows: [] };
+      }
+      if (sql.startsWith('DELETE FROM olaibooks.website_orders')) {
+        const toDelete = new Set(params[1] || []);
+        storedRows.website_orders = storedRows.website_orders.filter((r) => !toDelete.has(r.id));
+        return { rows: [] };
+      }
       if (sql.startsWith('SELECT settings_gz, settings FROM olaibooks.workspaces')) {
         return { rows: storedRows.workspaces };
       }
@@ -91,6 +101,18 @@ try {
     assert.equal(conn.host, 'aws-0-ap-south-1.pooler.supabase.com');
     assert.ok(connectAttempts >= 2, 'should automatically retry with rejectUnauthorized:false on pooler cert error');
 
+    const sampleWebOrder = {
+      id: 'web-order-1',
+      orderNumber: 'WEB-1001',
+      orderDate: '2026-12-14T11:00:00.000Z',
+      total: 1250,
+      paymentStatus: 'PAID',
+      orderStatus: 'CONFIRMED',
+      customer: { name: 'Priya', phone: '9876543210' },
+      website: { domain: 'thechocolatemine.in', name: 'The Chocolate Mine' },
+      items: [{ name: 'Chocolate Truffle', quantity: 2, unitPrice: 600 }],
+    };
+
     const push1 = await db.push({
       workspaceId: 'tenant-1',
       settings: { shop: { name: 'Demo Bakery' }, taxEnabled: true, taxRate: 5 },
@@ -98,10 +120,12 @@ try {
       products: [],
       purchases: [],
       stock: [],
+      website_orders: [sampleWebOrder],
       deletedProductIds: [],
+      deletedWebsiteOrderIds: [],
     });
     assert.equal(push1.ok, true);
-    assert.equal(push1.sent, 1);
+    assert.equal(push1.sent, 2);
     assert.ok(push1.lastStats.compressedBytes < push1.lastStats.rawBytes);
 
     // Second push with no changes must send 0 records
@@ -112,15 +136,33 @@ try {
       products: [],
       purchases: [],
       stock: [],
+      website_orders: [sampleWebOrder],
       deletedProductIds: [],
+      deletedWebsiteOrderIds: [],
     });
     assert.equal(push2.sent, 0);
 
-    // Pull must decompress and return exact original sale & settings
+    // Pull must decompress and return exact original sale, website_orders & settings
     const pulled = await db.pull('tenant-1');
     assert.deepEqual(pulled.settings, { shop: { name: 'Demo Bakery' }, taxEnabled: true, taxRate: 5 });
     assert.deepEqual(pulled.sales, [sampleSale]);
-    console.log(`ok  cloud-db: TLS fallback, gzip compression (${push1.lastStats.savedPercent}% saved), delta sync & pull restore`);
+    assert.deepEqual(pulled.website_orders, [sampleWebOrder]);
+
+    // Deleting a website order must delete it from olaibooks.website_orders
+    await db.push({
+      workspaceId: 'tenant-1',
+      settings: { shop: { name: 'Demo Bakery' }, taxEnabled: true, taxRate: 5 },
+      sales: [sampleSale],
+      products: [],
+      purchases: [],
+      stock: [],
+      website_orders: [],
+      deletedProductIds: [],
+      deletedWebsiteOrderIds: ['web-order-1'],
+    });
+    const pulledAfterDelete = await db.pull('tenant-1');
+    assert.deepEqual(pulledAfterDelete.website_orders, []);
+    console.log(`ok  cloud-db: TLS fallback, gzip compression (${push1.lastStats.savedPercent}% saved), delta sync, website_orders & pull restore`);
   })().catch((err) => {
     console.error(err);
     process.exitCode = 1;

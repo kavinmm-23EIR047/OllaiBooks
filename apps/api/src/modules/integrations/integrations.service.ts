@@ -1,10 +1,8 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
-import { isInterstateSupply } from '../../common/gst-state.util';
-import { AutomationsService } from '../automations/automations.service';
 
 const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const amount = (value: string | number | Prisma.Decimal | undefined) => new Prisma.Decimal(String(value ?? 0));
@@ -16,7 +14,6 @@ export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
-    @Optional() private readonly automations?: AutomationsService,
   ) {}
 
   async listWebsites(tenantId: string) {
@@ -276,55 +273,19 @@ export class IntegrationsService {
     try {
       const accepted = await this.prisma.$transaction(async (tx) => {
         const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: website.tenantId }, select: { currency: true } });
-        const profile = await tx.businessProfile.findUnique({ where: { tenantId: website.tenantId } });
-        // Every website order is saved. Problems only stop the automatic
-        // invoice, and are shown on the order so the shop can fix them.
         const warnings: string[] = [];
         if (payload.currency && tenant.currency !== payload.currency) {
           warnings.push(`Order currency ${payload.currency} differs from the shop currency ${tenant.currency}.`);
         }
-        const missingProfileFields = profile
-          ? [
-              ['legalName', profile.legalName],
-              ['email', profile.email],
-              ['phone', profile.phone],
-              ['streetAddress', profile.streetAddress],
-              ['city', profile.city],
-              ['state', profile.state],
-              ['postalCode', profile.postalCode],
-            ]
-              .filter(([, value]) => !String(value || '').trim())
-              .map(([label]) => label)
-          : ['businessProfile'];
-        const profileComplete = Boolean(profile) && missingProfileFields.length === 0;
-        if (!profileComplete) {
-          warnings.push(`Business profile is incomplete (missing: ${missingProfileFields.join(', ')}), so no invoice was created. Complete it, then use 1-Click Bill.`);
-        }
 
-        type Line = { productId: string | null; name: string; sku: string | null; quantity: number; unitPrice: Prisma.Decimal; taxRate: Prisma.Decimal; subtotal: Prisma.Decimal; tax: Prisma.Decimal; matched: boolean };
+        type Line = { name: string; sku: string | null; quantity: number; unitPrice: Prisma.Decimal; taxRate: Prisma.Decimal; subtotal: Prisma.Decimal; tax: Prisma.Decimal };
         const lines: Line[] = [];
-        const unmatched: string[] = [];
         for (const item of payload.items) {
-          // 1. SKU  2. exact name (any case)  3. keep the line as the website sent it.
-          const product = (item.sku
-            ? await tx.product.findFirst({ where: { tenantId: website.tenantId, sku: item.sku, isArchived: false } })
-            : null)
-            ?? (item.name
-              ? await tx.product.findFirst({ where: { tenantId: website.tenantId, name: { equals: item.name, mode: 'insensitive' }, isArchived: false } })
-              : null);
-          const baseName = product?.name || item.name || item.sku || 'Website item';
+          const baseName = item.name || item.sku || 'Website item';
           const name = item.variant ? `${baseName} (${item.variant})` : baseName;
-          // A matched product keeps the shop's own price (the website cannot
-          // change it); an unmatched line uses the price the website sent.
-          const rawUnitPrice = product ? product.unitPrice : roundMoney(amount(item.unitPrice));
-          const matchesWebsitePrice = item.unitPrice !== undefined && roundMoney(amount(item.unitPrice)).equals(rawUnitPrice);
-          const requestedInclusive = Boolean(item.taxInclusive ?? payload.taxInclusive);
-          const isInclusive = product
-            ? Boolean(product.isTaxInclusive || (requestedInclusive && matchesWebsitePrice))
-            : requestedInclusive;
-          const taxRate = product
-            ? (product.taxRate.gt(0) ? product.taxRate : (isInclusive && item.taxRate !== undefined ? amount(item.taxRate) : product.taxRate))
-            : amount(item.taxRate ?? 0);
+          const rawUnitPrice = roundMoney(amount(item.unitPrice));
+          const isInclusive = Boolean(item.taxInclusive ?? payload.taxInclusive);
+          const taxRate = amount(item.taxRate ?? 0);
           let lineSubtotal: Prisma.Decimal;
           let lineTax: Prisma.Decimal;
           let storedUnitPrice: Prisma.Decimal;
@@ -338,10 +299,17 @@ export class IntegrationsService {
             lineTax = roundMoney(lineSubtotal.times(taxRate).dividedBy(100));
             storedUnitPrice = roundMoney(rawUnitPrice);
           }
-          if (!product) unmatched.push(name);
-          lines.push({ productId: product?.id ?? null, name: name.slice(0, 200), sku: product?.sku ?? item.sku ?? null, quantity: item.quantity, unitPrice: storedUnitPrice, taxRate, subtotal: lineSubtotal, tax: lineTax, matched: Boolean(product) });
+          lines.push({
+            name: name.slice(0, 200),
+            sku: item.sku ?? null,
+            quantity: item.quantity,
+            unitPrice: storedUnitPrice,
+            taxRate,
+            subtotal: lineSubtotal,
+            tax: lineTax,
+          });
         }
-        if (unmatched.length) warnings.push(`Not in products: ${unmatched.join(', ')}. Price taken from the website.`);
+
         const subtotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.subtotal), amount(0)));
         const taxTotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.tax), amount(0)));
         const deliveryCharge = roundMoney(amount(payload.shipping));
@@ -349,66 +317,35 @@ export class IntegrationsService {
         const shipping = roundMoney(deliveryCharge.plus(convenienceFee));
         const discount = Prisma.Decimal.min(roundMoney(amount(payload.discount)), subtotal.plus(taxTotal).plus(shipping));
         const total = roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
-        if (total.lte(0)) warnings.push('Order total is zero, so no invoice was created.');
         const isPaidOrder = String(payload.paymentStatus || '').trim().toUpperCase() === 'PAID';
 
         const contact = payload.customer || {};
-        const email = contact.email || undefined;
-        let customer = email || contact.phone
-          ? await tx.customer.findFirst({
-              where: {
-                tenantId: website.tenantId,
-                OR: [
-                  ...(email ? [{ email }] : []),
-                  ...(contact.phone ? [{ phone: contact.phone }] : []),
-                ],
-              },
-            })
-          : null;
-        if (!customer) {
-          customer = await tx.customer.create({
-            data: {
-              tenantId: website.tenantId,
-              name: contact.name || 'Website customer',
-              email,
-              phone: contact.phone,
-              gstin: contact.gstin,
-              billingStreet: contact.address,
-              billingCity: contact.city,
-              billingState: contact.state,
-              billingPostalCode: contact.pincode,
-              shippingStreet: payload.shippingAddress,
-            },
-          });
-        }
-        // No state given: treat as a sale inside the shop's own state.
-        const customerState = contact.state || customer.billingState || profile?.state || '';
-        const isInterstate = profile && customerState ? isInterstateSupply(profile.state, profile.gstin, customerState, customer.gstin) : false;
         const orderDate = payload.orderDate && !Number.isNaN(Date.parse(payload.orderDate)) ? new Date(payload.orderDate) : undefined;
 
         const order = await tx.order.create({
           data: {
             tenantId: website.tenantId,
             websiteId: website.id,
-            customerId: customer.id,
             externalOrderId: payload.externalOrderId,
             orderNumber: payload.orderNumber ? `WEB-${payload.orderNumber}` : `WEB-${randomUUID()}`,
+            customerName: contact.name || 'Website customer',
+            customerEmail: contact.email || null,
+            customerPhone: contact.phone || null,
             ...(orderDate ? { orderDate } : {}),
             subtotal, discountTotal: discount, taxTotal, shippingTotal: shipping, total,
             currency: tenant.currency,
             paymentStatus: isPaidOrder ? 'PAID' : 'PENDING',
             orderStatus: 'CONFIRMED',
-            // Everything the website sent, so the app can show every detail.
+            // Full website payload stays here only until POS moves it to Setting Cloud / device vault.
             rawPayload: {
               ...payload,
               shipping: Number(deliveryCharge),
               convenienceFee: Number(convenienceFee),
               warnings,
-              unmatchedItems: unmatched,
             } as Prisma.InputJsonValue,
             items: {
               create: lines.map((line) => ({
-                productId: line.productId, name: line.name, sku: line.sku, quantity: line.quantity,
+                name: line.name, sku: line.sku, quantity: line.quantity,
                 unitPrice: line.unitPrice, taxRate: line.taxRate, taxAmount: line.tax,
                 total: roundMoney(line.subtotal.plus(line.tax)),
               })),
@@ -417,51 +354,6 @@ export class IntegrationsService {
           include: { items: true },
         });
 
-        if (!profileComplete || total.lte(0)) {
-          await tx.webhookEvent.create({
-            data: {
-              tenantId: website.tenantId, websiteId: website.id, eventType: 'order.created',
-              externalEventId: order.id, idempotencyKey: eventKey,
-              payload: { eventId: payload.eventId ?? null, externalOrderId: payload.externalOrderId, invoiced: false },
-              status: 'PROCESSED', processedAt: new Date(),
-            },
-          });
-          await tx.connectedWebsite.update({
-            where: { id: website.id },
-            data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), totalOrdersSynced: { increment: 1 }, failedEventsCount: 0 },
-          });
-          await tx.auditLog.create({
-            data: { tenantId: website.tenantId, action: 'WEB_ORDER_IMPORTED', entityType: 'order', entityId: order.id, details: { websiteId: website.id, externalOrderId: payload.externalOrderId, warnings } },
-          });
-          return { status: 'ACCEPTED', orderId: order.id, orderNumber: order.orderNumber, invoiceNumber: null as string | null, itemSummary: lines.map((l) => `${l.name} x${l.quantity}`).join(', '), invoiceId: null as string | null, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone, warnings };
-        }
-
-        const allocated = await tx.businessProfile.update({
-          where: { tenantId: website.tenantId }, data: { invoiceNextNumber: { increment: 1 } },
-          select: { invoicePrefix: true, invoiceNextNumber: true },
-        });
-        const invoice = await tx.invoice.create({
-          data: {
-            tenantId: website.tenantId, customerId: customer.id,
-            invoiceNumber: `${allocated.invoicePrefix}${allocated.invoiceNextNumber - 1}`,
-            currency: tenant.currency, invoiceType: 'TAX_INVOICE',
-            dueDate: new Date(Date.now() + 15 * 86400000),
-            subtotal, discountTotal: discount,
-            cgstTotal: isInterstate ? amount(0) : roundMoney(taxTotal.dividedBy(2)), sgstTotal: isInterstate ? amount(0) : roundMoney(taxTotal.minus(roundMoney(taxTotal.dividedBy(2)))),
-            igstTotal: isInterstate ? taxTotal : amount(0), taxTotal, shipping, grandTotal: total,
-            paidAmount: isPaidOrder ? total : amount(0),
-            balanceDue: isPaidOrder ? amount(0) : total,
-            status: isPaidOrder ? 'PAID' : 'ISSUED',
-            items: { create: order.items.map((item) => ({
-              productId: item.productId, name: item.name, sku: item.sku, quantity: item.quantity,
-              unitPrice: item.unitPrice, discount: item.discount, taxRate: item.taxRate,
-              cgstAmount: isInterstate ? amount(0) : roundMoney(item.taxAmount.dividedBy(2)),
-              sgstAmount: isInterstate ? amount(0) : roundMoney(item.taxAmount.minus(roundMoney(item.taxAmount.dividedBy(2)))),
-              igstAmount: isInterstate ? item.taxAmount : amount(0), total: item.total,
-            })) },
-          },
-        });
-        await tx.order.update({ where: { id: order.id }, data: { invoiceId: invoice.id } });
         await tx.webhookEvent.create({
           data: {
             tenantId: website.tenantId, websiteId: website.id, eventType: 'order.created',
@@ -477,45 +369,31 @@ export class IntegrationsService {
         await tx.auditLog.create({
           data: {
             tenantId: website.tenantId, action: 'WEB_ORDER_IMPORTED', entityType: 'order', entityId: order.id,
-            details: { invoiceId: invoice.id, websiteId: website.id, externalOrderId: payload.externalOrderId },
+            details: { websiteId: website.id, externalOrderId: payload.externalOrderId },
           },
         });
-        return { status: 'ACCEPTED', orderId: order.id, orderNumber: order.orderNumber, invoiceNumber: invoice.invoiceNumber as string | null, itemSummary: lines.map((l) => `${l.name} x${l.quantity}`).join(', '), invoiceId: invoice.id as string | null, total: Number(total), customerId: customer.id, customerEmail: customer.email, customerPhone: customer.phone, warnings };
+        return {
+          status: 'ACCEPTED',
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          itemSummary: lines.map((l) => `${l.name} x${l.quantity}`).join(', '),
+          total: Number(total),
+          warnings,
+        };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      await this.automations
-        ?.dispatchTrigger(website.tenantId, 'ORDER_CREATED', {
-          orderId: accepted.orderId,
-          invoiceId: accepted.invoiceId,
-          customerId: accepted.customerId,
-          customerEmail: accepted.customerEmail ?? undefined,
-          customerPhone: accepted.customerPhone ?? undefined,
-          total: accepted.total,
-        })
-        .catch(() => undefined);
-      if (accepted.invoiceId) {
-        await this.automations
-          ?.dispatchTrigger(website.tenantId, 'INVOICE_CREATED', {
-            orderId: accepted.orderId,
-            invoiceId: accepted.invoiceId,
-            customerId: accepted.customerId,
-            customerEmail: accepted.customerEmail ?? undefined,
-            customerPhone: accepted.customerPhone ?? undefined,
-            total: accepted.total,
-          })
-          .catch(() => undefined);
-      }
+
       this.logger.log(
         `[website-order] ACCEPTED ext=${ext} site=${site} -> ${accepted.orderNumber || accepted.orderId} | total Rs ${accepted.total.toFixed(2)}`
-        + ` | invoice ${accepted.invoiceNumber || 'not created'} | items: ${accepted.itemSummary.slice(0, 300)}`
+        + ` | items: ${accepted.itemSummary.slice(0, 300)}`
         + (accepted.warnings.length ? ` | warnings: ${accepted.warnings.join(' ')}` : ''),
       );
-      return { status: accepted.status, orderId: accepted.orderId, invoiceId: accepted.invoiceId, warnings: accepted.warnings };
+      return { status: accepted.status, orderId: accepted.orderId, invoiceId: null, warnings: accepted.warnings };
     } catch (error: any) {
       if (error?.code === 'P2002') {
-        const existingOrder = await this.prisma.order.findFirst({ where: { websiteId: website.id, externalOrderId: payload.externalOrderId }, select: { id: true, invoiceId: true } });
+        const existingOrder = await this.prisma.order.findFirst({ where: { websiteId: website.id, externalOrderId: payload.externalOrderId }, select: { id: true } });
         if (existingOrder) {
           this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: order already exists, ignored`);
-          return { status: 'DUPLICATE_IGNORED', orderId: existingOrder.id, invoiceId: existingOrder.invoiceId };
+          return { status: 'DUPLICATE_IGNORED', orderId: existingOrder.id, invoiceId: null };
         }
       }
       this.logger.error(`[website-order] FAILED ext=${ext} site=${site}: ${String(error?.message || error).slice(0, 300)}`);

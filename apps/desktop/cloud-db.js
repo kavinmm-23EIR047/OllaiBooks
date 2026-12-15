@@ -108,6 +108,26 @@ CREATE TABLE IF NOT EXISTS olaibooks.stock (
 );
 ALTER TABLE olaibooks.stock ADD COLUMN IF NOT EXISTS data_gz bytea;
 ALTER TABLE olaibooks.stock ALTER COLUMN data DROP NOT NULL;
+
+CREATE TABLE IF NOT EXISTS olaibooks.website_orders (
+  workspace_id text NOT NULL,
+  id           text NOT NULL,
+  order_no     text,
+  order_date   timestamptz,
+  customer     text,
+  phone        text,
+  total        numeric(14,2),
+  payment      text,
+  status       text,
+  source       text,
+  data         jsonb,
+  data_gz      bytea,
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id)
+);
+ALTER TABLE olaibooks.website_orders ADD COLUMN IF NOT EXISTS data_gz bytea;
+ALTER TABLE olaibooks.website_orders ALTER COLUMN data DROP NOT NULL;
+CREATE INDEX IF NOT EXISTS website_orders_workspace_date ON olaibooks.website_orders (workspace_id, order_date DESC);
 `;
 
 /** Table → readable summary columns (full record is stored gzip-compressed in data_gz). */
@@ -131,6 +151,20 @@ const TABLES = {
     cols: ['name', 'kind', 'in_stock', 'unit', 'last_rate'],
     nullCols: ['data'],
     pick: (i) => [i.name, i.kind, num(i.stock), i.unit, num(i.lastRate)],
+  },
+  website_orders: {
+    cols: ['order_no', 'order_date', 'customer', 'phone', 'total', 'payment', 'status', 'source'],
+    nullCols: ['data'],
+    pick: (o) => [
+      o.orderNumber || o.externalOrderId || null,
+      validDate(o.orderDate || o.createdAt),
+      o.customer?.name || null,
+      o.customer?.phone || null,
+      num(o.total),
+      o.paymentStatus || null,
+      o.orderStatus || null,
+      o.website?.domain || o.website?.name || (String(o.id || '').startsWith('imp-') ? 'imported' : 'website'),
+    ],
   },
 };
 
@@ -411,7 +445,10 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
       const deleted = Array.isArray(input.deletedProductIds) ? input.deletedProductIds.map(String).slice(-5000) : [];
       const deletedHash = hash(deleted);
       const deletedChanged = seen.deletedHash !== deletedHash;
-      if (!count && !settingsChanged && !deletedChanged) {
+      const deletedOrders = Array.isArray(input.deletedWebsiteOrderIds) ? input.deletedWebsiteOrderIds.map(String).slice(-5000) : [];
+      const deletedOrdersHash = hash(deletedOrders);
+      const deletedOrdersChanged = seen.deletedOrdersHash !== deletedOrdersHash;
+      if (!count && !settingsChanged && !deletedChanged && !deletedOrdersChanged) {
         return { ok: true, sent: 0, lastSyncAt: status().lastSyncAt, lastStats: status().lastStats };
       }
 
@@ -444,6 +481,9 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
             if (deletedChanged && deleted.length) {
               await client.query('DELETE FROM olaibooks.products WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deleted]);
             }
+            if (deletedOrdersChanged && deletedOrders.length) {
+              await client.query('DELETE FROM olaibooks.website_orders WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deletedOrders]);
+            }
             await client.query('COMMIT');
           } catch (error) {
             await client.query('ROLLBACK').catch(() => {});
@@ -456,7 +496,7 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
         throw new Error(friendlyError(error));
       }
 
-      state[workspaceId] = { ...nextSeen, settingsHash, deletedHash };
+      state[workspaceId] = { ...nextSeen, settingsHash, deletedHash, deletedOrdersHash };
       writeJson(stateFile, state);
       const at = new Date().toISOString();
       const savedPercent = totalRawBytes > 0

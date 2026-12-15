@@ -18,17 +18,13 @@ describe('website order webhook', () => {
     expect(WebsiteOrderSchema.safeParse({ ...valid, items: [] }).success).toBe(false);
   });
 
-  it('saves an unmatched, no-SKU order with all details even when the business profile is incomplete', async () => {
+  it('saves an unmatched, no-SKU order with all details directly in the temporary relay inbox', async () => {
     const secretKey = 'ab'.repeat(32);
     const secret = 'whsec-test-secret';
     const created: any = {};
     const tx: any = {
       tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
-      businessProfile: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
-      product: { findFirst: jest.fn().mockResolvedValue(null) },
-      customer: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'cust-1', ...data })) },
-      order: { create: jest.fn().mockImplementation(({ data }: any) => { created.order = data; return { id: 'order-1', items: [] }; }) },
-      invoice: { create: jest.fn() },
+      order: { create: jest.fn().mockImplementation(({ data }: any) => { created.order = data; return { id: 'order-1', orderNumber: data.orderNumber, items: [] }; }) },
       webhookEvent: { create: jest.fn() },
       connectedWebsite: { update: jest.fn() },
       auditLog: { create: jest.fn() },
@@ -51,12 +47,12 @@ describe('website order webhook', () => {
     const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
     const result = await service.processWebhookOrder('website-a', signature, rawBody, payload);
     expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-1', invoiceId: null });
-    expect(tx.invoice.create).not.toHaveBeenCalled();
     expect(created.order.orderNumber).toBe('WEB-1077');
+    expect(created.order.customerName).toBe('Priya');
+    expect(created.order.customerPhone).toBe('9876543210');
     expect(Number(created.order.total)).toBe(1250); // 2 × 650 + 50 shipping − 100 discount
-    expect(created.order.items.create[0]).toMatchObject({ productId: null, name: 'Chocolate Truffle (1 kg)', quantity: 2 });
-    expect(created.order.rawPayload).toMatchObject({ paymentMethod: 'COD', notes: 'Ring the bell', giftMessage: 'Happy birthday', unmatchedItems: ['Chocolate Truffle (1 kg)'] });
-    expect(created.order.rawPayload.warnings.join(' ')).toMatch(/Business profile is incomplete/);
+    expect(created.order.items.create[0]).toMatchObject({ name: 'Chocolate Truffle (1 kg)', quantity: 2 });
+    expect(created.order.rawPayload).toMatchObject({ paymentMethod: 'COD', notes: 'Ring the bell', giftMessage: 'Happy birthday' });
   });
 
   it('ignores a correctly signed duplicate before opening a financial transaction', async () => {
@@ -248,35 +244,10 @@ describe('website order webhook', () => {
     const captured: any = {};
     const tx: any = {
       tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
-      businessProfile: {
-        findUnique: jest.fn().mockResolvedValue({
-          legalName: 'The Chocolate Mine',
-          email: 'thechocolateminetcm@gmail.com',
-          phone: '9150670077',
-          streetAddress: 'Race Course Rd',
-          city: 'Coimbatore',
-          state: 'Tamil Nadu',
-          postalCode: '641602',
-          gstin: '33ABCDE1234F1Z5',
-        }),
-        update: jest.fn().mockResolvedValue({ invoicePrefix: 'INV-', invoiceNextNumber: 1002 }),
-      },
-      product: { findFirst: jest.fn().mockResolvedValue(null) },
-      customer: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'cust-1', ...data })),
-      },
       order: {
         create: jest.fn().mockImplementation(({ data }: any) => {
           captured.order = data;
           return { id: 'order-paid-1', orderNumber: data.orderNumber, items: data.items.create };
-        }),
-        update: jest.fn(),
-      },
-      invoice: {
-        create: jest.fn().mockImplementation(({ data }: any) => {
-          captured.invoice = data;
-          return { id: 'inv-1001', invoiceNumber: data.invoiceNumber };
         }),
       },
       webhookEvent: { create: jest.fn() },
@@ -314,66 +285,24 @@ describe('website order webhook', () => {
     const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
     const result = await service.processWebhookOrder('website-paid', signature, rawBody, payload);
 
-    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-paid-1', invoiceId: 'inv-1001' });
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-paid-1', invoiceId: null });
     expect(Number(captured.order.subtotal)).toBe(638.1);
     expect(Number(captured.order.taxTotal)).toBe(31.9);
     expect(Number(captured.order.shippingTotal)).toBe(49);
     expect(Number(captured.order.total)).toBe(719);
     expect(captured.order.paymentStatus).toBe('PAID');
-    expect(captured.invoice.status).toBe('PAID');
-    expect(Number(captured.invoice.paidAmount)).toBe(719);
-    expect(Number(captured.invoice.balanceDue)).toBe(0);
   });
 
-  it('handles multiple products (matched & unmatched) with inclusive GST, delivery, convenience fee, and PAID status', async () => {
+  it('handles multiple products with inclusive GST, delivery, convenience fee, and PAID status', async () => {
     const secretKey = 'ab'.repeat(32);
     const secret = 'whsec-multi-secret';
     const captured: any = {};
     const tx: any = {
       tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
-      businessProfile: {
-        findUnique: jest.fn().mockResolvedValue({
-          legalName: 'The Chocolate Mine',
-          email: 'thechocolateminetcm@gmail.com',
-          phone: '9150670077',
-          streetAddress: 'Race Course Rd',
-          city: 'Coimbatore',
-          state: 'Tamil Nadu',
-          postalCode: '641602',
-          gstin: '33ABCDE1234F1Z5',
-        }),
-        update: jest.fn().mockResolvedValue({ invoicePrefix: 'INV-', invoiceNextNumber: 1003 }),
-      },
-      product: {
-        findFirst: jest.fn().mockImplementation(({ where }: any) => {
-          if (where.sku === 'CM-XMAS-PLUM-CAKE-TIN-250G') {
-            return Promise.resolve({
-              id: 'prod-plum',
-              name: 'Plum cake tin (250g)',
-              sku: 'CM-XMAS-PLUM-CAKE-TIN-250G',
-              unitPrice: new Prisma.Decimal(360),
-              taxRate: new Prisma.Decimal(0),
-              isTaxInclusive: false,
-            });
-          }
-          return Promise.resolve(null);
-        }),
-      },
-      customer: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'cust-multi', ...data })),
-      },
       order: {
         create: jest.fn().mockImplementation(({ data }: any) => {
           captured.order = data;
           return { id: 'order-multi-1', orderNumber: data.orderNumber, items: data.items.create };
-        }),
-        update: jest.fn(),
-      },
-      invoice: {
-        create: jest.fn().mockImplementation(({ data }: any) => {
-          captured.invoice = data;
-          return { id: 'inv-1002', invoiceNumber: data.invoiceNumber };
         }),
       },
       webhookEvent: { create: jest.fn() },
@@ -414,7 +343,7 @@ describe('website order webhook', () => {
     const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
     const result = await service.processWebhookOrder('website-multi', signature, rawBody, payload);
 
-    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-multi-1', invoiceId: 'inv-1002' });
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-multi-1', invoiceId: null });
     // 360 + 2*670 = 1700 product gross; 1700 @ 5% inclusive => taxable 1619.05 + tax 80.95; + 35 delivery + 43 convenienceFee = 1778
     expect(Number(captured.order.subtotal)).toBe(1619.05);
     expect(Number(captured.order.taxTotal)).toBe(80.95);
@@ -422,7 +351,5 @@ describe('website order webhook', () => {
     expect(Number(captured.order.total)).toBe(1778);
     expect(captured.order.orderNumber).toBe('WEB-TCM-2026-0051');
     expect(captured.order.paymentStatus).toBe('PAID');
-    expect(captured.invoice.status).toBe('PAID');
-    expect(Number(captured.invoice.balanceDue)).toBe(0);
   });
 });

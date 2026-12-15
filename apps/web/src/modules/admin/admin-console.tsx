@@ -315,7 +315,7 @@ function OverviewSection({ overview, members, onlineToday, offlineUsers, go }: {
         { label: 'Businesses', value: t.tenants ?? '—', hint: `${t.activeTenants ?? 0} active · ${t.suspendedTenants ?? 0} suspended` },
         { label: 'Members', value: members.length, hint: `${onlineToday} signed in online today`, tone: 'silver' },
         { label: 'Offline app users', value: offlineUsers, hint: 'Members billing from the installed app', tone: 'amber' },
-        { label: 'Invoices', value: t.invoices ?? '—', hint: `${t.totalOrders ?? 0} orders · ${t.customers ?? 0} customers`, tone: 'green' },
+        { label: 'Websites connected', value: t.connectedWebsites ?? '—', hint: `${t.pendingOrders ?? 0} pending orders in delivery inbox`, tone: 'green' },
       ]} />
       <div className="grid gap-5 xl:grid-cols-2">
         <SectionCard title="Subscriptions needing attention" subtitle="Ending within 7 days or already expired" actions={<Btn onClick={() => go('subscriptions')}>Manage</Btn>}>
@@ -905,7 +905,7 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
               <td className="px-4 py-2.5">{sub ? <Pill tone="blue">{sub.plan?.name}</Pill> : <Pill>None</Pill>}</td>
               <td className="px-4 py-2.5">{tn.isSuspended ? <Pill tone="red">Suspended</Pill> : sub ? <Pill tone={sub.status === 'ACTIVE' ? 'green' : sub.status === 'TRIALING' ? 'blue' : 'amber'}>{sub.status === 'TRIALING' ? '15-Day Trial' : sub.status}</Pill> : '—'}</td>
               <td className="px-4 py-2.5 text-[12px]">{sub ? <><div>{new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div><div className={daysLeft !== null && daysLeft < 7 ? 'font-semibold text-rose-600' : 'text-silver-500'}>{daysLeft !== null && daysLeft < 0 ? 'Expired' : `${daysLeft} days left`}</div></> : '—'}</td>
-              <td className="px-4 py-2.5 text-[12px] text-silver-600">{tn._count?.invoices ?? 0} invoices · {tn._count?.customers ?? 0} customers</td>
+              <td className="px-4 py-2.5 text-[12px] text-silver-600">{tn._count?.members ?? 0} members · {tn._count?.connectedWebsites ?? 0} websites</td>
               <td className="px-4 py-2.5 text-right">
                 <div className="flex justify-end gap-1.5">
                   <Btn className="h-8" onClick={() => { setEdit(tn); setSubForm({ planCode: plans.some((p) => p.code === sub?.plan?.code) ? sub.plan.code : (plans[0]?.code || 'STARTER'), status: sub?.status || 'ACTIVE', periodDays: 30 }); }}>Edit plan</Btn>
@@ -1021,7 +1021,7 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
     try {
       const data = await call<any>(`/tenants/${tn.id}/backup`);
       downloadJson(`olaibooks-${tn.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`, data);
-      notify('success', `Backup downloaded — ${tn.name}`, `${data.counts?.invoices ?? 0} invoices, ${data.counts?.customers ?? 0} customers, ${data.counts?.offlinePosSales ?? 0} offline bills.`);
+      notify('success', `Backup downloaded — ${tn.name}`, `${data.counts?.members ?? 0} members, ${data.counts?.connectedWebsites ?? 0} websites, ${data.counts?.orders ?? 0} pending orders.`);
     } catch (e) { notify('error', 'Backup failed', (e as Error).message); } finally { setBusy(null); }
   };
   const downloadAll = async () => { for (const tn of tenants) await download(tn); };
@@ -1030,9 +1030,9 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-3">
         {[
-          { icon: Database, t: 'Server database', d: 'PostgreSQL holds every synced bill, invoice and CRM record. Schedule a nightly pg_dump on your server and keep 14 days.' },
-          { icon: ArrowDownToLine, t: 'Per-business export', d: 'Download one JSON file per business below — useful before plan changes, deletions or migrations.' },
-          { icon: CloudOff, t: 'Offline app copies', d: 'Each desktop app saves invoice PDFs and a daily backup in Documents › OlaiBooks on that laptop.' },
+          { icon: Database, t: 'Lean Main DB', d: 'Main PostgreSQL stores only tenants, logins, subscriptions, client profiles, and the temporary website order inbox. Sales & invoices live on customer devices / Setting Cloud.' },
+          { icon: ArrowDownToLine, t: 'Per-business export', d: 'Download one JSON file per business below — includes client profile, subscription, members, and connected website details.' },
+          { icon: CloudOff, t: 'Offline app copies', d: 'Each desktop app saves sales, website orders, invoice PDFs, and daily backups locally + in customer Setting Cloud Postgres.' },
         ].map((c) => (
           <div key={c.t} className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm">
             <c.icon className="h-5 w-5 text-blue-600" />
@@ -1041,12 +1041,12 @@ function BackupsSection({ tenants, call }: { tenants: any[]; call: Call }) {
           </div>
         ))}
       </div>
-      <SectionCard title="Business data" subtitle="Record counts stored on the server" actions={<Btn onClick={() => void downloadAll()} disabled={!tenants.length || Boolean(busy)}><ArrowDownToLine className="h-4 w-4" /> Download all</Btn>}>
-        <Table head={['Business', 'Invoices', 'Customers', 'Products', 'Orders', 'Offline bills', 'CRM records', '']}>
+      <SectionCard title="Business metadata" subtitle="Lean Main DB record counts (sales & invoices live in Client DB)" actions={<Btn onClick={() => void downloadAll()} disabled={!tenants.length || Boolean(busy)}><ArrowDownToLine className="h-4 w-4" /> Download all</Btn>}>
+        <Table head={['Business', 'Members', 'Websites', 'Pending web orders', 'Subscriptions', '']}>
           {tenants.map((tn) => (
             <tr key={tn.id} className="border-b border-silver-100 last:border-0 hover:bg-blue-50/40">
               <td className="px-4 py-2.5 font-semibold">{tn.name}</td>
-              {['invoices', 'customers', 'products', 'orders', 'offlinePosSales', 'crmRecords'].map((k) => <td key={k} className="px-4 py-2.5 tabular-nums">{tn._count?.[k] ?? 0}</td>)}
+              {['members', 'connectedWebsites', 'orders', 'subscriptions'].map((k) => <td key={k} className="px-4 py-2.5 tabular-nums">{tn._count?.[k] ?? 0}</td>)}
               <td className="px-4 py-2.5 text-right"><Btn className="h-8" onClick={() => void download(tn)} disabled={busy === tn.id}>{busy === tn.id ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />} Backup</Btn></td>
             </tr>
           ))}

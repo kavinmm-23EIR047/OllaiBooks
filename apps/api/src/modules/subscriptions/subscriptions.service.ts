@@ -12,21 +12,13 @@ export class SubscriptionsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const usageRecords = await this.prisma.usageRecord.findMany({
-      where: {
-        tenantId,
-        year: new Date().getFullYear(),
-        month: new Date().getMonth() + 1,
-      },
-    });
-
     return {
       subscription: sub,
       currentUsage: {
-        invoicesGenerated: usageRecords.find((u) => u.metric === 'INVOICES')?.quantity || 0,
-        whatsAppMessages: usageRecords.find((u) => u.metric === 'WHATSAPP_MESSAGES')?.quantity || 0,
-        emailsSent: usageRecords.find((u) => u.metric === 'EMAILS')?.quantity || 0,
-        voiceMinutes: usageRecords.find((u) => u.metric === 'VOICE_MINUTES')?.quantity || 0,
+        invoicesGenerated: 0,
+        whatsAppMessages: 0,
+        emailsSent: 0,
+        voiceMinutes: 0,
       },
     };
   }
