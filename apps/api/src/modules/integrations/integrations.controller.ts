@@ -57,4 +57,17 @@ export class IntegrationsController {
   ) {
     return this.integrationsService.processWebhookOrder(websiteId, signature, request.rawBody, payload);
   }
+
+  @Post('webhooks/:websiteId/status')
+  async handleWebhookStatus(
+    @Param('websiteId') websiteId: string,
+    @Headers('x-billpilot-signature') signature: string,
+    @Body(new ZodValidationPipe(WebsiteOrderSchema)) payload: any,
+    @Req() request: any,
+  ) {
+    return this.integrationsService.processWebhookOrder(websiteId, signature, request.rawBody, {
+      ...payload,
+      eventType: payload?.eventType || 'order.status_updated',
+    });
+  }
 }

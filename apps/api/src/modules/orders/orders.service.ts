@@ -31,7 +31,7 @@ export class OrdersService {
       ];
     }
 
-    const [rows, total] = await Promise.all([
+    const [rows, total, statusEvents] = await Promise.all([
       this.prisma.order.findMany({
         where,
         skip,
@@ -43,9 +43,24 @@ export class OrdersService {
         },
       }),
       this.prisma.order.count({ where }),
+      this.prisma.webhookEvent?.findMany
+        ? this.prisma.webhookEvent.findMany({
+            where: { tenantId, eventType: 'order.status_updated', status: 'PENDING' },
+            orderBy: { createdAt: 'asc' },
+            take: 100,
+            select: { id: true, websiteId: true, externalEventId: true, payload: true, createdAt: true },
+          })
+        : Promise.resolve([]),
     ]);
 
-    return { items: rows.map((row) => this.attachCustomerAndInvoice(row)), total, page, limit, totalPages: Math.ceil(total / limit) };
+    const statusUpdates = (statusEvents || []).map((evt: any) => ({
+      eventId: evt.id,
+      websiteId: evt.websiteId,
+      ...(evt.payload && typeof evt.payload === 'object' ? evt.payload : {}),
+      createdAt: evt.createdAt,
+    }));
+
+    return { items: rows.map((row) => this.attachCustomerAndInvoice(row)), statusUpdates, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
   async getOrderById(tenantId: string, id: string) {
@@ -125,38 +140,50 @@ export class OrdersService {
    * locally / synced them to the customer's Setting Cloud Postgres DB.
    * Keeps ConnectedWebsite.totalOrdersSynced intact as the lifetime counter.
    */
-  async acknowledgeOrders(tenantId: string, orderIds: string[]) {
+  async acknowledgeOrders(tenantId: string, orderIds: string[], statusEventIds: string[] = []) {
     const uniqueIds = Array.from(new Set(orderIds.map((id) => String(id || '').trim()).filter(Boolean)));
-    if (!uniqueIds.length) return { acknowledged: 0, orderIds: [] };
+    const uniqueStatusIds = Array.from(new Set(statusEventIds.map((id) => String(id || '').trim()).filter(Boolean)));
 
-    const existing = await this.prisma.order.findMany({
-      where: { tenantId, id: { in: uniqueIds } },
-      select: { id: true, websiteId: true, externalOrderId: true },
-    });
-    if (!existing.length) return { acknowledged: 0, orderIds: [] };
-
-    const foundIds = existing.map((o) => o.id);
-    const eventKeys = existing.flatMap((o) =>
-      o.websiteId && o.externalOrderId
-        ? [`${o.websiteId}:order-${o.externalOrderId}-paid`, `${o.websiteId}:order:${o.externalOrderId}`]
-        : [],
-    );
-
-    await this.prisma.order.deleteMany({ where: { tenantId, id: { in: foundIds } } });
-    if (this.prisma.webhookEvent?.deleteMany) {
-      await this.prisma.webhookEvent
-        .deleteMany({
-          where: {
-            tenantId,
-            OR: [
-              { externalEventId: { in: foundIds } },
-              ...(eventKeys.length ? [{ idempotencyKey: { in: eventKeys } }] : []),
-            ],
-          },
-        })
-        .catch(() => undefined);
+    let foundIds: string[] = [];
+    if (uniqueIds.length) {
+      const existing = await this.prisma.order.findMany({
+        where: { tenantId, id: { in: uniqueIds } },
+        select: { id: true, websiteId: true, externalOrderId: true },
+      });
+      if (existing.length) {
+        foundIds = existing.map((o) => o.id);
+        const eventKeys = existing.flatMap((o) =>
+          o.websiteId && o.externalOrderId
+            ? [`${o.websiteId}:order-${o.externalOrderId}-paid`, `${o.websiteId}:order:${o.externalOrderId}`]
+            : [],
+        );
+        await this.prisma.order.deleteMany({ where: { tenantId, id: { in: foundIds } } });
+        if (this.prisma.webhookEvent?.deleteMany) {
+          await this.prisma.webhookEvent
+            .deleteMany({
+              where: {
+                tenantId,
+                OR: [
+                  { externalEventId: { in: foundIds } },
+                  ...(eventKeys.length ? [{ idempotencyKey: { in: eventKeys } }] : []),
+                ],
+              },
+            })
+            .catch(() => undefined);
+        }
+      }
     }
 
-    return { acknowledged: foundIds.length, orderIds: foundIds };
+    let clearedStatusEvents = 0;
+    if (uniqueStatusIds.length && this.prisma.webhookEvent?.deleteMany) {
+      const res = await this.prisma.webhookEvent
+        .deleteMany({
+          where: { tenantId, eventType: 'order.status_updated', id: { in: uniqueStatusIds } },
+        })
+        .catch(() => ({ count: 0 }));
+      clearedStatusEvents = res?.count || 0;
+    }
+
+    return { acknowledged: foundIds.length, orderIds: foundIds, clearedStatusEvents };
   }
 }

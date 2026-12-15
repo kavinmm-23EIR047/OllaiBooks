@@ -565,10 +565,13 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
       <p class="words">${escapeHtml(numberToIndianWords(displayTotal))}</p>
       <div class="stars"></div>
       <div class="pay">
-        ${preorder ? `
+        ${preorder ? (balanceDue > 0 ? `
           <div><span>Advance Paid (${escapeHtml(sale.method)})</span><span>${num(sale.paid)}</span></div>
           <div><span>Balance Due</span><span>${num(balanceDue)}</span></div>
         ` : `
+          <div><span>Paid (${escapeHtml(sale.method)})</span><span>${num(sale.paid || sale.total)}</span></div>
+          <div><span>Balance Due</span><span>0.00</span></div>
+        `) : `
           <div><span>Paid via</span><span>${escapeHtml(sale.method)}</span></div>
         `}
       </div>
@@ -1049,18 +1052,25 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
   const subtotal = Number(order?.subtotal ?? items.reduce((s: number, i: any) => s + i.price * i.quantity, 0));
   const discount = Number(order?.discountTotal ?? order?.discount ?? 0);
   const totalShipping = Number(order?.shippingTotal ?? raw.shippingTotal ?? 0);
-  const convenienceFee = round2(Number(raw.convenienceFee ?? raw.platformFee ?? raw.handlingFee ?? 0));
-  const explicitDelivery = raw.shipping !== undefined && raw.shipping !== null ? Number(raw.shipping) : (raw.deliveryCharge !== undefined ? Number(raw.deliveryCharge) : NaN);
+  const convenienceFee = round2(Number(
+    order?.convenienceFee ?? raw.convenienceFee ?? raw.convenience_fee ?? raw.platformFee ?? raw.platform_fee ?? raw.handlingFee ?? raw.handling_fee ?? 0,
+  ));
+  const rawDelivery = order?.deliveryCharge ?? raw.shipping ?? raw.deliveryCharge ?? raw.delivery_charge ?? raw.shippingCharge ?? raw.shipping_charge;
+  const explicitDelivery = rawDelivery !== undefined && rawDelivery !== null ? Number(rawDelivery) : NaN;
   const deliveryCharge = Number.isFinite(explicitDelivery)
     ? round2(explicitDelivery)
     : round2(Math.max(0, totalShipping - convenienceFee));
-  const total = Number(order?.total ?? round2(Math.max(0, subtotal - discount + gst + deliveryCharge + convenienceFee)));
+  const total = Number(
+    order?.total ?? round2(Math.max(0, (order?.subtotal !== undefined ? subtotal + gst : (isTaxInclusive ? subtotal : subtotal + gst)) - discount + deliveryCharge + convenienceFee)),
+  );
   const taxable = Math.max(0, subtotal - discount);
   const rawItems = Array.isArray(order?.items) ? order.items : [];
   const inferredRate = taxable > 0 && gst > 0 ? round2((gst / taxable) * 100) : Number(rawItems[0]?.taxRate ?? 0);
-  const paymentStatus = String(order?.paymentStatus || raw.paymentStatus || order?.invoice?.status || '').toUpperCase();
+  const paymentStatus = String(
+    order?.paymentStatus || raw.paymentStatus || raw.payment_status || (raw.isPaid || raw.is_paid ? 'PAID' : '') || order?.invoice?.status || '',
+  ).toUpperCase();
   const invoicePaid = Number(order?.invoice?.paidAmount ?? 0);
-  const paid = invoicePaid > 0 ? round2(invoicePaid) : (paymentStatus === 'PAID' ? total : 0);
+  const paid = invoicePaid > 0 ? round2(invoicePaid) : (paymentStatus === 'PAID' || paymentStatus === 'CAPTURED' || paymentStatus === 'SUCCESS' ? total : 0);
   const address = [
     sentCustomer.address || order?.customer?.billingStreet || order?.customer?.address,
     sentCustomer.city || order?.customer?.billingCity,

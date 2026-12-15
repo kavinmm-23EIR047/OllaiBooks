@@ -18,8 +18,9 @@ const GenerateInvoiceSchema = z.object({
 }).strict();
 
 const AcknowledgeOrdersSchema = z.object({
-  orderIds: z.array(z.string().trim().min(1).max(120)).min(1).max(200),
-}).strict();
+  orderIds: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
+  statusEventIds: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
+}).strict().refine((v) => (v.orderIds?.length || 0) > 0 || (v.statusEventIds?.length || 0) > 0, 'Provide orderIds or statusEventIds');
 
 @Controller('api/v1/orders')
 @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
@@ -70,7 +71,7 @@ export class OrdersController {
     @CurrentTenantId() tenantId: string,
     @Body(new ZodValidationPipe(AcknowledgeOrdersSchema)) body: z.infer<typeof AcknowledgeOrdersSchema>,
   ) {
-    return this.ordersService.acknowledgeOrders(tenantId, body.orderIds);
+    return this.ordersService.acknowledgeOrders(tenantId, body.orderIds || [], body.statusEventIds || []);
   }
 
   @Delete(':id')

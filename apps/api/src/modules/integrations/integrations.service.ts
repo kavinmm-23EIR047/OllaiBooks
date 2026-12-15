@@ -7,6 +7,34 @@ import { PrismaService } from '../../database/prisma.service';
 const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const amount = (value: string | number | Prisma.Decimal | undefined) => new Prisma.Decimal(String(value ?? 0));
 
+type ValidOrderStatus = 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'RETURNED';
+type ValidPaymentStatus = 'PENDING' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'FAILED' | 'REFUNDED';
+
+function normalizeOrderStatus(raw: unknown): ValidOrderStatus | undefined {
+  const s = String(raw || '').trim().toUpperCase();
+  if (!s) return undefined;
+  if (s === 'PENDING' || s === 'PLACED' || s === 'NEW') return 'PENDING';
+  if (s === 'CONFIRMED' || s === 'ACCEPTED') return 'CONFIRMED';
+  if (s === 'PROCESSING' || s === 'PREPARING' || s === 'PACKED' || s === 'BAKING' || s === 'READY') return 'PROCESSING';
+  if (s === 'SHIPPED' || s === 'DISPATCHED' || s === 'OUT_FOR_DELIVERY' || s === 'OUT FOR DELIVERY') return 'SHIPPED';
+  if (s === 'DELIVERED' || s === 'COMPLETED' || s === 'FULFILLED') return 'DELIVERED';
+  if (s === 'CANCELLED' || s === 'CANCELED') return 'CANCELLED';
+  if (s === 'RETURNED' || s === 'REFUNDED') return 'RETURNED';
+  return undefined;
+}
+
+function normalizePaymentStatus(raw: unknown, isPaid?: boolean): ValidPaymentStatus | undefined {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'PAID' || s === 'CAPTURED' || s === 'SUCCESS' || s === 'SUCCEEDED' || s === 'COMPLETED' || s === 'SETTLED') return 'PAID';
+  if (s === 'PARTIALLY_PAID' || s === 'PARTIAL') return 'PARTIALLY_PAID';
+  if (s === 'FAILED' || s === 'DECLINED') return 'FAILED';
+  if (s === 'REFUNDED') return 'REFUNDED';
+  if (s === 'OVERDUE') return 'OVERDUE';
+  if (s === 'PENDING' || s === 'UNPAID' || s === 'COD') return 'PENDING';
+  if (isPaid === true) return 'PAID';
+  return undefined;
+}
+
 @Injectable()
 export class IntegrationsService {
   private readonly logger = new Logger(IntegrationsService.name);
@@ -246,27 +274,138 @@ export class IntegrationsService {
     const ext = String(payload?.externalOrderId ?? '?').slice(0, 80);
     const website = await this.verifySignedWebhookRequest(websiteId, signature, rawBody);
     const site = `"${website.name || website.domain || website.id}"`;
-    this.logger.log(`[website-order] RECEIVED ext=${ext} site=${site} items=${Array.isArray(payload?.items) ? payload.items.length : 0}`);
+    const itemsList = Array.isArray(payload?.items) ? payload.items : [];
+    const nextOrderStatus = normalizeOrderStatus(payload?.orderStatus ?? payload?.status);
+    const nextPaymentStatus = normalizePaymentStatus(payload?.paymentStatus ?? payload?.payment_status, payload?.isPaid);
+    const isStatusOnly = !itemsList.length || Boolean(payload?.eventType && /status|update/i.test(String(payload.eventType)));
 
-    // Websites that send no eventId are de-duplicated by their order id.
-    const eventKey = `${website.id}:${payload.eventId || `order:${payload.externalOrderId}`}`;
-    const duplicate = await this.prisma.webhookEvent.findUnique({ where: { idempotencyKey: eventKey } });
-    if (duplicate) {
-      const existingOrder = this.prisma.order?.findFirst
-        ? await this.prisma.order.findFirst({
-            where: {
-              websiteId: website.id,
-              ...(duplicate.externalEventId ? { id: duplicate.externalEventId } : { externalOrderId: payload.externalOrderId }),
-            },
-            select: { id: true },
-          })
-        : { id: duplicate.externalEventId };
-      if (existingOrder) {
-        this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
-        return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
+    this.logger.log(`[website-order] RECEIVED ext=${ext} site=${site} items=${itemsList.length}${nextOrderStatus ? ` status=${nextOrderStatus}` : ''}`);
+
+    // Websites that send no eventId are de-duplicated by their order id (or status+event).
+    const eventKey = `${website.id}:${payload.eventId || (isStatusOnly ? `status:${ext}:${nextOrderStatus || ''}:${nextPaymentStatus || ''}:${Date.now()}` : `order:${payload.externalOrderId}`)}`;
+    if (payload.eventId || !isStatusOnly) {
+      const duplicate = await this.prisma.webhookEvent.findUnique({ where: { idempotencyKey: eventKey } });
+      if (duplicate) {
+        if (duplicate.eventType === 'order.status_updated') {
+          return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId || ext };
+        }
+        const existingOrder = this.prisma.order?.findFirst
+          ? await this.prisma.order.findFirst({
+              where: {
+                websiteId: website.id,
+                ...(duplicate.externalEventId ? { id: duplicate.externalEventId } : { externalOrderId: payload.externalOrderId }),
+              },
+              select: { id: true, orderStatus: true, paymentStatus: true, rawPayload: true },
+            })
+          : { id: duplicate.externalEventId, orderStatus: undefined, paymentStatus: undefined, rawPayload: null };
+        if (existingOrder) {
+          // If the same externalOrderId arrived with an updated status/payment, apply it instead of ignoring.
+          const statusChanged = Boolean(
+            (nextOrderStatus && nextOrderStatus !== existingOrder.orderStatus)
+            || (nextPaymentStatus && nextPaymentStatus !== existingOrder.paymentStatus),
+          );
+          if (statusChanged && this.prisma.order?.update) {
+            const prevRaw = existingOrder.rawPayload && typeof existingOrder.rawPayload === 'object' ? existingOrder.rawPayload as Record<string, any> : {};
+            await this.prisma.order.update({
+              where: { id: existingOrder.id },
+              data: {
+                ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
+                ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+                rawPayload: {
+                  ...prevRaw,
+                  ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
+                  ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+                  ...(payload.deliveryDate ? { deliveryDate: payload.deliveryDate } : {}),
+                  ...(payload.deliverySlot ? { deliverySlot: payload.deliverySlot } : {}),
+                  ...(payload.notes ? { notes: payload.notes } : {}),
+                } as Prisma.InputJsonValue,
+              },
+            });
+            await this.prisma.connectedWebsite.update({
+              where: { id: website.id },
+              data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), failedEventsCount: 0 },
+            }).catch(() => undefined);
+            return { status: 'STATUS_UPDATED', orderId: existingOrder.id, orderStatus: nextOrderStatus || existingOrder.orderStatus, paymentStatus: nextPaymentStatus || existingOrder.paymentStatus };
+          }
+          this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
+          return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
+        }
+        if (duplicate.id && this.prisma.webhookEvent?.delete) {
+          await this.prisma.webhookEvent.delete({ where: { id: duplicate.id } }).catch(() => undefined);
+        }
       }
-      if (duplicate.id && this.prisma.webhookEvent?.delete) {
-        await this.prisma.webhookEvent.delete({ where: { id: duplicate.id } }).catch(() => undefined);
+    }
+
+    // Status update path (either explicit status webhook, or new eventId for an existing/drained order)
+    const existingByExternalId = !isStatusOnly && this.prisma.order?.findFirst
+      ? await this.prisma.order.findFirst({
+          where: { websiteId: website.id, externalOrderId: String(payload.externalOrderId) },
+          select: { id: true, orderStatus: true, paymentStatus: true, rawPayload: true },
+        })
+      : null;
+
+    if (isStatusOnly || existingByExternalId) {
+      const targetOrder = existingByExternalId || (this.prisma.order?.findFirst
+        ? await this.prisma.order.findFirst({
+            where: { websiteId: website.id, externalOrderId: String(payload.externalOrderId) },
+            select: { id: true, orderStatus: true, paymentStatus: true, rawPayload: true },
+          })
+        : null);
+
+      if (targetOrder && this.prisma.order?.update) {
+        const prevRaw = targetOrder.rawPayload && typeof targetOrder.rawPayload === 'object' ? targetOrder.rawPayload as Record<string, any> : {};
+        await this.prisma.order.update({
+          where: { id: targetOrder.id },
+          data: {
+            ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
+            ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+            rawPayload: {
+              ...prevRaw,
+              ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
+              ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+              ...(payload.deliveryDate ? { deliveryDate: payload.deliveryDate } : {}),
+              ...(payload.deliverySlot ? { deliverySlot: payload.deliverySlot } : {}),
+              ...(payload.notes ? { notes: payload.notes } : {}),
+            } as Prisma.InputJsonValue,
+          },
+        });
+        await this.prisma.connectedWebsite.update({
+          where: { id: website.id },
+          data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), failedEventsCount: 0 },
+        }).catch(() => undefined);
+        this.logger.log(`[website-order] STATUS_UPDATED ext=${ext} site=${site} -> orderStatus=${nextOrderStatus || targetOrder.orderStatus} paymentStatus=${nextPaymentStatus || targetOrder.paymentStatus}`);
+        return { status: 'STATUS_UPDATED', orderId: targetOrder.id, orderStatus: nextOrderStatus || targetOrder.orderStatus, paymentStatus: nextPaymentStatus || targetOrder.paymentStatus };
+      }
+
+      // Order already drained to POS / Client DB -> queue status patch for next POS sync
+      if (nextOrderStatus || nextPaymentStatus || payload.deliveryDate || payload.deliverySlot || payload.notes) {
+        const statusKey = payload.eventId ? `${website.id}:${payload.eventId}` : `${website.id}:status:${ext}:${randomUUID()}`;
+        await this.prisma.webhookEvent.create({
+          data: {
+            tenantId: website.tenantId,
+            websiteId: website.id,
+            eventType: 'order.status_updated',
+            externalEventId: ext,
+            idempotencyKey: statusKey,
+            payload: {
+              externalOrderId: ext,
+              orderNumber: payload.orderNumber ? `WEB-${payload.orderNumber}` : `WEB-${ext}`,
+              ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
+              ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+              ...(payload.deliveryDate ? { deliveryDate: payload.deliveryDate } : {}),
+              ...(payload.deliverySlot ? { deliverySlot: payload.deliverySlot } : {}),
+              ...(payload.notes ? { notes: payload.notes } : {}),
+              updatedAt: new Date().toISOString(),
+            } as Prisma.InputJsonValue,
+            status: 'PENDING',
+          },
+        });
+        await this.prisma.connectedWebsite.update({
+          where: { id: website.id },
+          data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), failedEventsCount: 0 },
+        }).catch(() => undefined);
+        this.logger.log(`[website-order] STATUS_QUEUED ext=${ext} site=${site} -> orderStatus=${nextOrderStatus || ''} paymentStatus=${nextPaymentStatus || ''}`);
+        return { status: 'STATUS_QUEUED_FOR_POS', externalOrderId: ext, orderStatus: nextOrderStatus, paymentStatus: nextPaymentStatus };
       }
     }
 
@@ -280,10 +419,11 @@ export class IntegrationsService {
 
         type Line = { name: string; sku: string | null; quantity: number; unitPrice: Prisma.Decimal; taxRate: Prisma.Decimal; subtotal: Prisma.Decimal; tax: Prisma.Decimal };
         const lines: Line[] = [];
-        for (const item of payload.items) {
-          const baseName = item.name || item.sku || 'Website item';
+        for (const item of itemsList) {
+          const baseName = item.name || item.productName || item.title || item.sku || 'Website item';
           const name = item.variant ? `${baseName} (${item.variant})` : baseName;
-          const rawUnitPrice = roundMoney(amount(item.unitPrice));
+          const rawPriceInput = item.unitPrice ?? item.price ?? item.rate ?? item.amount;
+          const rawUnitPrice = roundMoney(amount(rawPriceInput));
           const isInclusive = Boolean(item.taxInclusive ?? payload.taxInclusive);
           const taxRate = amount(item.taxRate ?? 0);
           let lineSubtotal: Prisma.Decimal;
@@ -310,37 +450,54 @@ export class IntegrationsService {
           });
         }
 
-        const subtotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.subtotal), amount(0)));
+        let subtotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.subtotal), amount(0)));
         const taxTotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.tax), amount(0)));
-        const deliveryCharge = roundMoney(amount(payload.shipping));
-        const convenienceFee = roundMoney(amount(payload.convenienceFee ?? payload.platformFee ?? payload.handlingFee));
+        const deliveryCharge = roundMoney(amount(payload.shipping ?? payload.deliveryCharge ?? payload.delivery_charge ?? payload.shippingCharge));
+        const convenienceFee = roundMoney(amount(payload.convenienceFee ?? payload.convenience_fee ?? payload.platformFee ?? payload.handlingFee));
         const shipping = roundMoney(deliveryCharge.plus(convenienceFee));
         const discount = Prisma.Decimal.min(roundMoney(amount(payload.discount)), subtotal.plus(taxTotal).plus(shipping));
-        const total = roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
-        const isPaidOrder = String(payload.paymentStatus || '').trim().toUpperCase() === 'PAID';
+        let total = roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
+        const sentTotal = roundMoney(amount(payload.total ?? payload.grandTotal));
+        const sentSubtotal = roundMoney(amount(payload.subtotal));
+        if (subtotal.lte(0) && sentSubtotal.gt(0)) {
+          subtotal = sentSubtotal;
+          total = sentTotal.gt(0) ? sentTotal : roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
+        } else if (total.lte(deliveryCharge.plus(convenienceFee)) && sentTotal.gt(total)) {
+          total = sentTotal;
+        }
+        const resolvedPaymentStatus = nextPaymentStatus || 'PENDING';
+        const resolvedOrderStatus = nextOrderStatus || 'CONFIRMED';
 
         const contact = payload.customer || {};
         const orderDate = payload.orderDate && !Number.isNaN(Date.parse(payload.orderDate)) ? new Date(payload.orderDate) : undefined;
+        const resolvedOrderNo = payload.orderNumber
+          ? `WEB-${payload.orderNumber}`
+          : payload.externalOrderId
+            ? `WEB-${payload.externalOrderId}`
+            : `WEB-${randomUUID()}`;
 
         const order = await tx.order.create({
           data: {
             tenantId: website.tenantId,
             websiteId: website.id,
             externalOrderId: payload.externalOrderId,
-            orderNumber: payload.orderNumber ? `WEB-${payload.orderNumber}` : `WEB-${randomUUID()}`,
+            orderNumber: resolvedOrderNo,
             customerName: contact.name || 'Website customer',
             customerEmail: contact.email || null,
             customerPhone: contact.phone || null,
             ...(orderDate ? { orderDate } : {}),
             subtotal, discountTotal: discount, taxTotal, shippingTotal: shipping, total,
             currency: tenant.currency,
-            paymentStatus: isPaidOrder ? 'PAID' : 'PENDING',
-            orderStatus: 'CONFIRMED',
+            paymentStatus: resolvedPaymentStatus,
+            orderStatus: resolvedOrderStatus,
             // Full website payload stays here only until POS moves it to Setting Cloud / device vault.
             rawPayload: {
               ...payload,
               shipping: Number(deliveryCharge),
               convenienceFee: Number(convenienceFee),
+              paymentMethod: payload.paymentMethod ?? payload.payment_method,
+              paymentStatus: resolvedPaymentStatus,
+              orderStatus: resolvedOrderStatus,
               warnings,
             } as Prisma.InputJsonValue,
             items: {

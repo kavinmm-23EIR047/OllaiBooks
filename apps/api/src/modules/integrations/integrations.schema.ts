@@ -13,18 +13,37 @@ export const ConnectWebsiteSchema = z.object({
 
 const text = (max: number) => z.string().trim().max(max);
 
+const WebhookItemSchema = z.object({
+  sku: text(80).optional(),
+  name: text(200).optional(),
+  productName: text(200).optional(),
+  title: text(200).optional(),
+  quantity: z.coerce.number().int().min(1).max(100000).default(1),
+  unitPrice: money.optional(),
+  price: money.optional(),
+  rate: money.optional(),
+  amount: money.optional(),
+  taxRate: z.coerce.number().finite().min(0).max(100).optional(),
+  taxInclusive: z.boolean().optional(),
+  hsnCode: text(24).optional(),
+  variant: text(120).optional(),
+  note: text(500).optional(),
+}).passthrough().refine((item) => item.sku || item.name || item.productName || item.title, 'Each item needs a name or a SKU');
+
 /**
- * A website order. Only an order id and at least one item are required, so
- * every order placed on the website reaches the bill book. Items match a
- * product by SKU, then by name; anything else is kept as sent and flagged
- * "Not in products". Unknown extra fields are kept and shown in the app.
+ * A website order or live status update. Supports common aliases (`unitPrice`/`price`,
+ * `shipping`/`deliveryCharge`, `convenienceFee`/`convenience_fee`) and status-only
+ * update payloads (`orderStatus` / `status` / `paymentStatus` without `items`).
  */
 export const WebsiteOrderSchema = z.object({
   eventId: text(180).min(1).optional(),
+  eventType: text(60).optional(),
   externalOrderId: z.union([text(180).min(1), z.number().int().nonnegative()]).transform(String),
-  orderNumber: text(80).optional(),
+  orderNumber: z.union([text(80), z.number().int().nonnegative().transform(String)]).optional(),
   orderDate: text(40).optional(),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('INR'),
+  orderStatus: text(40).optional(),
+  status: text(40).optional(),
   customer: z.object({
     name: text(160).optional(),
     email: z.string().trim().email().max(254).optional().or(z.literal('')),
@@ -36,27 +55,44 @@ export const WebsiteOrderSchema = z.object({
     gstin: text(20).optional(),
   }).passthrough().default({}),
   shippingAddress: text(500).optional(),
-  items: z.array(z.object({
-    sku: text(80).optional(),
-    name: text(200).optional(),
-    quantity: z.coerce.number().int().min(1).max(100000).default(1),
-    unitPrice: money.optional(),
-    taxRate: z.coerce.number().finite().min(0).max(100).optional(),
-    taxInclusive: z.boolean().optional(),
-    hsnCode: text(24).optional(),
-    variant: text(120).optional(),
-    note: text(500).optional(),
-  }).passthrough().refine((item) => item.sku || item.name, 'Each item needs a name or a SKU')).min(1).max(200),
+  items: z.array(WebhookItemSchema).max(200).optional(),
+  subtotal: money.optional(),
+  total: money.optional(),
+  grandTotal: money.optional(),
   shipping: money.optional(),
+  deliveryCharge: money.optional(),
+  delivery_charge: money.optional(),
+  shippingCharge: money.optional(),
   convenienceFee: money.optional(),
+  convenience_fee: money.optional(),
   platformFee: money.optional(),
   handlingFee: money.optional(),
   discount: money.optional(),
   taxInclusive: z.boolean().optional(),
   couponCode: text(60).optional(),
   paymentMethod: text(60).optional(),
+  payment_method: text(60).optional(),
   paymentStatus: text(40).optional(),
+  payment_status: text(40).optional(),
+  isPaid: z.boolean().optional(),
   deliveryDate: text(40).optional(),
   deliverySlot: text(80).optional(),
   notes: text(2000).optional(),
-}).passthrough();
+}).passthrough().superRefine((data, ctx) => {
+  const hasItems = Array.isArray(data.items) && data.items.length > 0;
+  const isStatusEvent = Boolean(
+    data.orderStatus
+    || data.status
+    || data.paymentStatus
+    || data.payment_status
+    || data.isPaid !== undefined
+    || (data.eventType && /status|update/i.test(data.eventType)),
+  );
+  if (!hasItems && !isStatusEvent) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['items'],
+      message: 'Provide at least one item or a status/paymentStatus update.',
+    });
+  }
+});

@@ -352,4 +352,101 @@ describe('website order webhook', () => {
     expect(captured.order.orderNumber).toBe('WEB-TCM-2026-0051');
     expect(captured.order.paymentStatus).toBe('PAID');
   });
+
+  it('maps webhook alias fields (price, deliveryCharge, convenience_fee, isPaid) and uses WEB-{externalOrderId}', async () => {
+    const secretKey = 'ab'.repeat(32);
+    const secret = 'whsec-test-secret';
+    const created: any = {};
+    const tx: any = {
+      tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
+      order: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(({ data }: any) => { created.order = data; return { id: 'order-alias-1', orderNumber: data.orderNumber, items: [] }; }),
+      },
+      webhookEvent: { create: jest.fn() },
+      connectedWebsite: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma: any = {
+      connectedWebsite: { findFirst: jest.fn(), update: jest.fn() },
+      webhookEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      order: { findFirst: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? secretKey : undefined) };
+    const service = new IntegrationsService(prisma, config);
+    prisma.connectedWebsite.findFirst.mockResolvedValue({
+      id: 'website-alias',
+      tenantId: 'tenant-a',
+      status: 'ACTIVE',
+      webhookSecretEncrypted: (service as any).encryptSecret(secret),
+    });
+
+    const payload = WebsiteOrderSchema.parse({
+      externalOrderId: 'TCM-9001',
+      payment_method: 'ONLINE',
+      isPaid: true,
+      taxInclusive: true,
+      deliverySlot: '10:00 AM - 12:00 PM',
+      customer: { name: 'Kavin', phone: '9150670077' },
+      items: [{ sku: 'CM-CAKE-VANCHO-500G', productName: 'Vancho Cake', quantity: 1, price: 830, taxRate: 5, taxInclusive: true }],
+      deliveryCharge: 57,
+      convenience_fee: 21,
+    });
+    const rawBody = Buffer.from(JSON.stringify(payload));
+    const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const result = await service.processWebhookOrder('website-alias', signature, rawBody, payload);
+
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-alias-1' });
+    expect(created.order.orderNumber).toBe('WEB-TCM-9001');
+    expect(created.order.paymentStatus).toBe('PAID');
+    expect(Number(created.order.shippingTotal)).toBe(78);
+    expect(Number(created.order.total)).toBe(908);
+    expect(created.order.rawPayload).toMatchObject({
+      convenienceFee: 21,
+      deliveryCharge: 57,
+      deliverySlot: '10:00 AM - 12:00 PM',
+      paymentMethod: 'ONLINE',
+    });
+  });
+
+  it('queues an order.status_updated WebhookEvent when the order was already drained to local POS', async () => {
+    const secretKey = 'ab'.repeat(32);
+    const secret = 'whsec-test-secret';
+    const createdEvents: any[] = [];
+    const tx: any = {
+      webhookEvent: { create: jest.fn().mockImplementation(({ data }: any) => { createdEvents.push(data); return data; }) },
+      connectedWebsite: { update: jest.fn() },
+    };
+    const prisma: any = {
+      connectedWebsite: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+      webhookEvent: { findUnique: jest.fn().mockResolvedValue(null), create: tx.webhookEvent.create },
+      order: { findFirst: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? secretKey : undefined) };
+    const service = new IntegrationsService(prisma, config);
+    prisma.connectedWebsite.findFirst.mockResolvedValue({
+      id: 'website-status',
+      tenantId: 'tenant-a',
+      status: 'ACTIVE',
+      webhookSecretEncrypted: (service as any).encryptSecret(secret),
+    });
+
+    const payload = WebsiteOrderSchema.parse({
+      eventType: 'order.status_updated',
+      externalOrderId: 'TCM-9001',
+      orderStatus: 'OUT_FOR_DELIVERY',
+      paymentStatus: 'PAID',
+    });
+    const rawBody = Buffer.from(JSON.stringify(payload));
+    const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const result = await service.processWebhookOrder('website-status', signature, rawBody, payload);
+
+    expect(result).toMatchObject({ status: 'STATUS_QUEUED_FOR_POS' });
+    expect(createdEvents[0]).toMatchObject({
+      eventType: 'order.status_updated',
+      status: 'PENDING',
+    });
+  });
 });

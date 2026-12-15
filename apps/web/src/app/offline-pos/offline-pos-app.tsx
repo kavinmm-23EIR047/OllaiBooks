@@ -636,6 +636,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([]);
   const [pendingWebsiteUpdates, setPendingWebsiteUpdates] = React.useState<PendingWebsiteUpdate[]>([]);
   const [remoteWebsiteOrders, setWebsiteOrders] = React.useState<any[]>([]);
+  const [websiteOrdersRevision, setWebsiteOrdersRevision] = React.useState(0);
   const [deletedWebsiteOrderIds, setDeletedWebsiteOrderIds] = React.useState<string[]>([]);
   const [websiteOrdersLoadedFor, setWebsiteOrdersLoadedFor] = React.useState<string | null>(null);
   // Orders imported from a JSON / Excel / CSV file. Kept apart from the live webhook copy
@@ -649,10 +650,155 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const deletedWebsiteOrderIdsRef = React.useRef<string[]>(deletedWebsiteOrderIds);
   deletedWebsiteOrderIdsRef.current = deletedWebsiteOrderIds;
   const [orderImportOpen, setOrderImportOpen] = React.useState(false);
+  const enrichWebsiteOrder = React.useCallback((order: any, catalog: Product[]) => {
+    if (!order || typeof order !== 'object') return order;
+    const raw = (order.rawPayload && typeof order.rawPayload === 'object' ? order.rawPayload : {}) as Record<string, any>;
+    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+    const items = Array.isArray(order.items) ? order.items : [];
+
+    const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const resolveProduct = (item: any, rawItem: any): { product?: Product; variantPrice?: number } => {
+      if (!catalog.length) return {};
+      const sku = String(item?.sku || rawItem?.sku || '').trim().toLowerCase();
+      const prodId = String(item?.productId || rawItem?.productId || '').trim().toLowerCase();
+      const rawName = String(item?.name || rawItem?.productName || rawItem?.name || rawItem?.title || '').trim().toLowerCase();
+      const variantHint = String(item?.variant || rawItem?.variant || rawItem?.weight || '').trim().toLowerCase();
+
+      let matched = catalog.find(p =>
+        (prodId && p.id.toLowerCase() === prodId)
+        || (sku && (String((p as any).sku || '').toLowerCase() === sku || String(p.hsn || '').toLowerCase() === sku)),
+      );
+      if (!matched && rawName) {
+        matched = catalog.find(p => p.name.trim().toLowerCase() === rawName);
+      }
+      if (!matched && (sku || rawName)) {
+        const hayTokens = new Set([...norm(sku).split(' '), ...norm(rawName).split(' ')].filter(Boolean));
+        let bestScore = 0;
+        for (const p of catalog) {
+          const pTokens = norm(p.name).split(' ').filter(t => t.length >= 3);
+          if (!pTokens.length) continue;
+          if (pTokens.every(t => hayTokens.has(t))) {
+            const score = pTokens.join(' ').length;
+            if (score > bestScore) { bestScore = score; matched = p; }
+          }
+        }
+      }
+      if (!matched) return {};
+      if (Array.isArray(matched.variants) && matched.variants.length) {
+        const weightHay = `${variantHint} ${sku} ${rawName}`.toLowerCase();
+        const variant = matched.variants.find(v => v?.name && weightHay.includes(v.name.toLowerCase().replace(/\s+/g, '')))
+          || matched.variants.find(v => v?.name && weightHay.includes(v.name.toLowerCase()));
+        if (variant && Number(variant.price) > 0) return { product: matched, variantPrice: Number(variant.price) };
+      }
+      return { product: matched, variantPrice: Number(matched.price) > 0 ? Number(matched.price) : undefined };
+    };
+
+    let enrichedFromCatalog = false;
+    const mappedItems = items.map((item: any, idx: number) => {
+      const rawItem = rawItems[idx] || {};
+      const qty = Math.max(1, Number(item?.quantity || rawItem?.quantity || 1));
+      const existingUnit = Number(item?.unitPrice ?? item?.price ?? item?.rate ?? rawItem?.unitPrice ?? rawItem?.price ?? rawItem?.rate ?? 0);
+      const { product, variantPrice } = resolveProduct(item, rawItem);
+      const unitPrice = existingUnit > 0 ? existingUnit : (variantPrice || 0);
+      if (existingUnit <= 0 && unitPrice > 0) enrichedFromCatalog = true;
+      const itemName = String(item?.name || rawItem?.productName || rawItem?.name || rawItem?.title || '').trim();
+      const skuVal = String(item?.sku || rawItem?.sku || '').trim();
+      const resolvedName = product && (!itemName || (skuVal && itemName.toLowerCase() === skuVal.toLowerCase()))
+        ? (item?.variant || rawItem?.weight ? `${product.name} (${item?.variant || rawItem?.weight})` : product.name)
+        : (itemName || product?.name || 'Item');
+      const existingTotal = Number(item?.total ?? item?.amount ?? rawItem?.total ?? rawItem?.amount ?? 0);
+      const total = existingTotal > 0 ? existingTotal : Math.round((unitPrice * qty + Number(item?.taxAmount ?? 0)) * 100) / 100;
+      return {
+        ...item,
+        name: resolvedName,
+        sku: skuVal || item?.sku,
+        hsn: item?.hsn || item?.hsnCode || rawItem?.hsnCode || product?.hsn || '',
+        unitPrice,
+        total,
+      };
+    });
+
+    const convenienceFee = Math.round(Number(
+      order.convenienceFee ?? raw.convenienceFee ?? raw.convenience_fee ?? raw.platformFee ?? raw.platform_fee ?? raw.handlingFee ?? raw.handling_fee ?? 0,
+    ) * 100) / 100;
+    const explicitDeliveryRaw = order.deliveryCharge ?? raw.shipping ?? raw.deliveryCharge ?? raw.delivery_charge ?? raw.shippingCharge ?? raw.shipping_charge;
+    const rawShippingTotal = Number(order.shippingTotal ?? raw.shippingTotal ?? 0) || 0;
+    const deliveryCharge = explicitDeliveryRaw !== undefined && explicitDeliveryRaw !== null
+      ? Math.round((Number(explicitDeliveryRaw) || 0) * 100) / 100
+      : Math.round(Math.max(0, rawShippingTotal - convenienceFee) * 100) / 100;
+    const shippingTotal = rawShippingTotal > 0 ? rawShippingTotal : Math.round((deliveryCharge + convenienceFee) * 100) / 100;
+
+    let subtotal = Number(order.subtotal ?? raw.subtotal ?? 0) || 0;
+    let taxTotal = Number(order.taxTotal ?? order.gst ?? raw.taxTotal ?? raw.gst ?? 0) || 0;
+    const discountTotal = Number(order.discountTotal ?? order.discount ?? raw.discountTotal ?? raw.discount ?? 0) || 0;
+    const isTaxInclusive = Boolean(raw.taxInclusive || rawItems.some((it: any) => it?.taxInclusive) || mappedItems.some((it: any) => it?.taxInclusive));
+
+    if ((subtotal <= 0 || enrichedFromCatalog) && mappedItems.length) {
+      const itemsGross = Math.round(mappedItems.reduce((s: number, it: any) => s + Number(it.unitPrice || 0) * Math.max(1, Number(it.quantity || 1)), 0) * 100) / 100;
+      if (itemsGross > 0 && subtotal <= 0) {
+        const rate = Number(mappedItems[0]?.taxRate ?? raw.taxRate ?? (taxTotal > 0 ? 5 : 0)) || 0;
+        if (isTaxInclusive && rate > 0) {
+          subtotal = Math.round((itemsGross / (1 + rate / 100)) * 100) / 100;
+          taxTotal = Math.round((itemsGross - subtotal) * 100) / 100;
+        } else {
+          subtotal = itemsGross;
+          if (taxTotal <= 0 && rate > 0) taxTotal = Math.round((subtotal * (rate / 100)) * 100) / 100;
+        }
+      }
+    }
+
+    const computedTotal = Math.round(Math.max(0, subtotal + taxTotal - discountTotal + deliveryCharge + convenienceFee) * 100) / 100;
+    const existingTotal = Number(order.total ?? raw.total ?? raw.grandTotal ?? 0) || 0;
+    const total = existingTotal > 0 && !(enrichedFromCatalog && existingTotal <= shippingTotal + 0.01)
+      ? existingTotal
+      : computedTotal;
+
+    const paymentStatus = String(
+      order.paymentStatus || raw.paymentStatus || raw.payment_status || (raw.isPaid || raw.is_paid ? 'PAID' : 'PENDING'),
+    ).toUpperCase();
+    const paymentMethod = String(
+      order.paymentMethod || raw.paymentMethod || raw.payment_method || (paymentStatus === 'PAID' ? 'ONLINE' : ''),
+    ).trim();
+    const deliverySlot = String(
+      order.deliverySlot || raw.deliverySlot || raw.delivery_slot || raw.timeSlot || raw.slot || '',
+    ).trim();
+
+    const cleanOrderRef = String(raw.orderNumber || raw.order_number || raw.orderNo || raw.invoiceNumber || '').trim();
+    let orderNumber = String(order.orderNumber || '').trim();
+    if ((!orderNumber || /^WEB-[0-9a-f]{8}-[0-9a-f]{4}-/i.test(orderNumber)) && cleanOrderRef) {
+      orderNumber = cleanOrderRef.toUpperCase().startsWith('WEB-') ? cleanOrderRef : `WEB-${cleanOrderRef}`;
+    }
+
+    return {
+      ...order,
+      ...(orderNumber ? { orderNumber } : {}),
+      items: mappedItems,
+      subtotal,
+      taxTotal,
+      shippingTotal,
+      deliveryCharge,
+      convenienceFee,
+      discountTotal,
+      total,
+      paymentStatus,
+      ...(paymentMethod ? { paymentMethod } : {}),
+      ...(deliverySlot ? { deliverySlot } : {}),
+      rawPayload: {
+        ...raw,
+        ...(convenienceFee > 0 ? { convenienceFee } : {}),
+        ...(deliveryCharge > 0 ? { deliveryCharge } : {}),
+        ...(deliverySlot ? { deliverySlot } : {}),
+        ...(paymentMethod ? { paymentMethod } : {}),
+        paymentStatus,
+      },
+    };
+  }, []);
+
   const websiteOrders = React.useMemo(() => {
     const remoteIds = new Set(remoteWebsiteOrders.map(o => String(o.id)));
-    return [...remoteWebsiteOrders, ...importedWebsiteOrders.filter(o => !remoteIds.has(o.id))];
-  }, [remoteWebsiteOrders, importedWebsiteOrders]);
+    return [...remoteWebsiteOrders, ...importedWebsiteOrders.filter(o => !remoteIds.has(o.id))]
+      .map(o => enrichWebsiteOrder(o, products));
+  }, [remoteWebsiteOrders, importedWebsiteOrders, products, enrichWebsiteOrder]);
   const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
   const [orderSearch, setOrderSearch] = React.useState('');
   const [orderDateScope, setOrderDateScope] = React.useState<OrderBookDateScope>('last-and-current-month');
@@ -1238,12 +1384,17 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     try {
       const data = await ApiClient.get<any>('/orders?limit=100');
       const incoming = (Array.isArray(data?.items) ? data.items : []).filter((o: any) => o?.id && !deletedSet.has(String(o.id)));
+      const incomingStatusUpdates: any[] = (Array.isArray(data?.statusUpdates) ? data.statusUpdates : [])
+        .filter((u: any) => !u?.orderId || !deletedSet.has(String(u.orderId)));
       const savedAt = new Date().toISOString();
 
       const deletedChanged = deletedList.length !== (Array.isArray(cached?.deletedIds) ? cached.deletedIds.length : deletedWebsiteOrderIdsRef.current.length);
       const localHadDeleted = localItems.some((prev: any) => prev?.id && deletedSet.has(String(prev.id)));
 
-      if (incoming.length > 0 || deletedChanged || localHadDeleted || !cached) {
+      let statusChangedCount = 0;
+      const statusChangeSummaries: string[] = [];
+
+      if (incoming.length > 0 || incomingStatusUpdates.length > 0 || deletedChanged || localHadDeleted || !cached) {
         // Merge newly fetched inbox orders with existing locally saved website orders.
         const pendingByOrderId = new Map<string, PendingWebsiteUpdate>();
         for (const upd of pendingWebsiteUpdatesRef.current) {
@@ -1264,6 +1415,39 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
             ...(pendingUpd?.paymentStatus ? { paymentStatus: pendingUpd.paymentStatus } : {}),
           });
         }
+        if (incomingStatusUpdates.length > 0) {
+          for (const upd of incomingStatusUpdates) {
+            const targetId = String(upd?.orderId || '').trim();
+            const targetExt = String(upd?.externalOrderId || '').trim().toLowerCase();
+            const targetNum = String(upd?.orderNumber || '').trim().toLowerCase();
+            for (const [id, existing] of Array.from(byId.entries())) {
+              const ext = String(existing?.externalOrderId || '').trim().toLowerCase();
+              const num = String(existing?.orderNumber || '').trim().toLowerCase();
+              const strippedNum = num.replace(/^web-/, '');
+              const match = (targetId && id === targetId)
+                || (targetExt && (ext === targetExt || strippedNum === targetExt || num === targetExt))
+                || (targetNum && (num === targetNum || strippedNum === targetNum.replace(/^web-/, '')));
+              if (!match) continue;
+              const nextOrderStatus = upd?.orderStatus || existing.orderStatus;
+              const nextPaymentStatus = upd?.paymentStatus || existing.paymentStatus;
+              if (nextOrderStatus !== existing.orderStatus || nextPaymentStatus !== existing.paymentStatus) {
+                statusChangedCount += 1;
+                statusChangeSummaries.push(`${existing.orderNumber || existing.externalOrderId || id} -> ${[upd?.orderStatus, upd?.paymentStatus].filter(Boolean).join(' · ')}`);
+              }
+              byId.set(id, {
+                ...existing,
+                ...(upd?.orderStatus ? { orderStatus: upd.orderStatus } : {}),
+                ...(upd?.paymentStatus ? { paymentStatus: upd.paymentStatus } : {}),
+                rawPayload: {
+                  ...(existing.rawPayload && typeof existing.rawPayload === 'object' ? existing.rawPayload : {}),
+                  ...(upd?.paymentMethod ? { paymentMethod: upd.paymentMethod } : {}),
+                  ...(upd?.paymentStatus ? { paymentStatus: upd.paymentStatus } : {}),
+                },
+                statusUpdatedAt: upd?.updatedAt || savedAt,
+              });
+            }
+          }
+        }
         const merged = Array.from(byId.values()).sort((a, b) => {
           const da = Date.parse(String(a?.orderDate || a?.createdAt || 0)) || 0;
           const db = Date.parse(String(b?.orderDate || b?.createdAt || 0)) || 0;
@@ -1271,19 +1455,26 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         });
 
         setWebsiteOrders(merged);
+        if (incoming.length > 0 || statusChangedCount > 0) setWebsiteOrdersRevision(v => v + 1);
         if (deletedChanged) setDeletedWebsiteOrderIds(deletedList);
         setWebsiteOrdersLoadedFor(tenantId);
         await saveEncryptedCache('website-orders', { items: merged, deletedIds: deletedList, savedAt }, tenantId);
         clearOfflineCache('orders');
+        if (statusChangedCount > 0) {
+          notify('info', `${statusChangedCount} website order${statusChangedCount === 1 ? '' : 's'} synced`, statusChangeSummaries.slice(0, 4).join(', '));
+        }
       }
       setWebsiteOrdersSavedAt(savedAt);
 
-      // Now that the local encrypted vault holds these orders, drain them from Main DB inbox.
+      // Now that the local encrypted vault holds these orders and status updates, drain them from Main DB inbox.
       const rawFetchedIds = (Array.isArray(data?.items) ? data.items : [])
         .map((o: any) => String(o?.id || '').trim())
         .filter(Boolean);
-      if (rawFetchedIds.length) {
-        await ApiClient.post('/orders/acknowledge', { orderIds: rawFetchedIds }).catch(() => undefined);
+      const statusEventIds = (Array.isArray(data?.statusUpdates) ? data.statusUpdates : [])
+        .map((u: any) => String(u?.eventId || '').trim())
+        .filter(Boolean);
+      if (rawFetchedIds.length || statusEventIds.length) {
+        await ApiClient.post('/orders/acknowledge', { orderIds: rawFetchedIds, statusEventIds }).catch(() => undefined);
       }
     } catch {
       if (cached) {
@@ -2211,6 +2402,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       void saveEncryptedCache('website-orders', { items: next, deletedIds: deletedWebsiteOrderIdsRef.current, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
       return next;
     });
+    setWebsiteOrdersRevision(v => v + 1);
 
     if (!online || posSessionMode !== 'online') {
       notify('offline', 'Order updated locally', 'Saved on this device and queued for Setting Cloud sync.');
@@ -3617,7 +3809,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (!sales.length && !products.length && !purchases.length && !inventory.length && !remoteWebsiteOrders.length && !importedWebsiteOrders.length && !deletedWebsiteOrderIds.length) return;
     const timer = window.setTimeout(() => { void pushToOwnDatabase(false); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, importedWebsiteOrders.length, deletedWebsiteOrderIds.length]);
+  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, websiteOrdersRevision, importedWebsiteOrders.length, deletedWebsiteOrderIds.length]);
 
   const connectOwnDatabase = async () => {
     const api = getDesktopBridge()?.cloudDb;

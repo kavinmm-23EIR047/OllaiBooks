@@ -110,9 +110,24 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
             </tbody>
           </table>
           <div className="border-t border-slate-200 px-3 py-2">
-            <Row k="Subtotal" v={money(Number(order?.subtotal) || 0)} />
-            {Number(order?.taxTotal) > 0 && <Row k="GST" v={money(Number(order.taxTotal))} />}
-            {Number(order?.shippingTotal) > 0 && <Row k="Delivery charge" v={money(Number(order.shippingTotal))} />}
+            {(() => {
+              const convenienceFee = Number(order?.convenienceFee ?? raw.convenienceFee ?? raw.convenience_fee ?? raw.platformFee ?? raw.platform_fee ?? 0) || 0;
+              const explicitDelivery = order?.deliveryCharge ?? raw.shipping ?? raw.deliveryCharge ?? raw.delivery_charge ?? raw.shippingCharge;
+              const deliveryCharge = explicitDelivery !== undefined && explicitDelivery !== null
+                ? Number(explicitDelivery) || 0
+                : Math.max(0, (Number(order?.shippingTotal) || 0) - convenienceFee);
+              const feeTotal = deliveryCharge + convenienceFee > 0 ? deliveryCharge : Number(order?.shippingTotal) || 0;
+              return (
+                <>
+                  <Row k="Subtotal" v={money(Number(order?.subtotal) || 0)} />
+                  {Number(order?.taxTotal) > 0 && (
+                    <Row k={`GST${raw.taxInclusive ? ' (Inclusive)' : ''}`} v={money(Number(order.taxTotal))} />
+                  )}
+                  {feeTotal > 0 && <Row k="Delivery charge" v={money(feeTotal)} />}
+                  {convenienceFee > 0 && <Row k="Convenience fee" v={money(convenienceFee)} />}
+                </>
+              );
+            })()}
             {Number(order?.discountTotal) > 0 && <Row k={`Discount${raw.couponCode ? ` (${raw.couponCode})` : ''}`} v={`− ${money(Number(order.discountTotal))}`} />}
             <div className="mt-1 flex justify-between border-t border-slate-200 pt-1.5 text-sm"><b>Total</b><b className="tabular-nums">{money(Number(order?.total) || 0)}</b></div>
           </div>

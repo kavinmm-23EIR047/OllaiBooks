@@ -61,35 +61,84 @@ const PLATFORMS = [
 const SAMPLE_PAYLOAD = `{
   "eventId": "order-1042-paid",
   "externalOrderId": "1042",
+  "orderNumber": "TCM-2026-1042",
   "currency": "INR",
+  "paymentStatus": "PAID",
+  "paymentMethod": "ONLINE",
+  "taxInclusive": true,
+  "deliverySlot": "10:00 AM - 12:00 PM",
   "customer": {
     "name": "Priya",
     "phone": "9876543210",
     "address": "12, Anna Nagar",
     "city": "Coimbatore",
-    "state": "Tamil Nadu"
+    "state": "Tamil Nadu",
+    "pincode": "641001"
   },
-  "items": [ { "sku": "CAKE-TRUFFLE-1KG", "quantity": 1 } ],
-  "shipping": 50
+  "items": [
+    {
+      "sku": "CM-CAKE-VANCHO-500G",
+      "name": "Vancho Cake (500g)",
+      "quantity": 1,
+      "unitPrice": 830,
+      "taxRate": 5,
+      "taxInclusive": true
+    }
+  ],
+  "shipping": 57,
+  "convenienceFee": 21
 }`;
 
-const NODE_SNIPPET = `// Website backend (Node.js) — call after Razorpay confirms payment
+const NODE_SNIPPET = `// Website backend (Node.js) — send new order & sync status updates to OlaiBooks
 const crypto = require('crypto');
 
-async function sendOrderToBillDesk(order) {
-  const body = JSON.stringify({
-    eventId: \`order-\${order.id}-paid\`,
-    externalOrderId: String(order.id),
-    currency: 'INR',
-    customer: { name: order.name, phone: order.phone, address: order.address, city: order.city, state: order.state },
-    items: order.items.map(i => ({ sku: i.sku, quantity: i.qty })),
-    shipping: order.deliveryCharge || 0,
-  });
-  const signature = crypto.createHmac('sha256', process.env.BILLDESK_WEBHOOK_SECRET).update(body).digest('hex');
-  await fetch(process.env.BILLDESK_WEBHOOK_URL, {
+async function postToOlaiBooks(url, payload) {
+  const body = JSON.stringify(payload);
+  const signature = crypto.createHmac('sha256', process.env.OLAIBOOKS_WEBHOOK_SECRET).update(body).digest('hex');
+  await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-billpilot-signature': \`sha256=\${signature}\` },
     body,
+  });
+}
+
+// 1) Call when a customer places or pays for an order:
+async function sendOrderToOlaiBooks(order) {
+  await postToOlaiBooks(process.env.OLAIBOOKS_WEBHOOK_URL, {
+    eventId: \`order-\${order.id}-created\`,
+    externalOrderId: String(order.id),
+    orderNumber: order.orderNumber || String(order.id),
+    currency: 'INR',
+    paymentStatus: order.paymentStatus || 'PAID', // PAID | PENDING | FAILED
+    paymentMethod: order.paymentMethod || 'ONLINE',
+    taxInclusive: true,
+    deliverySlot: order.deliverySlot || '',
+    customer: {
+      name: order.name, phone: order.phone, address: order.address,
+      city: order.city, state: order.state, pincode: order.pincode,
+    },
+    items: order.items.map(i => ({
+      sku: i.sku,
+      name: i.name,
+      quantity: i.qty,
+      unitPrice: i.unitPrice, // exact selling price per unit
+      taxRate: i.taxRate ?? 5,
+      taxInclusive: true,
+    })),
+    shipping: order.deliveryCharge || 0,
+    convenienceFee: order.convenienceFee || 0,
+  });
+}
+
+// 2) Call whenever order/payment status changes on your website (auto-syncs to OlaiBooks):
+async function syncOrderStatusToOlaiBooks(order) {
+  await postToOlaiBooks(\`\${process.env.OLAIBOOKS_WEBHOOK_URL}/status\`, {
+    eventId: \`order-\${order.id}-\${order.orderStatus}-\${Date.now()}\`,
+    eventType: 'order.status_updated',
+    externalOrderId: String(order.id),
+    orderStatus: order.orderStatus,     // PENDING | CONFIRMED | PACKED | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
+    paymentStatus: order.paymentStatus, // PENDING | PAID | REFUNDED | FAILED
+    paymentMethod: order.paymentMethod,
   });
 }`;
 
@@ -372,7 +421,8 @@ export function IntegrationsPanel({
             <ol className="pos-int-steps">
               <li><b>Connect website here</b><span>Click “Connect website”, enter your website address and platform. Copy the Webhook URL and secret.</span></li>
               <li><b>Verify the connection (Ping)</b><span>From your website backend, send a signed POST (empty JSON <code>{'{}'}</code>) to the <b>Test Ping URL</b> with header <code>x-billpilot-signature</code>. Once accepted, the status turns green (<b>Connected &amp; Verified</b>).</span></li>
-              <li><b>Match product codes &amp; send paid orders</b><span>Each website product must use the same SKU as OlaiBooks Products, and paid orders POST to the Webhook URL with <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256&gt;</code>.</span></li>
+              <li><b>Match product codes &amp; send full order details</b><span>Include item <code>name</code>, <code>unitPrice</code>, <code>paymentStatus</code>, <code>shipping</code>, and <code>convenienceFee</code> (or keep SKUs matching OlaiBooks Products so prices fill automatically). Post with <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256&gt;</code>.</span></li>
+              <li><b>Auto-sync website status changes</b><span>Whenever your website updates an order&apos;s delivery or payment status, POST <code>orderStatus</code> / <code>paymentStatus</code> to <code>&lt;Webhook URL&gt;/status</code> (or the main Webhook URL with <code>eventType: &quot;order.status_updated&quot;</code>) and OlaiBooks updates automatically.</span></li>
             </ol>
             <p className="px-4 pb-4 text-xs text-slate-500">Keep the secret only on the website server (environment variable), never in the website’s browser code.</p>
           </div>
