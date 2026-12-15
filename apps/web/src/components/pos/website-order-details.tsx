@@ -5,9 +5,11 @@ import { AlertCircle, Globe, Trash2, X } from 'lucide-react';
 
 /** Fields shown in their own sections; anything else the website sent goes under "More details". */
 const KNOWN_KEYS = new Set([
-  'eventId', 'externalOrderId', 'orderNumber', 'orderDate', 'currency', 'customer', 'shippingAddress', 'items',
-  'shipping', 'discount', 'couponCode', 'paymentMethod', 'paymentStatus', 'deliveryDate', 'deliverySlot', 'notes',
-  'warnings', 'unmatchedItems', 'skuCount',
+  'eventId', 'eventType', 'externalOrderId', 'orderNumber', 'orderDate', 'currency', 'customer', 'shippingAddress', 'items',
+  'shipping', 'deliveryCharge', 'convenienceFee', 'subtotal', 'total', 'discount', 'couponCode',
+  'gst', 'gstAmount', 'taxInclusive', 'inferredTaxRate', 'paymentMethod', 'paymentStatus', 'orderStatus',
+  'deliveryDate', 'deliverySlot', 'notes', 'warnings', 'unmatchedItems', 'skuCount',
+  '_webhookBillingRules', 'billingRules',
 ]);
 
 function label(key: string) {
@@ -35,6 +37,7 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
   const warnings: string[] = Array.isArray(raw.warnings) ? raw.warnings : [];
   const extra = Object.entries(raw).filter(([k, v]) => !KNOWN_KEYS.has(k) && v !== null && v !== undefined && v !== '');
   const customerExtra = Object.entries(sentCustomer).filter(([k, v]) => !['name', 'email', 'phone', 'address', 'city', 'state', 'pincode', 'gstin'].includes(k) && v);
+  const [showRawJson, setShowRawJson] = React.useState(false);
   const when = order?.orderDate || order?.createdAt;
   const address = [sentCustomer.address || customer.billingStreet, sentCustomer.city || customer.billingCity, sentCustomer.state || customer.billingState, sentCustomer.pincode || customer.billingPostalCode].filter(Boolean).join(', ');
 
@@ -150,6 +153,24 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
             {extra.map(([k, v]) => <Row key={k} k={label(k)} v={display(v)} />)}
           </section>
         )}
+
+        <section className="mb-3 rounded-xl border border-slate-200 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Diagnostic: Raw website JSON received</span>
+            <button
+              type="button"
+              onClick={() => setShowRawJson((v) => !v)}
+              className="text-xs font-semibold text-blue-700 hover:underline"
+            >
+              {showRawJson ? 'Hide JSON' : 'View JSON'}
+            </button>
+          </div>
+          {showRawJson && (
+            <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-slate-100">
+              {JSON.stringify(raw, null, 2)}
+            </pre>
+          )}
+        </section>
 
         <div className="flex items-center justify-between gap-2">
           <div>

@@ -302,7 +302,15 @@ export class IntegrationsService {
     const nextPaymentStatus = normalizePaymentStatus(payload.paymentStatus, payload.isPaid);
     const isStatusOnly = !itemsList.length || Boolean(payload.eventType && /status|update/i.test(String(payload.eventType)));
 
-    this.logger.log(`[website-order] RECEIVED ext=${ext} site=${site} items=${itemsList.length}${nextOrderStatus ? ` status=${nextOrderStatus}` : ''}`);
+    const rawKeys = rawInput && typeof rawInput === 'object' ? Object.keys(rawInput).join(',') : '';
+    const rawFirstItem = Array.isArray(rawInput?.items) && rawInput.items[0] && typeof rawInput.items[0] === 'object'
+      ? Object.keys(rawInput.items[0]).join(',')
+      : '';
+    this.logger.log(
+      `[website-order] RECEIVED ext=${ext} site=${site} items=${itemsList.length}${nextOrderStatus ? ` status=${nextOrderStatus}` : ''}`
+      + ` | keys=[${rawKeys}] item0Keys=[${rawFirstItem}]`
+      + ` subtotal=${payload.subtotal ?? '-'} delivery=${payload.deliveryCharge ?? '-'} conv=${payload.convenienceFee ?? '-'} total=${payload.total ?? '-'} pay=${nextPaymentStatus || '-'}`,
+    );
 
     // Websites that send no eventId are de-duplicated by their order id (or status+event).
     const eventKey = `${website.id}:${payload.eventId || (isStatusOnly ? `status:${ext}:${nextOrderStatus || ''}:${nextPaymentStatus || ''}:${Date.now()}` : `order:${payload.externalOrderId}`)}`;
