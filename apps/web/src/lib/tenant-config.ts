@@ -36,12 +36,142 @@ export interface TenantCustomLabels {
   hiddenCategories?: string[];
 }
 
+export interface TenantWebhookFieldMapping {
+  externalOrderId?: string;
+  orderNumber?: string;
+  orderDate?: string;
+  orderStatus?: string;
+  paymentStatus?: string;
+  paymentMethod?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerAddress?: string;
+  customerCity?: string;
+  customerState?: string;
+  customerPincode?: string;
+  itemsPath?: string;
+  itemSku?: string;
+  itemName?: string;
+  itemVariant?: string;
+  itemQty?: string;
+  itemPrice?: string;
+  subtotal?: string;
+  deliveryCharge?: string;
+  convenienceFee?: string;
+  discount?: string;
+  gst?: string;
+  total?: string;
+  deliveryDate?: string;
+  deliverySlot?: string;
+  notes?: string;
+}
+
+export interface TenantWebhookBillingRules {
+  defaultGstRate?: number;
+  taxInclusiveByDefault?: boolean;
+  convenienceFeePercent?: number;
+  flatConvenienceFee?: number;
+  roundConvenienceFee?: boolean;
+  defaultPaymentStatus?: string;
+  defaultPaymentMethod?: string;
+}
+
+export interface TenantWebhookConfig {
+  preset?: 'standard' | 'mongodb-ecommerce' | 'custom';
+  fieldMap?: TenantWebhookFieldMapping;
+  billingRules?: TenantWebhookBillingRules;
+}
+
 export interface TenantAppConfig {
   category: BusinessCategoryPreset;
   categoryLabel?: string;
   features: TenantFeatureToggles;
   labels?: TenantCustomLabels;
+  webhook?: TenantWebhookConfig;
 }
+
+export const WEBHOOK_FIELD_PRESETS: Record<'standard' | 'mongodb-ecommerce', TenantWebhookConfig> = {
+  standard: {
+    preset: 'standard',
+    fieldMap: {
+      externalOrderId: 'externalOrderId',
+      orderNumber: 'orderNumber',
+      customerName: 'customer.name',
+      customerPhone: 'customer.phone',
+      customerAddress: 'customer.address',
+      customerCity: 'customer.city',
+      customerState: 'customer.state',
+      customerPincode: 'customer.pincode',
+      itemsPath: 'items',
+      itemSku: 'sku',
+      itemName: 'name',
+      itemVariant: 'variant',
+      itemQty: 'quantity',
+      itemPrice: 'unitPrice | price',
+      subtotal: 'subtotal',
+      deliveryCharge: 'shipping | deliveryCharge',
+      convenienceFee: 'convenienceFee | convenience_fee',
+      discount: 'discount',
+      gst: 'gst',
+      total: 'total',
+      paymentStatus: 'paymentStatus | payment_status',
+      paymentMethod: 'paymentMethod | payment_method',
+      orderStatus: 'orderStatus | status',
+      deliveryDate: 'deliveryDate',
+      deliverySlot: 'deliverySlot',
+      notes: 'notes',
+    },
+    billingRules: {
+      defaultGstRate: 5,
+      taxInclusiveByDefault: true,
+      convenienceFeePercent: 0,
+      flatConvenienceFee: 0,
+      roundConvenienceFee: true,
+      defaultPaymentStatus: '',
+      defaultPaymentMethod: '',
+    },
+  },
+  'mongodb-ecommerce': {
+    preset: 'mongodb-ecommerce',
+    fieldMap: {
+      externalOrderId: '_id | orderNumber',
+      orderNumber: 'orderNumber | trackingCode',
+      customerName: 'address.fullName | customer.name',
+      customerPhone: 'address.phone | customer.phone',
+      customerAddress: 'address.houseNo + address.street + address.landmark',
+      customerCity: 'address.city | customer.city',
+      customerState: 'address.state | customer.state',
+      customerPincode: 'address.pincode | customer.pincode',
+      itemsPath: 'items',
+      itemSku: 'sku',
+      itemName: 'name | productName',
+      itemVariant: 'weight | variant',
+      itemQty: 'quantity | qty',
+      itemPrice: 'price | unitPrice | sellingPrice',
+      subtotal: 'subtotal',
+      deliveryCharge: 'deliveryCharge | shipping',
+      convenienceFee: 'convenienceFee | convenience_fee',
+      discount: 'discount',
+      gst: 'gst',
+      total: 'total',
+      paymentStatus: 'paymentStatus | payment_status',
+      paymentMethod: 'paymentMethod | payment_method',
+      orderStatus: 'orderStatus | status',
+      deliveryDate: 'deliveryDate',
+      deliverySlot: 'deliverySlot',
+      notes: 'notes',
+    },
+    billingRules: {
+      taxInclusiveByDefault: true,
+      convenienceFeePercent: 2.5,
+      flatConvenienceFee: 0,
+      roundConvenienceFee: true,
+      defaultPaymentStatus: 'PAID',
+      defaultPaymentMethod: 'ONLINE',
+    },
+  },
+};
 
 export interface CategoryPresetDefinition {
   id: BusinessCategoryPreset;
@@ -307,6 +437,7 @@ export function resolveTenantAppConfig(
       categoryLabel: rawConfig?.categoryLabel?.trim() || preset.title,
       features,
       labels,
+      ...(rawConfig?.webhook ? { webhook: rawConfig.webhook } : {}),
     },
   };
 }

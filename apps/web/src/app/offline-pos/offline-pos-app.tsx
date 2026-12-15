@@ -718,7 +718,12 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       };
     });
 
-    const convenienceFee = Math.round(Number(
+    const billingRules = {
+      ...((activeWorkspace?.appConfig?.webhook?.billingRules) || {}),
+      ...((raw._webhookBillingRules && typeof raw._webhookBillingRules === 'object') ? raw._webhookBillingRules : {}),
+    } as Record<string, any>;
+
+    let convenienceFee = Math.round(Number(
       order.convenienceFee ?? raw.convenienceFee ?? raw.convenience_fee ?? raw.platformFee ?? raw.platform_fee ?? raw.handlingFee ?? raw.handling_fee ?? 0,
     ) * 100) / 100;
     const explicitDeliveryRaw = order.deliveryCharge ?? raw.shipping ?? raw.deliveryCharge ?? raw.delivery_charge ?? raw.shippingCharge ?? raw.shipping_charge;
@@ -726,38 +731,62 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const deliveryCharge = explicitDeliveryRaw !== undefined && explicitDeliveryRaw !== null
       ? Math.round((Number(explicitDeliveryRaw) || 0) * 100) / 100
       : Math.round(Math.max(0, rawShippingTotal - convenienceFee) * 100) / 100;
-    const shippingTotal = rawShippingTotal > 0 ? rawShippingTotal : Math.round((deliveryCharge + convenienceFee) * 100) / 100;
 
     let subtotal = Number(order.subtotal ?? raw.subtotal ?? 0) || 0;
-    let taxTotal = Number(order.taxTotal ?? order.gst ?? raw.taxTotal ?? raw.gst ?? 0) || 0;
+    let taxTotal = Number(order.taxTotal ?? order.gst ?? raw.taxTotal ?? (typeof raw.gst === 'number' ? raw.gst : 0) ?? 0) || 0;
     const discountTotal = Number(order.discountTotal ?? order.discount ?? raw.discountTotal ?? raw.discount ?? 0) || 0;
-    const isTaxInclusive = Boolean(raw.taxInclusive || rawItems.some((it: any) => it?.taxInclusive) || mappedItems.some((it: any) => it?.taxInclusive));
+    const isTaxInclusive = Boolean(
+      raw.taxInclusive
+      || billingRules.taxInclusiveByDefault
+      || (typeof raw.gst === 'string' && /inclusive/i.test(raw.gst))
+      || rawItems.some((it: any) => it?.taxInclusive)
+      || mappedItems.some((it: any) => it?.taxInclusive),
+    );
 
     if ((subtotal <= 0 || enrichedFromCatalog) && mappedItems.length) {
       const itemsGross = Math.round(mappedItems.reduce((s: number, it: any) => s + Number(it.unitPrice || 0) * Math.max(1, Number(it.quantity || 1)), 0) * 100) / 100;
       if (itemsGross > 0 && subtotal <= 0) {
-        const rate = Number(mappedItems[0]?.taxRate ?? raw.taxRate ?? (taxTotal > 0 ? 5 : 0)) || 0;
+        const rate = Number(mappedItems[0]?.taxRate ?? raw.taxRate ?? billingRules.defaultGstRate ?? (taxTotal > 0 ? 5 : 0)) || 0;
         if (isTaxInclusive && rate > 0) {
           subtotal = Math.round((itemsGross / (1 + rate / 100)) * 100) / 100;
           taxTotal = Math.round((itemsGross - subtotal) * 100) / 100;
         } else {
           subtotal = itemsGross;
-          if (taxTotal <= 0 && rate > 0) taxTotal = Math.round((subtotal * (rate / 100)) * 100) / 100;
+          if (!isTaxInclusive && taxTotal <= 0 && rate > 0) taxTotal = Math.round((subtotal * (rate / 100)) * 100) / 100;
         }
       }
     }
 
+    const itemsGrossAfter = Math.round((subtotal + taxTotal) * 100) / 100;
+    if (convenienceFee <= 0 && itemsGrossAfter > 0) {
+      let fallbackFee = 0;
+      if (Number(billingRules.convenienceFeePercent || 0) > 0) {
+        const pctFee = itemsGrossAfter * (Number(billingRules.convenienceFeePercent) / 100);
+        fallbackFee += billingRules.roundConvenienceFee === false ? pctFee : Math.round(pctFee);
+      }
+      if (Number(billingRules.flatConvenienceFee || 0) > 0) {
+        fallbackFee += Number(billingRules.flatConvenienceFee);
+      }
+      if (fallbackFee > 0) convenienceFee = Math.round(fallbackFee * 100) / 100;
+    }
+    const shippingTotal = rawShippingTotal > 0 && !(convenienceFee > 0 && rawShippingTotal <= deliveryCharge + 0.01)
+      ? rawShippingTotal
+      : Math.round((deliveryCharge + convenienceFee) * 100) / 100;
+
     const computedTotal = Math.round(Math.max(0, subtotal + taxTotal - discountTotal + deliveryCharge + convenienceFee) * 100) / 100;
     const existingTotal = Number(order.total ?? raw.total ?? raw.grandTotal ?? 0) || 0;
-    const total = existingTotal > 0 && !(enrichedFromCatalog && existingTotal <= shippingTotal + 0.01)
+    const total = existingTotal > 0 && !(enrichedFromCatalog && existingTotal <= shippingTotal + 0.01) && Math.abs(existingTotal - (subtotal + taxTotal + deliveryCharge)) > 0.01
       ? existingTotal
       : computedTotal;
 
-    const paymentStatus = String(
-      order.paymentStatus || raw.paymentStatus || raw.payment_status || (raw.isPaid || raw.is_paid ? 'PAID' : 'PENDING'),
+    const rawPayStatus = String(
+      order.paymentStatus && order.paymentStatus !== 'PENDING'
+        ? order.paymentStatus
+        : (raw.paymentStatus || raw.payment_status || (raw.isPaid || raw.is_paid ? 'PAID' : '') || billingRules.defaultPaymentStatus || order.paymentStatus || 'PENDING'),
     ).toUpperCase();
+    const paymentStatus = rawPayStatus;
     const paymentMethod = String(
-      order.paymentMethod || raw.paymentMethod || raw.payment_method || (paymentStatus === 'PAID' ? 'ONLINE' : ''),
+      order.paymentMethod || raw.paymentMethod || raw.payment_method || billingRules.defaultPaymentMethod || (paymentStatus === 'PAID' ? 'ONLINE' : ''),
     ).trim();
     const deliverySlot = String(
       order.deliverySlot || raw.deliverySlot || raw.delivery_slot || raw.timeSlot || raw.slot || '',
@@ -789,10 +818,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         ...(deliveryCharge > 0 ? { deliveryCharge } : {}),
         ...(deliverySlot ? { deliverySlot } : {}),
         ...(paymentMethod ? { paymentMethod } : {}),
+        ...(isTaxInclusive ? { taxInclusive: true } : {}),
         paymentStatus,
       },
     };
-  }, []);
+  }, [activeWorkspace?.appConfig]);
 
   const websiteOrders = React.useMemo(() => {
     const remoteIds = new Set(remoteWebsiteOrders.map(o => String(o.id)));
@@ -1556,12 +1586,59 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setImportedWebsiteOrders(current => current.map(o => (o.id === orderId ? { ...o, ...patch } : o)));
   }, []);
 
-  // Website orders arrive by themselves while online (every 30s).
+  // Website orders & live status updates stream in real time via SSE (plus 30s/focus fallback).
   React.useEffect(() => {
-    if (!ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online') return;
+    if (!ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || !online) return;
+    const abort = new AbortController();
+    let reconnectTimer: number | undefined;
+
+    const connectStream = async () => {
+      try {
+        const baseUrl = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
+        const token = sessionStorage.getItem('billpilot_jwt_token') || '';
+        const res = await fetch(`${baseUrl}/orders/stream`, {
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(activeTenantId ? { 'x-tenant-id': activeTenantId } : {}),
+          },
+          signal: abort.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`Stream ${res.status}`);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!abort.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          for (const frame of frames) {
+            if (frame.includes('event: order_update')) {
+              void refreshWebsiteOrders();
+            }
+          }
+        }
+      } catch {
+        // Ignore abort; retry quietly when stream disconnects.
+      }
+      if (!abort.signal.aborted) {
+        reconnectTimer = window.setTimeout(() => { void connectStream(); }, 5000);
+      }
+    };
+
+    void connectStream();
     const timer = window.setInterval(() => { if (navigator.onLine) void refreshWebsiteOrders(); }, 30000);
-    return () => window.clearInterval(timer);
-  }, [ready, loadedTenantId, activeTenantId, posSessionMode, refreshWebsiteOrders]);
+    const onVisible = () => { if (document.visibilityState === 'visible' && navigator.onLine) void refreshWebsiteOrders(); };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      abort.abort();
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [ready, loadedTenantId, activeTenantId, posSessionMode, online, refreshWebsiteOrders]);
 
   // Alert (sound + message) when a new website order comes in.
   const knownWebsiteOrders = React.useRef<{ tenant: string; ids: Set<string> } | null>(null);
@@ -2349,6 +2426,44 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     }
     return true;
   }, [activeTenantId, money, notify, online, posSessionMode, recordAudit]);
+
+  const [selectedWebsiteOrderIds, setSelectedWebsiteOrderIds] = React.useState<string[]>([]);
+  const deleteWebsiteOrdersBatch = React.useCallback(async (orderIds: string[], description: string) => {
+    const uniqueIds = Array.from(new Set(orderIds.map(String))).filter(Boolean);
+    if (!uniqueIds.length) return;
+    if (!window.confirm(`Delete ${uniqueIds.length} ${description}?\n\nThey will be removed from this device, Setting Cloud DB, and Main DB inbox.`)) return;
+
+    const importedIds = new Set(uniqueIds.filter(id => isImportedOrderId(id)));
+    const syncedIds = uniqueIds.filter(id => !importedIds.has(id));
+    const removeSet = new Set(uniqueIds);
+
+    if (importedIds.size) {
+      setImportedWebsiteOrders(current => current.filter(o => !importedIds.has(o.id)));
+    }
+    const nextDeletedIds = Array.from(new Set([...deletedWebsiteOrderIdsRef.current, ...uniqueIds])).slice(-5000);
+    setDeletedWebsiteOrderIds(nextDeletedIds);
+    if (syncedIds.length) {
+      setWebsiteOrders(current => {
+        const next = current.filter(o => !removeSet.has(String(o.id)));
+        void saveEncryptedCache('website-orders', { items: next, deletedIds: nextDeletedIds, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
+        return next;
+      });
+      setPendingWebsiteUpdates(prev => prev.filter(item => !removeSet.has(String(item.orderId))));
+    }
+    setSelectedWebsiteOrderIds(prev => prev.filter(id => !removeSet.has(id)));
+    setWebsiteOrdersRevision(v => v + 1);
+    recordAudit('website_order.deleted', `Bulk deleted ${uniqueIds.length} website order(s)`, { ref: `${uniqueIds.length} orders` });
+
+    if (syncedIds.length && online && posSessionMode === 'online') {
+      await Promise.allSettled(syncedIds.map(id => ApiClient.delete(`/orders/${id}`)));
+    } else if (syncedIds.length) {
+      setPendingWebsiteUpdates(prev => [
+        ...prev.filter(item => !removeSet.has(String(item.orderId))),
+        ...syncedIds.map(orderId => ({ id: makeId(), orderId, deleteOrder: true, createdAt: new Date().toISOString() })),
+      ]);
+    }
+    notify('success', `${uniqueIds.length} website order${uniqueIds.length === 1 ? '' : 's'} deleted`, 'Removed from Website Orders and synced to Setting Cloud.');
+  }, [activeTenantId, notify, online, posSessionMode, recordAudit]);
 
   const voidSale = (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
@@ -5375,6 +5490,24 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   <span>{orderDateScope === 'last-and-current-month' ? `Showing ${recentMonthsLabel} (last & current month). ` : ''}Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {tab === 'website-orders' && selectedWebsiteOrderIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="pos-secondary-action text-rose-700 border-rose-200 bg-rose-50 hover:bg-rose-100"
+                      onClick={() => void deleteWebsiteOrdersBatch(selectedWebsiteOrderIds, `selected website order(s)`)}
+                    >
+                      <Trash2 size={15} /> Delete selected ({selectedWebsiteOrderIds.length})
+                    </button>
+                  )}
+                  {tab === 'website-orders' && remoteWebsiteOrders.length > 0 && (
+                    <button
+                      type="button"
+                      className="pos-secondary-action text-rose-700 border-rose-200 bg-rose-50 hover:bg-rose-100"
+                      onClick={() => void deleteWebsiteOrdersBatch(remoteWebsiteOrders.map(o => String(o.id)), `live webhook website order(s) (keeps your imported history)`)}
+                    >
+                      <Trash2 size={15} /> Clear webhook orders ({remoteWebsiteOrders.length})
+                    </button>
+                  )}
                   {tab !== 'shop-orders' && (
                     <button className="pos-secondary-action" onClick={() => setTab('integrations')}>
                       <Plug size={15} /> Connect website
@@ -5466,9 +5599,22 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                             `${order.items.length} item${order.items.length === 1 ? '' : 's'}`,
                             sale?.orderType ? `${sale.orderType}${sale.tableNumber ? ` · T${sale.tableNumber}` : ''}` : '',
                           ].filter(Boolean).join(' · ');
+                          const isChecked = order.source === 'website' && selectedWebsiteOrderIds.includes(order.id);
                           return (
                             <tr key={key} className={sale?.status === 'void' ? 'is-void' : ''} onDoubleClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
-                              <td className="muted num-left">{order.serialNo}</td>
+                              <td className="muted num-left">
+                                {tab === 'website-orders' && order.source === 'website' ? (
+                                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={(e) => setSelectedWebsiteOrderIds(prev => e.target.checked ? [...prev, order.id] : prev.filter(id => id !== order.id))}
+                                      className="h-3.5 w-3.5 accent-rose-600"
+                                    />
+                                    <span>{order.serialNo}</span>
+                                  </label>
+                                ) : order.serialNo}
+                              </td>
                               <td>
                                 <div className="cell-main">
                                   <button

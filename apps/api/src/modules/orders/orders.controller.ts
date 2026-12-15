@@ -1,5 +1,7 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { OrdersService } from './orders.service';
+import { OrdersEventsService } from './orders-events.service';
 import { TenantGuard } from '../../auth/tenant.guard';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { PermissionsGuard, RequirePermissions } from '../../auth/permissions.guard';
@@ -25,7 +27,10 @@ const AcknowledgeOrdersSchema = z.object({
 @Controller('api/v1/orders')
 @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly ordersEvents: OrdersEventsService,
+  ) {}
 
   @Get()
   @RequirePermissions('order:read')
@@ -34,6 +39,43 @@ export class OrdersController {
     @Query() query: any,
   ) {
     return this.ordersService.listOrders(tenantId, query);
+  }
+
+  @Get('stream')
+  @RequirePermissions('order:read')
+  streamOrders(
+    @CurrentTenantId() tenantId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof (res as any).flushHeaders === 'function') (res as any).flushHeaders();
+
+    res.write(`event: connected\ndata: ${JSON.stringify({ tenantId, at: new Date().toISOString() })}\n\n`);
+    const unsubscribe = this.ordersEvents.subscribeTenant(tenantId, (event) => {
+      try {
+        res.write(`event: order_update\ndata: ${JSON.stringify(event)}\n\n`);
+      } catch {
+        // Closed socket will clean up via close handler.
+      }
+    });
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(`: ping ${Date.now()}\n\n`);
+      } catch {
+        clearInterval(keepAlive);
+        unsubscribe();
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+      res.end();
+    });
   }
 
   @Get(':id')

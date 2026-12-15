@@ -449,4 +449,170 @@ describe('website order webhook', () => {
       status: 'PENDING',
     });
   });
+
+  it('parses raw MongoDB e-commerce JSON (address.*, gst inclusive, unpriced item with subtotal) accurately', async () => {
+    const secretKey = 'ab'.repeat(32);
+    const secret = 'whsec-test-secret';
+    const captured: any = {};
+    const tx: any = {
+      tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
+      order: { create: jest.fn().mockImplementation(({ data }: any) => { captured.order = data; return { id: 'order-mongo-1', orderNumber: data.orderNumber, items: data.items.create }; }) },
+      webhookEvent: { create: jest.fn() },
+      connectedWebsite: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma: any = {
+      connectedWebsite: { findFirst: jest.fn(), update: jest.fn() },
+      webhookEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      order: { findFirst: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? secretKey : undefined) };
+    const service = new IntegrationsService(prisma, config);
+    prisma.connectedWebsite.findFirst.mockResolvedValue({
+      id: 'website-mongo',
+      tenantId: 'tenant-a',
+      status: 'ACTIVE',
+      webhookSecretEncrypted: (service as any).encryptSecret(secret),
+      tenant: {
+        currency: 'INR',
+        appConfig: {
+          category: 'bakery',
+          features: {},
+          webhook: {
+            preset: 'mongodb-ecommerce',
+            billingRules: { defaultGstRate: 5, taxInclusiveByDefault: true, convenienceFeePercent: 2.5, defaultPaymentStatus: 'PAID', defaultPaymentMethod: 'ONLINE' },
+          },
+        },
+      },
+    });
+
+    const payload = WebsiteOrderSchema.parse({
+      _id: '6b216fd03a07d17ebc36f76b',
+      orderNumber: 'TCM-2026-0047',
+      deliveryDate: '2026-12-15T18:30:00.000+00:00',
+      deliverySlot: '10:00 AM – 12:00 PM',
+      items: [{ sku: 'CM-CAKE-VANCHO-500G', quantity: 1 }],
+      subtotal: 830,
+      discount: 0,
+      deliveryCharge: 50,
+      convenienceFee: 21,
+      gst: 'Inclusive on product price',
+      total: 901,
+      paymentMethod: 'ONLINE',
+      paymentStatus: 'paid',
+      orderStatus: 'confirmed',
+      address: {
+        fullName: 'The Chocolate Mine',
+        phone: '9150670077',
+        houseNo: 'sa',
+        street: 'Mettupalayam Rd',
+        landmark: 'as',
+        city: 'Coimbatore',
+        pincode: '641001',
+      },
+    });
+    const rawBody = Buffer.from(JSON.stringify(payload));
+    const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const result = await service.processWebhookOrder('website-mongo', signature, rawBody, payload);
+
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-mongo-1' });
+    expect(captured.order.orderNumber).toBe('WEB-TCM-2026-0047');
+    expect(captured.order.customerName).toBe('The Chocolate Mine');
+    expect(captured.order.customerPhone).toBe('9150670077');
+    expect(captured.order.paymentStatus).toBe('PAID');
+    expect(captured.order.orderStatus).toBe('CONFIRMED');
+    expect(Number(captured.order.subtotal)).toBe(790.48);
+    expect(Number(captured.order.taxTotal)).toBe(39.52);
+    expect(Number(captured.order.shippingTotal)).toBe(71);
+    expect(Number(captured.order.total)).toBe(901);
+    expect(Number(captured.order.items.create[0].total)).toBe(830);
+    expect(captured.order.rawPayload).toMatchObject({
+      deliveryCharge: 50,
+      convenienceFee: 21,
+      deliverySlot: '10:00 AM – 12:00 PM',
+      paymentMethod: 'ONLINE',
+    });
+  });
+
+  it('resets connected website order & failure counters via resetWebsiteCounter', async () => {
+    const prisma: any = {
+      connectedWebsite: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'site-1', tenantId: 'tenant-a' }),
+        update: jest.fn().mockResolvedValue({ id: 'site-1', totalOrdersSynced: 0, failedEventsCount: 0 }),
+      },
+      webhookEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    };
+    const config: any = { get: jest.fn() };
+    const service = new IntegrationsService(prisma, config);
+    await expect(service.resetWebsiteCounter('tenant-a', 'site-1')).resolves.toEqual({
+      success: true,
+      websiteId: 'site-1',
+      totalOrdersSynced: 0,
+      failedEventsCount: 0,
+    });
+  });
+
+  it('preserves exact website totals (610 + 76 + 15 = 701) when gst is "Inclusive on product price" and emits real-time event', async () => {
+    const secretKey = 'ab'.repeat(32);
+    const secret = 'whsec-test-secret';
+    const captured: any = {};
+    const emitted: any[] = [];
+    const tx: any = {
+      tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
+      order: { create: jest.fn().mockImplementation(({ data }: any) => { captured.order = data; return { id: 'order-exact-1', orderNumber: data.orderNumber, items: data.items.create }; }) },
+      webhookEvent: { create: jest.fn() },
+      connectedWebsite: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma: any = {
+      connectedWebsite: { findFirst: jest.fn(), update: jest.fn() },
+      webhookEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      order: { findFirst: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? secretKey : undefined) };
+    const ordersEvents: any = { emitOrderEvent: jest.fn((tenantId: string, evt: any) => emitted.push({ tenantId, evt })) };
+    const service = new IntegrationsService(prisma, config, ordersEvents);
+    prisma.connectedWebsite.findFirst.mockResolvedValue({
+      id: 'website-exact',
+      tenantId: 'tenant-a',
+      status: 'ACTIVE',
+      webhookSecretEncrypted: (service as any).encryptSecret(secret),
+      tenant: { currency: 'INR', appConfig: { category: 'bakery', features: {}, webhook: { preset: 'mongodb-ecommerce', billingRules: { taxInclusiveByDefault: true } } } },
+    });
+
+    const payload = WebsiteOrderSchema.parse({
+      _id: '6b212c13631b3aa7fdac9115',
+      deliveryDate: '2026-12-15T18:30:00.000+00:00',
+      deliverySlot: '8:00 PM – 10:00 PM',
+      items: [{ sku: 'CM-CAKE-500G', quantity: 1 }],
+      subtotal: 610,
+      discount: 0,
+      deliveryCharge: 76,
+      convenienceFee: 15,
+      gst: 'Inclusive on product price',
+      total: 701,
+      paymentMethod: 'ONLINE',
+      paymentStatus: 'paid',
+      orderStatus: 'confirmed',
+    });
+    const rawBody = Buffer.from(JSON.stringify(payload));
+    const signature = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const result = await service.processWebhookOrder('website-exact', signature, rawBody, payload);
+
+    expect(result).toMatchObject({ status: 'ACCEPTED', orderId: 'order-exact-1' });
+    expect(Number(captured.order.subtotal)).toBe(610);
+    expect(Number(captured.order.taxTotal)).toBe(0);
+    expect(Number(captured.order.shippingTotal)).toBe(91);
+    expect(Number(captured.order.total)).toBe(701);
+    expect(Number(captured.order.items.create[0].unitPrice)).toBe(610);
+    expect(captured.order.paymentStatus).toBe('PAID');
+    expect(captured.order.orderStatus).toBe('CONFIRMED');
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      tenantId: 'tenant-a',
+      evt: expect.objectContaining({ type: 'order.created', orderId: 'order-exact-1', orderStatus: 'CONFIRMED', paymentStatus: 'PAID' }),
+    });
+  });
 });

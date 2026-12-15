@@ -54,6 +54,19 @@ const TenantAppConfigSchema = z.object({
     extraCategories: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
     hiddenCategories: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
   }).optional(),
+  webhook: z.object({
+    preset: z.enum(['standard', 'mongodb-ecommerce', 'custom']).optional(),
+    fieldMap: z.record(z.string().trim().max(160)).optional(),
+    billingRules: z.object({
+      defaultGstRate: z.number().finite().min(0).max(100).optional(),
+      taxInclusiveByDefault: z.boolean().optional(),
+      convenienceFeePercent: z.number().finite().min(0).max(50).optional(),
+      flatConvenienceFee: z.number().finite().min(0).max(100000).optional(),
+      roundConvenienceFee: z.boolean().optional(),
+      defaultPaymentStatus: z.string().trim().max(40).optional(),
+      defaultPaymentMethod: z.string().trim().max(40).optional(),
+    }).passthrough().optional(),
+  }).passthrough().optional(),
 }).strict();
 
 const CreateCustomerSchema = z.object({

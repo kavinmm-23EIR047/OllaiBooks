@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import {
-  AlertCircle, CheckCircle2, Copy, Globe, KeyRound, Plug, Plus, RefreshCw, WifiOff,
+  AlertCircle, CheckCircle2, Copy, Globe, KeyRound, Plug, Plus, RefreshCw, RotateCcw, WifiOff,
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { PageTabs } from './page-tabs';
@@ -188,6 +188,7 @@ export function IntegrationsPanel({
   const [form, setForm] = React.useState({ name: shopName, domain: '', platform: 'CUSTOM' });
   const [saving, setSaving] = React.useState(false);
   const [checkingId, setCheckingId] = React.useState<string | null>(null);
+  const [resettingId, setResettingId] = React.useState<string | null>(null);
   const [credentials, setCredentials] = React.useState<Credentials | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
 
@@ -270,6 +271,25 @@ export function IntegrationsPanel({
       setError(reason?.message || 'Could not check connection status.');
     } finally {
       setCheckingId(null);
+    }
+  };
+
+  const resetWebsiteCounter = async (website: Website) => {
+    if (!window.confirm(`Reset "Orders received" counter to 0 for ${website.name}?\n\nExisting saved orders on your device stay untouched.`)) return;
+    setResettingId(website.id);
+    setError('');
+    try {
+      await ApiClient.post(`/integrations/websites/${website.id}/reset-counter`);
+      setWebsites((prev) => prev.map((item) => (
+        item.id === website.id
+          ? { ...item, totalOrdersSynced: 0, failedEventsCount: 0, _count: { ...(item._count || {}), orders: 0 } }
+          : item
+      )));
+      onNotify('success', 'Counter reset', `${website.name} orders received counter set to 0.`);
+    } catch (reason: any) {
+      setError(reason?.message || 'Could not reset counter.');
+    } finally {
+      setResettingId(null);
     }
   };
 
@@ -385,6 +405,9 @@ export function IntegrationsPanel({
                     <RefreshCw size={14} className={checkingId === site.id ? 'animate-spin' : ''} /> {checkingId === site.id ? 'Checking…' : 'Check status'}
                   </button>
                   <button type="button" className="pos-secondary-action" onClick={() => void rotate(site)} disabled={!online}><KeyRound size={14} /> New secret</button>
+                  <button type="button" className="pos-secondary-action" onClick={() => void resetWebsiteCounter(site)} disabled={!online || resettingId === site.id}>
+                    <RotateCcw size={14} className={resettingId === site.id ? 'animate-spin' : ''} /> Reset count
+                  </button>
                   <button type="button" className="pos-secondary-action" onClick={() => setView('guide')}>How to connect</button>
                 </div>
               </div>

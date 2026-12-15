@@ -1,8 +1,10 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
+import { OrdersEventsService } from '../orders/orders-events.service';
+import { mapIncomingWebhookOrder } from './webhook-mapper';
 
 const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const amount = (value: string | number | Prisma.Decimal | undefined) => new Prisma.Decimal(String(value ?? 0));
@@ -42,6 +44,7 @@ export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    @Optional() private readonly ordersEvents?: OrdersEventsService,
   ) {}
 
   async listWebsites(tenantId: string) {
@@ -192,8 +195,27 @@ export class IntegrationsService {
     return { webhookSecret: secret, warning: 'The new secret is shown only once. Update the sender before retrying events.' };
   }
 
+  async resetWebsiteCounter(tenantId: string, websiteId: string) {
+    const existing = await this.prisma.connectedWebsite.findFirst({ where: { id: websiteId, tenantId } });
+    if (!existing) throw new NotFoundException('Website integration not found');
+    const updated = await this.prisma.connectedWebsite.update({
+      where: { id: websiteId },
+      data: { totalOrdersSynced: 0, failedEventsCount: 0 },
+      select: { id: true, totalOrdersSynced: true, failedEventsCount: true },
+    });
+    if (this.prisma.webhookEvent?.deleteMany) {
+      await this.prisma.webhookEvent.deleteMany({
+        where: { tenantId, websiteId, status: 'FAILED' },
+      }).catch(() => undefined);
+    }
+    return { success: true, websiteId: updated.id, totalOrdersSynced: updated.totalOrdersSynced, failedEventsCount: updated.failedEventsCount };
+  }
+
   private async verifySignedWebhookRequest(websiteId: string, signature: string, rawBody: Buffer | undefined) {
-    const website = await this.prisma.connectedWebsite.findFirst({ where: { id: websiteId, status: 'ACTIVE' } });
+    const website = await this.prisma.connectedWebsite.findFirst({
+      where: { id: websiteId, status: 'ACTIVE' },
+      include: { tenant: { select: { currency: true, appConfig: true } } },
+    });
     if (!website) throw new NotFoundException('Active website integration not found');
     if (!rawBody || !signature) {
       await this.recordWebhookFailure(website, 'webhook.auth', 'Signed webhook request required');
@@ -270,14 +292,15 @@ export class IntegrationsService {
     };
   }
 
-  async processWebhookOrder(websiteId: string, signature: string, rawBody: Buffer | undefined, payload: any) {
-    const ext = String(payload?.externalOrderId ?? '?').slice(0, 80);
+  async processWebhookOrder(websiteId: string, signature: string, rawBody: Buffer | undefined, rawInput: any) {
     const website = await this.verifySignedWebhookRequest(websiteId, signature, rawBody);
+    const payload = mapIncomingWebhookOrder(rawInput, (website as any)?.tenant?.appConfig);
+    const ext = String(payload.externalOrderId || rawInput?.externalOrderId || '?').slice(0, 80);
     const site = `"${website.name || website.domain || website.id}"`;
-    const itemsList = Array.isArray(payload?.items) ? payload.items : [];
-    const nextOrderStatus = normalizeOrderStatus(payload?.orderStatus ?? payload?.status);
-    const nextPaymentStatus = normalizePaymentStatus(payload?.paymentStatus ?? payload?.payment_status, payload?.isPaid);
-    const isStatusOnly = !itemsList.length || Boolean(payload?.eventType && /status|update/i.test(String(payload.eventType)));
+    const itemsList = Array.isArray(payload.items) ? payload.items : [];
+    const nextOrderStatus = normalizeOrderStatus(payload.orderStatus);
+    const nextPaymentStatus = normalizePaymentStatus(payload.paymentStatus, payload.isPaid);
+    const isStatusOnly = !itemsList.length || Boolean(payload.eventType && /status|update/i.test(String(payload.eventType)));
 
     this.logger.log(`[website-order] RECEIVED ext=${ext} site=${site} items=${itemsList.length}${nextOrderStatus ? ` status=${nextOrderStatus}` : ''}`);
 
@@ -325,6 +348,13 @@ export class IntegrationsService {
               where: { id: website.id },
               data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), failedEventsCount: 0 },
             }).catch(() => undefined);
+            this.ordersEvents?.emitOrderEvent(website.tenantId, {
+              type: 'order.status_updated',
+              orderId: existingOrder.id,
+              externalOrderId: ext,
+              orderStatus: nextOrderStatus || existingOrder.orderStatus,
+              paymentStatus: nextPaymentStatus || existingOrder.paymentStatus,
+            });
             return { status: 'STATUS_UPDATED', orderId: existingOrder.id, orderStatus: nextOrderStatus || existingOrder.orderStatus, paymentStatus: nextPaymentStatus || existingOrder.paymentStatus };
           }
           this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
@@ -373,12 +403,19 @@ export class IntegrationsService {
           where: { id: website.id },
           data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), failedEventsCount: 0 },
         }).catch(() => undefined);
+        this.ordersEvents?.emitOrderEvent(website.tenantId, {
+          type: 'order.status_updated',
+          orderId: targetOrder.id,
+          externalOrderId: ext,
+          orderStatus: nextOrderStatus || targetOrder.orderStatus,
+          paymentStatus: nextPaymentStatus || targetOrder.paymentStatus,
+        });
         this.logger.log(`[website-order] STATUS_UPDATED ext=${ext} site=${site} -> orderStatus=${nextOrderStatus || targetOrder.orderStatus} paymentStatus=${nextPaymentStatus || targetOrder.paymentStatus}`);
         return { status: 'STATUS_UPDATED', orderId: targetOrder.id, orderStatus: nextOrderStatus || targetOrder.orderStatus, paymentStatus: nextPaymentStatus || targetOrder.paymentStatus };
       }
 
       // Order already drained to POS / Client DB -> queue status patch for next POS sync
-      if (nextOrderStatus || nextPaymentStatus || payload.deliveryDate || payload.deliverySlot || payload.notes) {
+      if (nextOrderStatus || nextPaymentStatus || payload.deliveryDate || payload.deliverySlot || payload.notes || rawInput?.kitchenStatus) {
         const statusKey = payload.eventId ? `${website.id}:${payload.eventId}` : `${website.id}:status:${ext}:${randomUUID()}`;
         await this.prisma.webhookEvent.create({
           data: {
@@ -392,6 +429,8 @@ export class IntegrationsService {
               orderNumber: payload.orderNumber ? `WEB-${payload.orderNumber}` : `WEB-${ext}`,
               ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
               ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+              ...(payload.paymentMethod ? { paymentMethod: payload.paymentMethod } : {}),
+              ...(rawInput?.kitchenStatus ? { kitchenStatus: rawInput.kitchenStatus } : {}),
               ...(payload.deliveryDate ? { deliveryDate: payload.deliveryDate } : {}),
               ...(payload.deliverySlot ? { deliverySlot: payload.deliverySlot } : {}),
               ...(payload.notes ? { notes: payload.notes } : {}),
@@ -404,6 +443,13 @@ export class IntegrationsService {
           where: { id: website.id },
           data: { lastSyncAt: new Date(), lastWebhookAt: new Date(), failedEventsCount: 0 },
         }).catch(() => undefined);
+        this.ordersEvents?.emitOrderEvent(website.tenantId, {
+          type: 'order.status_updated',
+          externalOrderId: ext,
+          orderNumber: payload.orderNumber ? `WEB-${payload.orderNumber}` : `WEB-${ext}`,
+          orderStatus: nextOrderStatus,
+          paymentStatus: nextPaymentStatus,
+        });
         this.logger.log(`[website-order] STATUS_QUEUED ext=${ext} site=${site} -> orderStatus=${nextOrderStatus || ''} paymentStatus=${nextPaymentStatus || ''}`);
         return { status: 'STATUS_QUEUED_FOR_POS', externalOrderId: ext, orderStatus: nextOrderStatus, paymentStatus: nextPaymentStatus };
       }
@@ -417,26 +463,48 @@ export class IntegrationsService {
           warnings.push(`Order currency ${payload.currency} differs from the shop currency ${tenant.currency}.`);
         }
 
-        type Line = { name: string; sku: string | null; quantity: number; unitPrice: Prisma.Decimal; taxRate: Prisma.Decimal; subtotal: Prisma.Decimal; tax: Prisma.Decimal };
+        type Line = { name: string; sku: string | null; quantity: number; unitPrice: Prisma.Decimal; taxRate: Prisma.Decimal; subtotal: Prisma.Decimal; tax: Prisma.Decimal; gross: Prisma.Decimal };
+        const sentSubtotalNum = Number(payload.subtotal ?? 0);
+        const sentTotalNum = Number(payload.total ?? 0);
+        const rawDeliveryNum = Number(payload.deliveryCharge ?? 0);
+        const explicitConvenienceNum = payload.convenienceFee !== undefined ? Number(payload.convenienceFee) : undefined;
+        const sentDiscountNum = Number(payload.discount ?? 0);
+
+        const itemsHavePrices = itemsList.some((item: any) => Number(item.unitPrice ?? 0) > 0);
+        // Backfill unpriced SKU lines when root `subtotal` or `total` was supplied by the website.
+        const fallbackGrossBase = !itemsHavePrices
+          ? (sentSubtotalNum > 0
+              ? sentSubtotalNum
+              : sentTotalNum > rawDeliveryNum + (explicitConvenienceNum || 0)
+                ? Math.max(0, sentTotalNum - rawDeliveryNum - (explicitConvenienceNum || 0) + sentDiscountNum)
+                : 0)
+          : 0;
+
         const lines: Line[] = [];
-        for (const item of itemsList) {
-          const baseName = item.name || item.productName || item.title || item.sku || 'Website item';
+        for (let i = 0; i < itemsList.length; i++) {
+          const item = itemsList[i];
+          const baseName = item.name || item.sku || 'Website item';
           const name = item.variant ? `${baseName} (${item.variant})` : baseName;
-          const rawPriceInput = item.unitPrice ?? item.price ?? item.rate ?? item.amount;
-          const rawUnitPrice = roundMoney(amount(rawPriceInput));
+          let rawPriceNum = Number(item.unitPrice ?? 0);
+          if (rawPriceNum <= 0 && fallbackGrossBase > 0 && itemsList.length === 1) {
+            rawPriceNum = fallbackGrossBase / Math.max(1, item.quantity);
+          }
+          const rawUnitPrice = roundMoney(amount(rawPriceNum));
           const isInclusive = Boolean(item.taxInclusive ?? payload.taxInclusive);
-          const taxRate = amount(item.taxRate ?? 0);
+          const taxRate = amount(item.taxRate ?? payload.inferredTaxRate ?? 0);
           let lineSubtotal: Prisma.Decimal;
           let lineTax: Prisma.Decimal;
           let storedUnitPrice: Prisma.Decimal;
+          let lineGross: Prisma.Decimal;
           if (isInclusive && taxRate.gt(0)) {
-            const lineGross = roundMoney(rawUnitPrice.times(item.quantity));
+            lineGross = roundMoney(rawUnitPrice.times(item.quantity));
             lineTax = roundMoney(lineGross.times(taxRate).dividedBy(amount(100).plus(taxRate)));
             lineSubtotal = roundMoney(lineGross.minus(lineTax));
             storedUnitPrice = roundMoney(lineSubtotal.dividedBy(item.quantity));
           } else {
             lineSubtotal = roundMoney(rawUnitPrice.times(item.quantity));
             lineTax = roundMoney(lineSubtotal.times(taxRate).dividedBy(100));
+            lineGross = roundMoney(lineSubtotal.plus(lineTax));
             storedUnitPrice = roundMoney(rawUnitPrice);
           }
           lines.push({
@@ -447,22 +515,46 @@ export class IntegrationsService {
             taxRate,
             subtotal: lineSubtotal,
             tax: lineTax,
+            gross: lineGross,
           });
         }
 
         let subtotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.subtotal), amount(0)));
-        const taxTotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.tax), amount(0)));
-        const deliveryCharge = roundMoney(amount(payload.shipping ?? payload.deliveryCharge ?? payload.delivery_charge ?? payload.shippingCharge));
-        const convenienceFee = roundMoney(amount(payload.convenienceFee ?? payload.convenience_fee ?? payload.platformFee ?? payload.handlingFee));
+        let taxTotal = roundMoney(lines.reduce((sum, line) => sum.plus(line.tax), amount(0)));
+        if (taxTotal.lte(0) && payload.gstAmount && payload.gstAmount > 0) {
+          taxTotal = roundMoney(amount(payload.gstAmount));
+        }
+        const deliveryCharge = roundMoney(amount(rawDeliveryNum));
+        let convenienceFee = roundMoney(amount(explicitConvenienceNum ?? 0));
+        const itemsGrossTotal = roundMoney(subtotal.plus(taxTotal));
+        // If website omitted `convenienceFee` and Admin configured fallback fee rules, apply them when items are priced.
+        const rules = payload.billingRules || {};
+        if (explicitConvenienceNum === undefined && itemsGrossTotal.gt(0)) {
+          let calcFee = 0;
+          if (Number(rules.convenienceFeePercent || 0) > 0) {
+            const rawPctFee = Number(itemsGrossTotal) * (Number(rules.convenienceFeePercent) / 100);
+            calcFee += rules.roundConvenienceFee === false ? rawPctFee : Math.round(rawPctFee);
+          }
+          if (Number(rules.flatConvenienceFee || 0) > 0) {
+            calcFee += Number(rules.flatConvenienceFee);
+          }
+          if (calcFee > 0) convenienceFee = roundMoney(amount(calcFee));
+        }
         const shipping = roundMoney(deliveryCharge.plus(convenienceFee));
-        const discount = Prisma.Decimal.min(roundMoney(amount(payload.discount)), subtotal.plus(taxTotal).plus(shipping));
+        const discount = Prisma.Decimal.min(roundMoney(amount(sentDiscountNum)), subtotal.plus(taxTotal).plus(shipping));
         let total = roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
-        const sentTotal = roundMoney(amount(payload.total ?? payload.grandTotal));
-        const sentSubtotal = roundMoney(amount(payload.subtotal));
+        const sentTotal = roundMoney(amount(sentTotalNum));
+        const sentSubtotal = roundMoney(amount(sentSubtotalNum));
         if (subtotal.lte(0) && sentSubtotal.gt(0)) {
-          subtotal = sentSubtotal;
+          if (payload.taxInclusive && (payload.inferredTaxRate || 0) > 0) {
+            const r = amount(payload.inferredTaxRate!);
+            taxTotal = roundMoney(sentSubtotal.times(r).dividedBy(amount(100).plus(r)));
+            subtotal = roundMoney(sentSubtotal.minus(taxTotal));
+          } else {
+            subtotal = sentSubtotal;
+          }
           total = sentTotal.gt(0) ? sentTotal : roundMoney(subtotal.plus(taxTotal).plus(shipping).minus(discount));
-        } else if (total.lte(deliveryCharge.plus(convenienceFee)) && sentTotal.gt(total)) {
+        } else if (sentTotal.gt(0) && total.lte(deliveryCharge.plus(convenienceFee))) {
           total = sentTotal;
         }
         const resolvedPaymentStatus = nextPaymentStatus || 'PENDING';
@@ -471,9 +563,9 @@ export class IntegrationsService {
         const contact = payload.customer || {};
         const orderDate = payload.orderDate && !Number.isNaN(Date.parse(payload.orderDate)) ? new Date(payload.orderDate) : undefined;
         const resolvedOrderNo = payload.orderNumber
-          ? `WEB-${payload.orderNumber}`
+          ? (payload.orderNumber.toUpperCase().startsWith('WEB-') ? payload.orderNumber : `WEB-${payload.orderNumber}`)
           : payload.externalOrderId
-            ? `WEB-${payload.externalOrderId}`
+            ? (payload.externalOrderId.toUpperCase().startsWith('WEB-') ? payload.externalOrderId : `WEB-${payload.externalOrderId}`)
             : `WEB-${randomUUID()}`;
 
         const order = await tx.order.create({
@@ -490,14 +582,17 @@ export class IntegrationsService {
             currency: tenant.currency,
             paymentStatus: resolvedPaymentStatus,
             orderStatus: resolvedOrderStatus,
-            // Full website payload stays here only until POS moves it to Setting Cloud / device vault.
+            // Full normalized payload stays here only until POS moves it to Setting Cloud / device vault.
             rawPayload: {
+              ...rawInput,
               ...payload,
               shipping: Number(deliveryCharge),
+              deliveryCharge: Number(deliveryCharge),
               convenienceFee: Number(convenienceFee),
-              paymentMethod: payload.paymentMethod ?? payload.payment_method,
+              paymentMethod: payload.paymentMethod,
               paymentStatus: resolvedPaymentStatus,
               orderStatus: resolvedOrderStatus,
+              _webhookBillingRules: rules,
               warnings,
             } as Prisma.InputJsonValue,
             items: {
@@ -533,12 +628,22 @@ export class IntegrationsService {
           status: 'ACCEPTED',
           orderId: order.id,
           orderNumber: order.orderNumber,
+          orderStatus: resolvedOrderStatus,
+          paymentStatus: resolvedPaymentStatus,
           itemSummary: lines.map((l) => `${l.name} x${l.quantity}`).join(', '),
           total: Number(total),
           warnings,
         };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
+      this.ordersEvents?.emitOrderEvent(website.tenantId, {
+        type: 'order.created',
+        orderId: accepted.orderId,
+        externalOrderId: payload.externalOrderId,
+        orderNumber: accepted.orderNumber,
+        orderStatus: accepted.orderStatus,
+        paymentStatus: accepted.paymentStatus,
+      });
       this.logger.log(
         `[website-order] ACCEPTED ext=${ext} site=${site} -> ${accepted.orderNumber || accepted.orderId} | total Rs ${accepted.total.toFixed(2)}`
         + ` | items: ${accepted.itemSummary.slice(0, 300)}`

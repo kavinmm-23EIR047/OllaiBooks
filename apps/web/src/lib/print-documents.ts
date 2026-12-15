@@ -69,6 +69,7 @@ export interface PrintableSale {
   isInterstate?: boolean;
   /** Item prices on this bill include GST: tax is taken out of each line, not added. */
   taxInclusive?: boolean;
+  gstNote?: string;
   sync?: 'pending' | 'synced';
 }
 
@@ -561,7 +562,7 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ${Number(sale.convenienceFee || 0) > 0 ? `<div><span>Convenience Fee</span><span>${num(Number(sale.convenienceFee || 0))}</span></div>` : ''}
       </div>
       <div class="grand">Bill Amount : ${num(displayTotal)}</div>
-      ${simpleGst ? '<div class="inc-gst">(Inclusive of GST)</div>' : ''}
+      ${sale.gstNote ? `<div class="inc-gst">GST: ${escapeHtml(sale.gstNote)}</div>` : simpleGst ? '<div class="inc-gst">(Inclusive of GST)</div>' : ''}
       <p class="words">${escapeHtml(numberToIndianWords(displayTotal))}</p>
       <div class="stars"></div>
       <div class="pay">
@@ -1093,6 +1094,9 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
     taxRate: inferredRate,
     gst,
     taxInclusive: isTaxInclusive,
+    ...(gst === 0 && (typeof raw.gst === 'string' && raw.gst.trim() || isTaxInclusive)
+      ? { gstNote: typeof raw.gst === 'string' && raw.gst.trim() ? raw.gst.trim() : 'Inclusive on product price' }
+      : {}),
     deliveryCharge,
     convenienceFee,
     total,

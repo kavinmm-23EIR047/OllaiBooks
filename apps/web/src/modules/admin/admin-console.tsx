@@ -9,11 +9,14 @@ import {
 import {
   BUSINESS_CATEGORY_PRESETS,
   FEATURE_TOGGLE_DEFS,
+  WEBHOOK_FIELD_PRESETS,
   defaultConfigForCategory,
   resolveTenantAppConfig,
   type BusinessCategoryPreset,
   type TenantAppConfig,
   type TenantFeatureToggles,
+  type TenantWebhookConfig,
+  type TenantWebhookFieldMapping,
 } from '@/lib/tenant-config';
 import { cn } from '@/lib/utils';
 import { clearSavedLogin, loadSavedLogins, saveDeviceLogin } from '@/lib/saved-credentials';
@@ -477,6 +480,92 @@ function TenantConfigEditor({
   const [newCategory, setNewCategory] = React.useState('');
   const [newHiddenCategory, setNewHiddenCategory] = React.useState('');
   const [newOrderType, setNewOrderType] = React.useState('');
+  const [sampleJson, setSampleJson] = React.useState('');
+  const [previewResult, setPreviewResult] = React.useState<string>('');
+
+  const webhook: TenantWebhookConfig = config.webhook || {};
+  const fieldMap: TenantWebhookFieldMapping = webhook.fieldMap || {};
+  const billingRules = webhook.billingRules || {};
+
+  const updateWebhook = (patch: Partial<TenantWebhookConfig>) => {
+    onChange({
+      ...config,
+      webhook: {
+        ...webhook,
+        ...patch,
+      },
+    });
+  };
+  const updateFieldMap = (key: keyof TenantWebhookFieldMapping, value: string) => {
+    updateWebhook({
+      preset: 'custom',
+      fieldMap: { ...fieldMap, [key]: value },
+    });
+  };
+  const updateBillingRule = (key: string, value: unknown) => {
+    updateWebhook({
+      billingRules: { ...billingRules, [key]: value },
+    });
+  };
+  const applyWebhookPreset = (presetKey: 'standard' | 'mongodb-ecommerce') => {
+    const preset = WEBHOOK_FIELD_PRESETS[presetKey];
+    onChange({
+      ...config,
+      webhook: {
+        preset: preset.preset,
+        fieldMap: { ...(preset.fieldMap || {}) },
+        billingRules: { ...(preset.billingRules || {}) },
+      },
+    });
+  };
+  const runMappingPreview = () => {
+    try {
+      const parsed = JSON.parse(sampleJson || '{}');
+      const pick = (pathSpec?: string): unknown => {
+        if (!pathSpec?.trim()) return undefined;
+        const spec = pathSpec.trim();
+        if (spec.includes('+')) {
+          return spec.split('+').map(p => pick(p.trim())).filter(Boolean).join(', ');
+        }
+        for (const alt of spec.split('|').map(s => s.trim()).filter(Boolean)) {
+          let cur: any = parsed;
+          for (const seg of alt.split('.')) {
+            cur = cur && typeof cur === 'object' ? cur[seg] : undefined;
+          }
+          if (cur !== undefined && cur !== null && cur !== '') return cur;
+        }
+        return undefined;
+      };
+      const extId = pick(fieldMap.externalOrderId) ?? parsed.externalOrderId ?? parsed._id ?? parsed.orderNumber;
+      const ordNo = pick(fieldMap.orderNumber) ?? parsed.orderNumber ?? extId;
+      const custName = pick(fieldMap.customerName) ?? parsed.customer?.name ?? parsed.address?.fullName ?? 'Website customer';
+      const custPhone = pick(fieldMap.customerPhone) ?? parsed.customer?.phone ?? parsed.address?.phone ?? '';
+      const custAddr = pick(fieldMap.customerAddress) ?? parsed.customer?.address ?? [parsed.address?.houseNo, parsed.address?.street, parsed.address?.landmark].filter(Boolean).join(', ');
+      const rawItems = pick(fieldMap.itemsPath) ?? parsed.items ?? [];
+      const itemsList = Array.isArray(rawItems) ? rawItems : [];
+      const subtotalVal = Number(pick(fieldMap.subtotal) ?? parsed.subtotal ?? 0) || 0;
+      const deliveryVal = Number(pick(fieldMap.deliveryCharge) ?? parsed.deliveryCharge ?? parsed.shipping ?? 0) || 0;
+      const convRaw = pick(fieldMap.convenienceFee) ?? parsed.convenienceFee ?? parsed.convenience_fee;
+      let convVal = convRaw !== undefined ? Number(convRaw) || 0 : 0;
+      if (convRaw === undefined && subtotalVal > 0 && Number(billingRules.convenienceFeePercent || 0) > 0) {
+        const rawFee = subtotalVal * (Number(billingRules.convenienceFeePercent) / 100);
+        convVal = billingRules.roundConvenienceFee === false ? rawFee : Math.round(rawFee);
+      }
+      if (convRaw === undefined && Number(billingRules.flatConvenienceFee || 0) > 0) convVal += Number(billingRules.flatConvenienceFee);
+      const totalVal = Number(pick(fieldMap.total) ?? parsed.total ?? 0) || Math.round((subtotalVal + deliveryVal + convVal) * 100) / 100;
+      const payStatus = String(pick(fieldMap.paymentStatus) ?? parsed.paymentStatus ?? billingRules.defaultPaymentStatus ?? 'PENDING').toUpperCase();
+      const payMethod = String(pick(fieldMap.paymentMethod) ?? parsed.paymentMethod ?? billingRules.defaultPaymentMethod ?? (payStatus === 'PAID' ? 'ONLINE' : ''));
+      const slot = pick(fieldMap.deliverySlot) ?? parsed.deliverySlot ?? '';
+      setPreviewResult(
+        `Order: WEB-${ordNo} | Customer: ${custName}${custPhone ? ` (${custPhone})` : ''}\n`
+        + `Address: ${custAddr || '—'}\n`
+        + `Items: ${itemsList.length} | Subtotal: ₹${subtotalVal} | Delivery: ₹${deliveryVal} | Convenience Fee: ₹${convVal} | Total: ₹${totalVal}\n`
+        + `Payment: ${payStatus}${payMethod ? ` (${payMethod})` : ''}${slot ? ` | Slot: ${slot}` : ''}`,
+      );
+    } catch (e) {
+      setPreviewResult(`Invalid JSON: ${(e as Error).message}`);
+    }
+  };
 
   const extraCategories = config.labels?.extraCategories || [];
   const hiddenCategories = config.labels?.hiddenCategories || [];
@@ -754,6 +843,147 @@ function TenantConfigEditor({
               </span>
             ))}
           </div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b className="text-[13px] text-slate-900">5. Website Order Webhook Field Mapping &amp; Billing Rules</b>
+            <p className="text-[12px] text-silver-600">Map custom customer website JSON fields (e.g. Chocolate Mine / MongoDB) and set automatic fee &amp; GST defaults.</p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Btn onClick={() => applyWebhookPreset('standard')}>Standard JSON</Btn>
+            <Btn variant="primary" onClick={() => applyWebhookPreset('mongodb-ecommerce')}>E-Commerce / MongoDB Preset</Btn>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-silver-200 bg-silver-50/60 p-3 space-y-3">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-silver-600">Billing Fallbacks (used if website omits price / fee / payment)</div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Convenience Fee (%)">
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                className={inputCls}
+                value={billingRules.convenienceFeePercent ?? ''}
+                placeholder="e.g. 2.5"
+                onChange={(e) => updateBillingRule('convenienceFeePercent', e.target.value === '' ? undefined : Number(e.target.value))}
+              />
+            </Field>
+            <Field label="Flat Convenience Fee (₹)">
+              <input
+                type="number"
+                step="1"
+                min="0"
+                className={inputCls}
+                value={billingRules.flatConvenienceFee ?? ''}
+                placeholder="e.g. 0"
+                onChange={(e) => updateBillingRule('flatConvenienceFee', e.target.value === '' ? undefined : Number(e.target.value))}
+              />
+            </Field>
+            <Field label="Default GST Rate (%)">
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                className={inputCls}
+                value={billingRules.defaultGstRate ?? ''}
+                placeholder="e.g. 5"
+                onChange={(e) => updateBillingRule('defaultGstRate', e.target.value === '' ? undefined : Number(e.target.value))}
+              />
+            </Field>
+            <Field label="Default Payment Status">
+              <select
+                className={inputCls}
+                value={billingRules.defaultPaymentStatus || ''}
+                onChange={(e) => updateBillingRule('defaultPaymentStatus', e.target.value)}
+              >
+                <option value="">Use website value</option>
+                <option value="PAID">PAID</option>
+                <option value="PENDING">PENDING</option>
+              </select>
+            </Field>
+            <Field label="Default Payment Method">
+              <select
+                className={inputCls}
+                value={billingRules.defaultPaymentMethod || ''}
+                onChange={(e) => updateBillingRule('defaultPaymentMethod', e.target.value)}
+              >
+                <option value="">Use website value</option>
+                <option value="ONLINE">ONLINE</option>
+                <option value="UPI">UPI</option>
+                <option value="COD">COD</option>
+              </select>
+            </Field>
+            <label className="flex items-center gap-2 self-end pb-2 text-[12px] font-semibold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(billingRules.taxInclusiveByDefault)}
+                onChange={(e) => updateBillingRule('taxInclusiveByDefault', e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />
+              Item prices include GST
+            </label>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-silver-600">JSON Field Paths (use <code>|</code> for alternatives, <code>+</code> to join address parts)</div>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {([
+              ['externalOrderId', 'Order ID path', '_id | orderNumber'],
+              ['orderNumber', 'Invoice / Order No path', 'orderNumber | trackingCode'],
+              ['customerName', 'Customer name path', 'address.fullName | customer.name'],
+              ['customerPhone', 'Phone path', 'address.phone | customer.phone'],
+              ['customerAddress', 'Address path', 'address.houseNo + address.street + address.landmark'],
+              ['customerCity', 'City path', 'address.city | customer.city'],
+              ['customerPincode', 'Pincode path', 'address.pincode | customer.pincode'],
+              ['deliveryCharge', 'Delivery charge path', 'deliveryCharge | shipping'],
+              ['convenienceFee', 'Convenience fee path', 'convenienceFee | convenience_fee'],
+              ['subtotal', 'Subtotal path', 'subtotal'],
+              ['gst', 'GST / tax path', 'gst'],
+              ['total', 'Grand total path', 'total'],
+              ['paymentStatus', 'Payment status path', 'paymentStatus'],
+              ['paymentMethod', 'Payment method path', 'paymentMethod'],
+              ['orderStatus', 'Order status path', 'orderStatus'],
+              ['deliveryDate', 'Delivery date path', 'deliveryDate'],
+              ['deliverySlot', 'Delivery slot path', 'deliverySlot'],
+              ['itemsPath', 'Items array path', 'items'],
+              ['itemSku', 'Item SKU key', 'sku'],
+              ['itemName', 'Item name key', 'name | productName'],
+              ['itemPrice', 'Item price key', 'price | unitPrice'],
+              ['itemQty', 'Item qty key', 'quantity | qty'],
+              ['itemVariant', 'Item variant / weight key', 'weight | variant'],
+            ] as Array<[keyof TenantWebhookFieldMapping, string, string]>).map(([k, lbl, ph]) => (
+              <Field key={k} label={lbl}>
+                <input
+                  className={inputCls}
+                  value={fieldMap[k] || ''}
+                  placeholder={ph}
+                  onChange={(e) => updateFieldMap(k, e.target.value)}
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2 border-t border-silver-200 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-silver-600">Test sample customer JSON</span>
+            <Btn onClick={runMappingPreview}>Test mapping</Btn>
+          </div>
+          <textarea
+            rows={4}
+            className={`${inputCls} font-mono text-[11px]`}
+            value={sampleJson}
+            onChange={(e) => setSampleJson(e.target.value)}
+            placeholder='Paste sample JSON order from customer website (e.g. {"orderNumber":"TCM-2026-0047","subtotal":830,"deliveryCharge":50,"convenienceFee":21,"total":901,...})'
+          />
+          {previewResult && (
+            <pre className="whitespace-pre-wrap rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-[11px] font-medium text-blue-950">{previewResult}</pre>
+          )}
         </div>
       </div>
     </div>

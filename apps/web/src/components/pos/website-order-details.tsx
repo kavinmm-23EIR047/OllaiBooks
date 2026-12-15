@@ -123,6 +123,9 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
                   {Number(order?.taxTotal) > 0 && (
                     <Row k={`GST${raw.taxInclusive ? ' (Inclusive)' : ''}`} v={money(Number(order.taxTotal))} />
                   )}
+                  {Number(order?.taxTotal) <= 0 && (typeof raw.gst === 'string' && raw.gst.trim() || raw.taxInclusive) && (
+                    <Row k="GST" v={typeof raw.gst === 'string' && raw.gst.trim() ? raw.gst : 'Inclusive on product price'} />
+                  )}
                   {feeTotal > 0 && <Row k="Delivery charge" v={money(feeTotal)} />}
                   {convenienceFee > 0 && <Row k="Convenience fee" v={money(convenienceFee)} />}
                 </>

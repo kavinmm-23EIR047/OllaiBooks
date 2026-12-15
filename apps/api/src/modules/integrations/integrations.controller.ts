@@ -39,6 +39,13 @@ export class IntegrationsController {
     return this.integrationsService.rotateWebhookSecret(tenantId, user.userId, id);
   }
 
+  @Post('websites/:id/reset-counter')
+  @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
+  @RequirePermissions('integration:manage')
+  async resetCounter(@CurrentTenantId() tenantId: string, @Param('id') id: string) {
+    return this.integrationsService.resetWebsiteCounter(tenantId, id);
+  }
+
   @Post('webhooks/:websiteId/ping')
   async handleWebhookPing(
     @Param('websiteId') websiteId: string,
