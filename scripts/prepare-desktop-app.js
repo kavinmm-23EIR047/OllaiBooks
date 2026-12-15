@@ -25,27 +25,9 @@ const packagedServerDir = path.join(desktopDir, 'pos-server');
 
 const BUILD_ONLY_PACKAGES = new Set([
   'webpack', 'webpack-sources', 'terser', 'terser-webpack-plugin', 'uglify-js', 'minimizer-webpack-plugin',
-  '@webassemblyjs', '@xtuc', 'enhanced-resolve', 'watchpack', 'typescript', 'eslint', '@types',
-  'acorn', 'sass-loader', 'chrome-trace-event', 'jest-worker',
+  '@webassemblyjs', '@xtuc', 'enhanced-resolve', 'typescript', 'eslint', '@types',
+  'sass-loader', 'chrome-trace-event',
 ]);
-const NEXT_BUILD_ONLY_SUBPATHS = [
-  path.join('compiled', 'babel'),
-  path.join('compiled', 'babel-packages'),
-  path.join('compiled', '@next', 'font'),
-  path.join('compiled', 'postcss-preset-env'),
-  path.join('compiled', 'cssnano-simple'),
-  path.join('compiled', 'amphtml-validator'),
-  path.join('compiled', 'watchpack'),
-  path.join('compiled', 'webpack-sources3'),
-  path.join('compiled', 'sass-loader'),
-  path.join('compiled', 'postcss-scss'),
-  path.join('compiled', 'mini-css-extract-plugin'),
-  path.join('compiled', 'loader-utils2'),
-  path.join('compiled', 'loader-utils3'),
-  path.join('compiled', 'webpack'),
-  path.join('compiled', 'schema-utils3'),
-  path.join('compiled', 'jest-worker'),
-];
 const DESKTOP_UNUSED_PUBLIC = ['illustrations', 'sample-pos-products.csv'];
 const JUNK_DIRS = new Set(['test', 'tests', '__tests__', 'docs', 'example', 'examples']);
 const JUNK_FILE_RE = /\.(?:map|d\.ts|d\.mts|md|markdown)$/i;
@@ -76,9 +58,9 @@ function pruneJunkTree(dir, insideNodeModules = false) {
         continue;
       }
       if (insideNodeModules && entry.name === 'next') {
-        for (const sub of NEXT_BUILD_ONLY_SUBPATHS) {
-          fs.rmSync(path.join(p, 'dist', sub), { recursive: true, force: true });
-        }
+        // Keep Next's own internal runtime/compiled tree intact so server startup never breaks.
+        pruneJunkTree(p, false);
+        continue;
       }
       pruneJunkTree(p, nextInside);
     } else if (

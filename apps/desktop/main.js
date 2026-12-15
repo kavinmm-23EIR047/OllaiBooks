@@ -625,18 +625,36 @@ function verifyPortAvailable(port) {
   });
 }
 
-function waitForServer(url, timeoutMs = 30000) {
+function waitForServer(url, childProcess, getStderr, timeoutMs = 30000) {
   const startedAt = Date.now();
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (childProcess) childProcess.removeListener('exit', onEarlyExit);
+      if (err) reject(err);
+      else resolve();
+    };
+    const onEarlyExit = (code) => {
+      const detail = (getStderr?.() || '').trim().split(/\r?\n/).slice(-6).join(' | ');
+      finish(new Error(`Offline POS server exited early (code ${code})${detail ? `: ${detail}` : ''}`));
+    };
+    if (childProcess) childProcess.once('exit', onEarlyExit);
+
     const check = () => {
+      if (settled) return;
       const request = http.get(url, (response) => {
         response.resume();
-        resolve();
+        finish();
       });
       request.setTimeout(1500, () => request.destroy());
       request.on('error', () => {
-        if (Date.now() - startedAt >= timeoutMs) reject(new Error('The bundled offline POS server did not start.'));
-        else setTimeout(check, 80);
+        if (settled) return;
+        if (Date.now() - startedAt >= timeoutMs) finish(new Error('The bundled offline POS server did not start.'));
+        else timer = setTimeout(check, 80);
       });
     };
     check();
@@ -655,19 +673,24 @@ async function getPosUrl() {
     if (!fs.existsSync(serverPath)) {
       throw new Error(`Bundled offline POS server not found at ${serverPath}`);
     }
+    let serverStderr = '';
     posServer = utilityProcess.fork(serverPath, [], {
       cwd: path.dirname(serverPath),
       env: { ...process.env, NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: String(POS_PORT) },
       stdio: 'pipe',
     });
     posServer.stdout?.on('data', (chunk) => console.log(`[pos-server] ${chunk.toString().trimEnd()}`));
-    posServer.stderr?.on('data', (chunk) => console.error(`[pos-server] ${chunk.toString().trimEnd()}`));
+    posServer.stderr?.on('data', (chunk) => {
+      const text = chunk.toString();
+      serverStderr = (serverStderr + text).slice(-2000);
+      console.error(`[pos-server] ${text.trimEnd()}`);
+    });
     posServer.on('exit', (code) => {
       if (code && app.isReady()) console.error(`Offline POS server exited with code ${code}.`);
     });
 
     const loginUrl = `http://127.0.0.1:${POS_PORT}/login?next=%2Foffline-pos`;
-    await waitForServer(loginUrl);
+    await waitForServer(loginUrl, posServer, () => serverStderr);
     return loginUrl;
   })();
   return posUrlPromise;
