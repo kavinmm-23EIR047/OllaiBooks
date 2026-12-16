@@ -16,16 +16,19 @@ export function VelocitySection() {
   const compressedKbPerMonth = Math.round(rawKbPerMonth * 0.23);
 
   return (
-    <section id="business-velocity" className="py-16 sm:py-20 bg-white border-y border-slate-200/80 dark:bg-slate-900 dark:border-slate-800">
-      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
+    <section id="business-velocity" className="py-16 sm:py-24 bg-gradient-to-b from-[#F4F8FF]/60 via-white to-[#EAF2FF]/45 border-y border-blue-100/80 dark:bg-slate-900 dark:border-slate-800">
+      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
         <Reveal>
           <div className="mx-auto max-w-3xl text-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-              <Gauge className="h-3.5 w-3.5 text-blue-600" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-white/90 px-3.5 py-1 text-xs font-bold text-blue-800 shadow-xs dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300">
+              <Gauge className="h-3.5 w-3.5 text-[#0066FF]" />
               <span>COUNTER SPEED &amp; CLOUD EFFICIENCY</span>
             </div>
-            <h2 className="mt-3 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-              Faster Checkouts at the Counter. Lighter Sync in the Cloud.
+            <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.02em] text-slate-950 sm:text-4xl lg:text-[42px] dark:text-white">
+              Faster Checkouts at the Counter.{' '}
+              <span className="font-serif italic font-normal text-[1.1em] tracking-normal text-[#0066FF] dark:text-blue-400">
+                Lighter Sync in the Cloud.
+              </span>
             </h2>
             <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
               Move from slow handwritten books to 12-second billing while compressing Setting Cloud backups by ~77%.
@@ -40,7 +43,7 @@ export function VelocitySection() {
         </Reveal>
 
         <Reveal delayMs={120}>
-          <div className="mt-14 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/60 via-white to-slate-50 p-6 sm:p-10 shadow-lg dark:border-blue-900 dark:bg-slate-900/60">
+          <div className="ob-liquid-stage mt-12 rounded-3xl p-5 sm:p-8 lg:p-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-6 space-y-6">
                 <div>
@@ -92,12 +95,12 @@ export function VelocitySection() {
               </div>
 
               <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-800">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
+                <div className="ob-liquid-card rounded-2xl p-5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-[#0066FF]">
                     <Clock className="h-5 w-5" />
                   </div>
                   <div className="mt-3">
-                    <p className="text-3xl font-extrabold text-slate-900 dark:text-white">
+                    <p className="text-3xl font-extrabold text-slate-950 tabular-nums dark:text-white">
                       {hoursSavedPerMonth} hrs
                     </p>
                     <p className="text-xs font-semibold text-slate-500 mt-0.5">Counter Time Saved / Month</p>
@@ -107,12 +110,12 @@ export function VelocitySection() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-800">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                <div className="ob-liquid-card rounded-2xl p-5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
                     <Database className="h-5 w-5" />
                   </div>
                   <div className="mt-3">
-                    <p className="text-3xl font-extrabold text-emerald-600">
+                    <p className="text-3xl font-extrabold text-emerald-600 tabular-nums">
                       {(compressedKbPerMonth / 1024).toFixed(1)} MB
                     </p>
                     <p className="text-xs font-semibold text-slate-500 mt-0.5">Compressed Cloud Footprint / Mo</p>
@@ -149,19 +152,19 @@ export function VelocitySection() {
           </div>
         </Reveal>
 
-        {/* 4 Core Pillars */}
-        <div className="mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {/* 4 Core Liquid 3D Pillars */}
+        <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {[
             { num: '01', title: 'Instant Offline Billing', body: 'Bills, KOTs, and thermal prints save straight to your device even with zero internet.' },
             { num: '02', title: 'Custom Store Presets', body: 'Bakery, Boutique, Restaurant, Salon, or Grocery — Admin configures modules & categories per store.' },
             { num: '03', title: 'Website Orders + FY Reset', body: 'Connect your own website orders securely to POS and reset bills every April 1 or run continuously.' },
             { num: '04', title: 'Setting Cloud Backup', body: 'Your business data stays in your own Neon/Supabase Postgres — never mixed with anyone else.' },
           ].map((pillar) => (
-            <div key={pillar.num} className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm">
+            <div key={pillar.num} className="ob-liquid-card rounded-2xl p-6">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#0066FF] to-sky-500 text-white font-bold text-sm shadow-md shadow-blue-500/25">
                 {pillar.num}
               </div>
-              <h4 className="mt-4 text-base font-bold text-slate-900 dark:text-white">{pillar.title}</h4>
+              <h4 className="mt-4 text-base font-extrabold text-slate-950 dark:text-white">{pillar.title}</h4>
               <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{pillar.body}</p>
             </div>
           ))}

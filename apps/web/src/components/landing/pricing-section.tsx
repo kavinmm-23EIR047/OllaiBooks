@@ -8,41 +8,37 @@ export function PricingSection() {
   const plans = [
     {
       name: '15-Day Free Trial',
-      badge: 'TRY EVERYTHING FREE FOR 15 DAYS',
+      badge: 'NO CARD NEEDED',
       icon: CalendarClock,
       price: '₹0',
-      priceSuffix: 'for first 15 days',
-      subNote: 'Then ₹8,000 one-time Offline POS + ₹1,200/month maintenance',
-      description: 'Test OlaiBooks Offline POS at your billing counter with zero upfront payment.',
+      priceSuffix: 'for 15 days',
+      maintenancePill: 'Test full Offline POS before paying anything',
+      description: 'Try OlaiBooks at your store counter on Windows, Android & Web.',
       features: [
-        'Full Offline POS access for 15 days (Windows, Android & Web)',
-        'Fast GST billing, thermal & A4 PDF receipts, UPI QR',
+        'Full Offline POS access across Windows, Android APK & Web',
+        'Fast GST billing, 58/80mm thermal receipts & Rule 46 PDFs',
         'Connect your own website orders securely & easily',
-        'Custom business setup (Bakery, Boutique, Restaurant, Salon & more)',
-        'Product categories, stock tracking, purchases & monthly reports',
-        'Local backup exports + optional Setting Cloud Postgres sync',
-        'No credit card required to start',
+        'Custom store setup (Bakery, Boutique, Salon, Retail & more)',
+        'Local ZIP backups + optional Setting Cloud Postgres sync',
       ],
       cta: 'Start 15-Day Free Trial',
       href: '/login?mode=register',
       popular: false,
     },
     {
-      name: 'Offline POS + Monthly Maintenance',
-      badge: 'COMPLETE STORE SETUP · TRANSPARENT PRICING',
+      name: 'Offline POS License',
+      badge: 'COMPLETE STORE SETUP',
       icon: Wrench,
       price: '₹8,000',
       priceSuffix: 'one-time setup',
-      subNote: '+ ₹1,200 / month maintenance (starts after your 15-day free trial)',
-      description: 'Own your offline billing setup with ongoing updates, cloud sync support, and remote assistance.',
+      maintenancePill: '+ ₹1,200 / month maintenance (starts after trial)',
+      description: 'Own your offline store setup with ongoing updates & support.',
       features: [
-        '₹8,000 one-time Offline POS software & store counter setup',
-        '₹1,200 / month maintenance & continuous app updates',
-        'Unlimited local bills — works smoothly even without internet',
-        'Connect your own website orders securely (API, WooCommerce, Shopify)',
-        'Compressed encrypted sync & restore with your own Setting Cloud DB',
-        'Store-wise category & module customization managed via Admin',
-        'Priority WhatsApp & remote support across Windows & Android',
+        'Complete Offline POS software license & counter setup',
+        'Continuous app updates, GST rule patches & cloud sync',
+        'Unlimited local bills — runs fast even with zero internet',
+        'Private compressed Setting Cloud DB sync & 1-click restore',
+        'Store-wise categories managed via Admin + priority support',
       ],
       cta: 'Start 15-Day Free Trial',
       href: '/login?mode=register',
@@ -51,81 +47,117 @@ export function PricingSection() {
   ];
 
   return (
-    <section id="pricing" className="py-20 bg-slate-50 dark:bg-slate-950">
-      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+    <section
+      id="pricing"
+      className="relative overflow-hidden py-14 sm:py-20 bg-gradient-to-b from-white via-[#F0F6FF]/85 to-white dark:bg-slate-950"
+    >
+      {/* Subtle Drifting Liquid Orbs Behind Cards */}
+      <div className="ob-orb-drift pointer-events-none top-16 left-1/4 absolute h-64 w-64 rounded-full bg-[#0066FF]/12 blur-[95px]" />
+      <div className="ob-orb-drift-reverse pointer-events-none bottom-10 right-1/4 absolute h-64 w-64 rounded-full bg-emerald-400/12 blur-[95px]" />
+
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
+        <div className="mx-auto max-w-2xl text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/90 bg-white/90 px-3.5 py-1 text-xs font-bold text-[#0066FF] shadow-xs backdrop-blur-md dark:bg-blue-950 dark:text-blue-300">
+            <Sparkles className="h-3.5 w-3.5 text-[#0066FF]" />
             <span>SIMPLE OFFLINE POS PRICING</span>
           </div>
-          <h2 className="mt-3 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-            Start Free for 15 Days. Clear Setup &amp; Maintenance Pricing.
+          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.02em] text-slate-950 sm:text-4xl dark:text-white">
+            Start Free for 15 Days.{' '}
+            <span className="font-serif italic font-normal text-[1.1em] tracking-normal text-[#0066FF] dark:text-blue-400">
+              Clear Setup &amp; Maintenance
+            </span>
           </h2>
-          <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
-            First 15 days completely free · Offline POS license ₹8,000 one-time · ₹1,200/month maintenance after trial.
+          <p className="mt-2.5 text-sm sm:text-base text-slate-600 dark:text-slate-300">
+            First 15 days completely free · ₹8,000 one-time license · ₹1,200/mo maintenance afterwards.
           </p>
         </div>
 
-        <div className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch w-full">
+        {/* Properly Sized Compact 2-Column Centered Pricing Cards */}
+        <div className="mx-auto mt-10 grid max-w-4xl grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
           {plans.map((plan) => {
             const Icon = plan.icon;
             return (
               <div
                 key={plan.name}
-                className={`relative flex flex-col justify-between rounded-2xl p-8 transition-all duration-200 ${
+                className={`ob-liquid-card relative overflow-hidden flex flex-col justify-between rounded-3xl p-6 sm:p-7 ${
                   plan.popular
-                    ? 'border-2 border-blue-600 bg-white shadow-2xl dark:bg-slate-900'
-                    : 'border border-slate-200 bg-white shadow-sm hover:shadow-lg dark:border-slate-800 dark:bg-slate-900'
+                    ? 'ring-2 ring-[#0066FF] shadow-[0_24px_60px_-14px_rgba(0,102,255,0.28)]'
+                    : ''
                 }`}
               >
                 {plan.popular && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-md whitespace-nowrap">
-                    OFFLINE POS LICENSE + MAINTENANCE
-                  </div>
+                  <div className="ob-glass-sweep pointer-events-none inset-y-0 left-0 absolute w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" />
                 )}
 
-                <div>
+                <div className="relative">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                        plan.popular
+                          ? 'bg-[#0066FF] text-white shadow-xs'
+                          : 'bg-blue-50 text-[#0066FF] border border-blue-200/80 dark:bg-blue-950 dark:text-blue-300'
+                      }`}
+                    >
                       {plan.badge}
                     </span>
-                    <Icon className="h-5 w-5 text-blue-600 flex-shrink-0" />
+                    <span
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                        plan.popular
+                          ? 'bg-blue-50 text-[#0066FF] dark:bg-blue-950/60'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
                   </div>
-                  <h3 className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
+
+                  <h3 className="mt-3.5 text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white">
                     {plan.name}
                   </h3>
-                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {plan.description}
                   </p>
 
-                  <div className="mt-5 flex flex-wrap items-baseline gap-2">
-                    <span className="text-4xl font-extrabold text-slate-900 dark:text-white">{plan.price}</span>
-                    <span className="text-xs font-semibold text-slate-500">{plan.priceSuffix}</span>
+                  {/* Price Block */}
+                  <div className="mt-4 flex flex-wrap items-baseline gap-2">
+                    <span className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 tabular-nums dark:text-white">
+                      {plan.price}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {plan.priceSuffix}
+                    </span>
                   </div>
-                  {plan.popular && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200">
-                      <span>+ ₹1,200 / month maintenance</span>
-                    </div>
-                  )}
-                  <p className="text-[11px] text-slate-500 mt-1.5">{plan.subNote}</p>
 
-                  <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <div
+                    className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
+                      plan.popular
+                        ? 'border border-blue-200/90 bg-blue-50/90 text-[#0066FF] dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'border border-slate-200/80 bg-slate-50/80 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    <span>{plan.maintenancePill}</span>
+                  </div>
+
+                  {/* Concise Features List */}
+                  <div className="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
                     {plan.features.map((ft, i) => (
-                      <div key={i} className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
-                        <Check className="h-4 w-4 text-emerald-500 flex-shrink-0 mt-0.5" />
-                        <span>{ft}</span>
+                      <div key={i} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                        <span className="leading-snug">{ft}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="mt-8 pt-4">
+                <div className="relative mt-6 pt-2">
                   <Link
                     href={plan.href}
-                    className={`flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold shadow-md transition-all ${
+                    className={`flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition-all active:scale-[0.98] ${
                       plan.popular
-                        ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-blue-500/25 active:scale-95'
-                        : 'border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 active:scale-95'
+                        ? 'bg-[#0066FF] text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700'
+                        : 'border border-slate-300/90 bg-white/85 text-slate-900 shadow-xs hover:bg-white dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
                     }`}
                   >
                     <span>{plan.cta}</span>
@@ -137,7 +169,7 @@ export function PricingSection() {
           })}
         </div>
 
-        <div className="mt-12 flex items-center justify-center gap-2 text-xs text-slate-500 text-center">
+        <div className="mt-8 mx-auto w-fit max-w-full flex items-center justify-center gap-2 rounded-full border border-white/90 bg-white/75 px-4 py-1.5 text-[11px] font-semibold text-slate-600 shadow-2xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/75 dark:text-slate-300">
           <ShieldCheck className="h-4 w-4 text-emerald-600 flex-shrink-0" />
           <span>First 15 days free · ₹8,000 Offline POS one-time setup · ₹1,200/month maintenance afterwards</span>
         </div>

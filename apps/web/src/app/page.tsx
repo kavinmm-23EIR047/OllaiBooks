@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { LandingNav } from '@/components/landing/landing-nav';
+import { ProductSubnav } from '@/components/landing/product-subnav';
 import { HeroSection } from '@/components/landing/hero-section';
 import { InvoiceTemplatesSlider } from '@/components/landing/invoice-templates-slider';
 import { VelocitySection } from '@/components/landing/velocity-section';
@@ -23,27 +24,32 @@ export default function RootLandingPage() {
       {/* 1. Clean Top SaaS Navigation */}
       <LandingNav />
 
-      {/* 2. Responsive SaaS Hero + Heritage Quotes + Live Cockpit Preview */}
+      {/* 2. Above-the-Fold Split Editorial Hero + 3D Studio Visual Showcase */}
       <HeroSection />
 
-      {/* 3. Core Platform Capabilities */}
+      {/* Sticky Section Anchor Pill Bar */}
+      <ProductSubnav />
+
+      {/* 3. Signature Tabbed Split Product Tour */}
+      <InteractiveTour />
+
+      {/* 4. Core Platform Capabilities */}
       <FeaturesShowcase />
 
-      {/* 4. Interactive GST Rule 46 Invoice Templates & Dynamic UPI QR */}
+      {/* 5. Interactive GST Rule 46 Invoice Templates & Dynamic UPI QR */}
       <InvoiceTemplatesSlider />
 
-      {/* 5. Interactive Product Tour & Velocity Calculator */}
-      <InteractiveTour />
+      {/* 6. Business Velocity & Setting Cloud Calculator */}
       <VelocitySection />
 
-      {/* 6. Offline POS Desktop / Mobile Apps */}
+      {/* 7. Offline POS Desktop / Mobile Apps */}
       <DownloadAppSection />
 
-      {/* 7. Pricing & FAQ */}
+      {/* 8. Pricing & FAQ */}
       <PricingSection />
       <FaqSection />
 
-      {/* 8. Final Conversion CTA & Footer */}
+      {/* 9. Final Conversion CTA & Footer */}
       <CtaBanner />
       <LandingFooter />
     </div>

@@ -22,13 +22,23 @@ const config: Config = {
     extend: {
       fontFamily: {
         sans: [
-          'var(--font-manrope)',
+          'var(--font-jakarta)',
           'var(--font-inter)',
           '-apple-system',
           'BlinkMacSystemFont',
           '"Segoe UI"',
           'Roboto',
           'sans-serif',
+        ],
+        display: [
+          'var(--font-jakarta)',
+          'var(--font-inter)',
+          'sans-serif',
+        ],
+        serif: [
+          'var(--font-serif)',
+          'Georgia',
+          'serif',
         ],
       },
       fontSize: {

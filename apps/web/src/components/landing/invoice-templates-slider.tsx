@@ -221,17 +221,17 @@ export function InvoiceTemplatesSlider() {
       <div className="absolute top-1/2 left-0 w-96 h-96 bg-blue-500/5 blur-3xl rounded-full pointer-events-none" />
       <div className="absolute bottom-0 right-0 w-96 h-96 bg-sky-500/5 blur-3xl rounded-full pointer-events-none" />
 
-      <div className="relative w-full px-4 sm:px-6 lg:px-10 xl:px-14">
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Section Header */}
         <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50/90 px-3.5 py-1 text-xs font-bold text-blue-700 shadow-xs dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">
+          <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/90 px-3.5 py-1 text-xs font-bold text-blue-700 shadow-xs backdrop-blur-sm dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">
             <Sparkles className="h-3.5 w-3.5 text-blue-600 animate-pulse" />
             <span>REALISTIC INVOICE TEMPLATES & QR ENGINE</span>
           </div>
 
-          <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl dark:text-white">
+          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.02em] text-slate-950 sm:text-4xl lg:text-[42px] dark:text-white">
             Designed for Every Indian Business{' '}
-            <span className="bg-gradient-to-r from-blue-600 to-sky-500 bg-clip-text text-transparent">
+            <span className="font-serif italic font-normal text-[1.1em] tracking-normal text-[#0066FF] dark:text-blue-400">
               With 100% GST Compliance
             </span>
           </h2>
@@ -276,9 +276,9 @@ export function InvoiceTemplatesSlider() {
           </div>
 
           {/* Interactive Live GST Tax Mode Switcher & Slider Arrows */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3 w-full md:w-auto">
             {/* Tax Mode Toggle */}
-            <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-slate-200 shadow-xs text-xs">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 bg-white/90 p-1 rounded-xl border border-blue-100 shadow-xs text-xs dark:bg-slate-900 dark:border-slate-800">
               <span className="text-[10px] font-bold text-slate-400 px-1">GST Tax:</span>
               <button
                 type="button"
@@ -328,7 +328,7 @@ export function InvoiceTemplatesSlider() {
         <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Column: Authentic Full Invoice Sheet */}
           <div className="lg:col-span-8">
-            <div className="relative rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-xl dark:border-slate-800 dark:bg-slate-900/95 overflow-hidden transition-all duration-300">
+            <div className="ob-liquid-stage relative rounded-3xl p-5 sm:p-8 overflow-hidden transition-all duration-300">
               {/* Watermark / Digital Seal */}
               <div className="absolute right-8 top-28 opacity-[0.03] pointer-events-none select-none text-9xl font-black text-slate-900">
                 GST
@@ -533,7 +533,7 @@ export function InvoiceTemplatesSlider() {
             />
 
             {/* 2. Template Metadata Card */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-3">
+            <div className="ob-liquid-card rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">TEMPLATE SPECS</span>
                 <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">

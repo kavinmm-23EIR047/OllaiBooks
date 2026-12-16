@@ -43,7 +43,7 @@ export function FakeUpiQr({
   return (
     <div
       onClick={handleSimulatePayment}
-      className={`group relative rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-blue-300 transition-all cursor-pointer text-center select-none ${className}`}
+      className={`group ob-liquid-card relative rounded-2xl p-3.5 cursor-pointer text-center select-none ${className}`}
       title="Click to simulate real-time UPI scan & settlement"
     >
       {/* Top Header Pill */}

@@ -1,3 +1,5 @@
+'use client';
+
 import * as React from 'react';
 
 /**
@@ -156,7 +158,7 @@ export function SpeedComparisonGraphic({ className = 'w-full' }: { className?: s
   return (
     <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 ${className}`}>
       {/* Old Manual Way */}
-      <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-6 relative overflow-hidden">
+      <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50/80 via-white/90 to-rose-50/40 p-6 backdrop-blur-md shadow-sm relative overflow-hidden dark:border-rose-900/50 dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800">
             ❌ The Old Manual Way
@@ -188,7 +190,7 @@ export function SpeedComparisonGraphic({ className = 'w-full' }: { className?: s
       </div>
 
       {/* OlaiBooks Offline POS Way */}
-      <div className="rounded-xl border border-blue-300 bg-gradient-to-br from-blue-50/80 via-white to-emerald-50/40 p-6 shadow-md relative overflow-hidden">
+      <div className="ob-liquid-card rounded-2xl p-6 relative overflow-hidden">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
             ⚡ OlaiBooks Offline POS
@@ -449,178 +451,291 @@ export function AutomationFlowGraphic({ className = 'w-full h-auto' }: { classNa
 }
 
 // 7. Redesigned Responsive Multi-Device Offline POS Showcase (Zero overlap on all screens)
+// 7. Authentic 4-Device Hardware Ensemble Showcase (Monitor + Tablet + Mobile + Laptop with Real OlaiBooks UI)
 export function OfflinePosAppAnimatedShowcase({ className = '' }: { className?: string }) {
+  const [mobileDevice, setMobileDevice] = React.useState<'desktop' | 'laptop' | 'tablet' | 'phone'>('desktop');
+
   return (
-    <div
-      className={`relative overflow-hidden rounded-3xl border border-blue-200/80 bg-gradient-to-br from-blue-50/90 via-white to-emerald-50/70 p-4 sm:p-6 shadow-xl dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 ${className}`}
-    >
-      {/* Subtle Ambient Orbs */}
-      <div className="pointer-events-none -top-12 -left-12 absolute h-40 w-40 rounded-full bg-blue-200/40 blur-2xl dark:bg-blue-900/20" />
-      <div className="pointer-events-none -bottom-12 -right-12 absolute h-44 w-44 rounded-full bg-emerald-200/40 blur-2xl dark:bg-emerald-900/20" />
+    <div className={`relative py-2 ${className}`}>
+      {/* Open-Air Luminous Ambient Orbs Behind Floating Hardware (No Cramped Outer Box) */}
+      <div className="ob-orb-drift pointer-events-none top-4 left-8 absolute h-64 w-64 rounded-full bg-[#0066FF]/18 blur-[95px] dark:bg-blue-700/25" />
+      <div className="ob-orb-drift-reverse pointer-events-none bottom-4 right-8 absolute h-64 w-64 rounded-full bg-emerald-400/18 blur-[95px] dark:bg-emerald-700/20" />
 
-      {/* Top Sync Architecture Pill + Moving Connection Beam */}
-      <div className="relative mx-auto mb-3 flex w-fit max-w-full items-center gap-2.5 overflow-hidden rounded-full border border-blue-200 bg-white/95 px-3.5 py-2 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <div className="ob-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-20 bg-gradient-to-r from-transparent via-blue-200/35 to-transparent" />
-        <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+      {/* Top Animated Glass Pill */}
+      <div className="relative mx-auto mb-5 flex w-fit max-w-full items-center gap-2.5 overflow-hidden rounded-full border border-white/95 bg-white/80 px-4 py-1.5 shadow-md backdrop-blur-2xl dark:border-white/15 dark:bg-slate-900/80">
+        <div className="ob-glass-sweep pointer-events-none absolute inset-y-0 left-0 w-28 bg-gradient-to-r from-transparent via-white/75 to-transparent" />
+        <span className="relative flex h-2 w-2 flex-shrink-0">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-[10px] sm:text-[11px] font-extrabold tracking-wide text-slate-900 dark:text-white">
-            OFFLINE DEVICE VAULT · SETTING CLOUD SYNC
-          </p>
-          <p className="truncate text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-            Zero data loss · Gzip compressed (~77% less bandwidth)
-          </p>
-        </div>
+        <p className="truncate text-[10px] sm:text-[11px] font-extrabold tracking-wide text-slate-900 dark:text-white">
+          OLAIBOOKS REAL APP · PC, LAPTOP, TABLET &amp; ANDROID APK
+        </p>
       </div>
 
-      {/* Animated Sync Flow Connectors */}
-      <div className="relative mx-auto mb-3 hidden sm:grid max-w-sm grid-cols-2 gap-6 px-6">
-        <div className="relative h-1.5 overflow-hidden rounded-full bg-blue-100 dark:bg-slate-800">
-          <div className="ob-flow-beam h-full w-14 rounded-full bg-gradient-to-r from-transparent via-blue-600 to-transparent" />
-        </div>
-        <div className="relative h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-slate-800">
-          <div className="ob-flow-beam h-full w-14 rounded-full bg-gradient-to-r from-transparent via-emerald-500 to-transparent" style={{ animationDelay: '0.8s' }} />
-        </div>
-      </div>
+      {/* =================================================================== */}
+      {/* DESKTOP / TABLET (md+): CLEAN 3-HARDWARE COMPOSITE SCENE            */}
+      {/* Back Right/Center Desktop PC | Front Left Tablet on Stand | Front Right Phone */}
+      {/* =================================================================== */}
+      <div className="relative hidden md:block pt-1 pb-2">
+        {/* 1. MAIN CENTER-RIGHT: Slim Laptop / Desktop Display with Silver Studio Base */}
+        <div className="relative ml-auto mr-4 w-[86%] max-w-[560px]">
+          <div className="relative rounded-t-[18px] border-[6px] border-slate-900 bg-slate-950 p-[2px] shadow-[0_32px_70px_-16px_rgba(15,23,42,0.38)]">
+            {/* Subtle Notch/Camera */}
+            <div className="mx-auto mb-0.5 h-1.5 w-16 rounded-b-md bg-slate-900" />
+            <div className="relative overflow-hidden rounded-[10px] bg-[#F8FAFC] dark:bg-slate-900">
+              <div className="grid grid-cols-12 min-h-[268px]">
+                {/* Real OlaiBooks Left Sidebar */}
+                <div className="col-span-3 border-r border-slate-200/90 bg-white p-2.5 flex flex-col justify-between dark:border-slate-800 dark:bg-slate-950">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <img src="/olaibooks-icon-512.png" alt="OlaiBooks" className="h-5 w-5 rounded-md bg-[#0066FF]" />
+                      <span className="text-[10px] font-extrabold text-slate-950 dark:text-white">OlaiBooks</span>
+                    </div>
+                    <div className="mt-2 rounded-lg border border-blue-100 bg-blue-50/75 px-2 py-1 dark:border-blue-900 dark:bg-blue-950/40">
+                      <p className="truncate text-[8.5px] font-extrabold text-slate-900 dark:text-white">The Chocolate Mine</p>
+                      <p className="text-[7px] text-[#0066FF] font-bold">Offline Vault ON</p>
+                    </div>
+                    <div className="mt-2.5 space-y-1 text-[8px] font-bold">
+                      <div className="rounded-md bg-[#0066FF] px-2 py-1 text-white shadow-xs">New Bill</div>
+                      <div className="rounded-md px-2 py-1 text-slate-600 dark:text-slate-400">Orders (Web + Shop)</div>
+                      <div className="rounded-md px-2 py-1 text-slate-600 dark:text-slate-400">Stock &amp; Products</div>
+                      <div className="rounded-md px-2 py-1 text-slate-600 dark:text-slate-400">Reports</div>
+                    </div>
+                  </div>
+                  <div className="rounded-md bg-emerald-50 px-1.5 py-1 text-[7px] font-bold text-emerald-700 border border-emerald-200/80">
+                    ● Cloud Gzip Synced
+                  </div>
+                </div>
 
-      {/* Multi-Device Grid: Desktop (left) + Android Phone (right) */}
-      <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-12 items-stretch">
-        {/* Desktop Counter Window */}
-        <div className="ob-pos-float sm:col-span-8 flex flex-col justify-between rounded-2xl border-2 border-slate-900 bg-white shadow-lg overflow-hidden dark:border-slate-700 dark:bg-slate-900">
-          {/* Window Title Bar */}
-          <div className="flex items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-white">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-400 flex-shrink-0" />
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 flex-shrink-0" />
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 flex-shrink-0" />
-              <span className="ml-1.5 truncate text-[11px] font-bold">OlaiBooks POS · Offline Counter</span>
+                {/* Real OlaiBooks Center Menu Grid */}
+                <div className="col-span-5 p-2.5 bg-[#F1F5F9]/85 dark:bg-slate-900/90">
+                  <div className="mb-2 flex items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[8px] text-slate-400 dark:border-slate-700 dark:bg-slate-800">
+                    <span>Search item / SKU...</span>
+                    <span className="rounded bg-[#0066FF] px-1.5 py-0.5 text-[7px] text-white font-bold">Cakes</span>
+                  </div>
+                  <div className="mb-1.5 flex gap-1 text-[7.5px] font-bold">
+                    <span className="rounded-full bg-[#0066FF] px-2 py-0.5 text-white">Cakes</span>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300">Pastries</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { name: 'Vancho 500g', price: '₹830', swatch: 'from-amber-200 via-stone-300 to-amber-900', active: true },
+                      { name: 'Choco Truffle', price: '₹670', swatch: 'from-stone-700 via-amber-900 to-stone-950', active: true },
+                      { name: 'Brownie Slab', price: '₹950', swatch: 'from-amber-700 via-amber-900 to-stone-900', active: false },
+                      { name: 'Plum Tin', price: '₹360', swatch: 'from-orange-200 via-amber-500 to-amber-800', active: false },
+                    ].map((it) => (
+                      <div
+                        key={it.name}
+                        className={`rounded-xl border p-1.5 bg-white dark:bg-slate-800 ${
+                          it.active ? 'border-[#0066FF]/70 shadow-2xs' : 'border-slate-200/80 dark:border-slate-700'
+                        }`}
+                      >
+                        <div className={`h-8 w-full rounded-lg bg-gradient-to-br ${it.swatch} mb-1 opacity-90 shadow-inner`} />
+                        <p className="truncate text-[8px] font-extrabold text-slate-900 dark:text-white">{it.name}</p>
+                        <p className="text-[9px] font-black text-[#0066FF]">{it.price}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Real OlaiBooks Right Current Bill Drawer */}
+                <div className="col-span-4 border-l border-slate-200/90 bg-white p-2.5 flex flex-col justify-between dark:border-slate-800 dark:bg-slate-950">
+                  <div>
+                    <div className="flex items-center justify-between text-[8px] font-extrabold text-slate-500 uppercase">
+                      <span>Current Bill</span>
+                      <span className="text-[#0066FF]">#OB-0048</span>
+                    </div>
+                    <div className="mt-2 space-y-1 text-[7.5px] text-slate-700 dark:text-slate-300">
+                      <div className="flex justify-between"><span>Vancho 500g ×1</span><b>₹830</b></div>
+                      <div className="flex justify-between"><span>Truffle 500g ×1</span><b>₹670</b></div>
+                      <div className="flex justify-between text-slate-400"><span>GST Incl.</span><span>₹0</span></div>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-[9px] font-black text-slate-900 dark:text-white border-t border-slate-100 pt-1">
+                      <span>Total</span>
+                      <span className="text-[#0066FF]">₹1,500</span>
+                    </div>
+                    <div className="rounded-lg bg-[#0066FF] py-1.5 text-center text-[8px] font-extrabold text-white shadow-sm shadow-blue-500/25">
+                      Save &amp; Print →
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white whitespace-nowrap">
-              <span className="h-1.5 w-1.5 rounded-full bg-white" />
-              Offline Ready
+          </div>
+
+          {/* Sleek Aluminum Laptop/Display Base Lip */}
+          <div className="relative h-3.5 rounded-b-xl bg-gradient-to-b from-slate-200 via-slate-300 to-slate-400 border border-slate-300/80 shadow-xl flex items-center justify-center dark:from-slate-700 dark:to-slate-900">
+            <div className="h-1 w-16 rounded-full bg-slate-400/75" />
+          </div>
+        </div>
+
+        {/* 2. FRONT LEFT OVERLAPPING: Tilted Tablet on Silver Aluminum Stand */}
+        <div className="ob-pos-float-delay absolute left-0 sm:left-2 bottom-2 z-20 w-[40%] max-w-[235px]">
+          <div className="-rotate-2 rounded-[16px] border-[4px] border-slate-900 bg-white/95 p-2 shadow-[0_24px_48px_-12px_rgba(15,23,42,0.32)] backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-1 dark:border-slate-800">
+              <span className="text-[8px] font-extrabold text-[#0066FF] uppercase">Tablet Orders</span>
+              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[7px] font-extrabold text-emerald-700">● Live</span>
+            </div>
+            <div className="mt-1.5 space-y-1.5">
+              <div className="rounded-lg border border-blue-100 bg-blue-50/75 p-1.5 dark:border-blue-900 dark:bg-blue-950/30">
+                <div className="flex justify-between text-[8px] font-black text-slate-900 dark:text-white">
+                  <span>WEB-TCM-0048</span>
+                  <span className="text-[#0066FF]">₹1,023</span>
+                </div>
+                <p className="text-[6.5px] text-slate-500 truncate">Brownie Slab · PAID ONLINE</p>
+              </div>
+              <div className="rounded-lg border border-slate-200/80 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-800">
+                <div className="flex justify-between text-[8px] font-black text-slate-900 dark:text-white">
+                  <span>WEB-TCM-0047</span>
+                  <span className="text-emerald-600">₹901</span>
+                </div>
+                <p className="text-[6.5px] text-slate-500 truncate">Vancho 500g · DELIVERED</p>
+              </div>
+              <div className="rounded-md bg-slate-950 py-1 text-center text-[7.5px] font-extrabold text-white">
+                Bill &amp; KOT Print
+              </div>
+            </div>
+          </div>
+          {/* Realistic Tablet Desk Stand Foot */}
+          <div className="mx-auto flex flex-col items-center -mt-0.5">
+            <div className="h-3.5 w-6 bg-gradient-to-b from-slate-300 to-slate-400" />
+            <div className="h-1.5 w-20 rounded-full bg-gradient-to-r from-slate-300 via-white to-slate-300 shadow-md border border-slate-300/70" />
+          </div>
+        </div>
+
+        {/* 3. FRONT RIGHT OVERLAPPING: Slim Smartphone Frame (Android APK UI) */}
+        <div className="ob-pos-float absolute right-0 sm:right-1 bottom-1 z-30 w-[26%] max-w-[148px]">
+          <div className="rounded-[24px] border-[4px] border-slate-900 bg-white p-1.5 shadow-[0_26px_54px_-12px_rgba(0,102,255,0.38)] dark:border-slate-700 dark:bg-slate-900">
+            <div className="mx-auto mb-1 h-1.5 w-9 rounded-full bg-slate-900" />
+            <div className="flex items-center justify-between px-1 pb-1">
+              <span className="text-[8px] font-extrabold text-[#0066FF]">OlaiBooks APK</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            </div>
+            <div className="space-y-1">
+              {[
+                { name: 'Vancho 500g', price: '₹830', color: 'bg-amber-700' },
+                { name: 'Choco Truffle', price: '₹670', color: 'bg-stone-800' },
+                { name: 'Brownie Slab', price: '₹950', color: 'bg-amber-900' },
+              ].map((item) => (
+                <div key={item.name} className="flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50/90 p-1 dark:border-slate-800 dark:bg-slate-800">
+                  <span className={`h-5 w-5 rounded-md ${item.color} shrink-0`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[7px] font-extrabold text-slate-900 dark:text-white">{item.name}</p>
+                    <p className="text-[7.5px] font-black text-[#0066FF]">{item.price}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-1.5 rounded-lg bg-[#0066FF] py-1 text-center text-[7.5px] font-extrabold text-white">
+              Bill ₹1,500 →
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* MOBILE (<768px): CLEAN INTERACTIVE HARDWARE DEVICE SWITCHER         */}
+      {/* =================================================================== */}
+      <div className="md:hidden">
+        <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5">
+          {([
+            ['desktop', 'Desktop PC'],
+            ['laptop', 'Laptop Sync'],
+            ['tablet', 'Tablet Orders'],
+            ['phone', 'Mobile APK'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setMobileDevice(key)}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition-all cursor-pointer ${
+                mobileDevice === key
+                  ? 'bg-[#0066FF] text-white shadow-md'
+                  : 'border border-white/85 bg-white/75 text-slate-700 backdrop-blur-md dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="ob-fade-slide rounded-2xl border-[4px] border-slate-900 bg-white/95 p-3 shadow-xl backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <img src="/olaibooks-icon-512.png" alt="OlaiBooks" className="h-6 w-6 rounded-md bg-[#0066FF]" />
+              <div>
+                <p className="text-xs font-extrabold text-slate-950 dark:text-white">OlaiBooks · The Chocolate Mine</p>
+                <p className="text-[10px] text-emerald-600 font-bold">
+                  {mobileDevice === 'desktop' ? 'Windows Counter Grid & Bill' : mobileDevice === 'laptop' ? 'Setting Cloud Gzip Sync' : mobileDevice === 'tablet' ? 'Website Orders Inbox' : 'Android APK Touch POS'}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full bg-[#0066FF] px-2 py-0.5 text-[9px] font-bold text-white uppercase">
+              {mobileDevice}
             </span>
           </div>
 
-          {/* Desktop Interior Split */}
-          <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-12">
-            {/* Fast Billing Grid */}
-            <div className="sm:col-span-7 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 dark:border-slate-800 dark:bg-slate-800/40">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500">FAST BILLING GRID</span>
-                <span className="text-[9px] font-bold text-blue-600">Bakery / Retail</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="ob-pos-card-pop relative rounded-lg border-2 border-blue-600 bg-blue-50/80 p-2 dark:bg-blue-950/40">
-                  <span className="absolute -top-1.5 -right-1.5 grid h-4 w-4 place-items-center rounded-full bg-blue-600 text-[9px] font-extrabold text-white">
-                    2
-                  </span>
-                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Masala Dosa</p>
-                  <p className="text-[11px] font-extrabold text-blue-600">₹90.00</p>
-                  <p className="text-[9px] text-slate-500">HSN 9963</p>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
-                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Filter Coffee</p>
-                  <p className="text-[11px] font-extrabold text-slate-900 dark:text-white">₹40.00</p>
-                  <p className="text-[9px] text-slate-500">48 pcs left</p>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
-                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Truffle Cake</p>
-                  <p className="text-[11px] font-extrabold text-slate-900 dark:text-white">₹650.00</p>
-                  <p className="text-[9px] text-slate-500">Preorder</p>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
-                  <p className="truncate text-[10px] font-bold text-slate-900 dark:text-white">Custom Fit</p>
-                  <p className="text-[11px] font-extrabold text-indigo-600">₹950.00</p>
-                  <p className="text-[9px] text-slate-500">Boutique</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Current Bill Summary (cleanly spaced, zero overlap) */}
-            <div className="sm:col-span-5 flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-950">
-              <div>
-                <div className="border-b border-slate-100 pb-1.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:text-slate-300">
-                  CURRENT BILL
-                </div>
-                <div className="mt-2 space-y-1 text-[10px]">
-                  <div className="flex justify-between gap-1 text-slate-700 dark:text-slate-300">
-                    <span className="truncate">Masala Dosa ×2</span>
-                    <span className="font-bold tabular-nums">₹180</span>
+          <div className="mt-3 space-y-2 text-xs">
+            {mobileDevice === 'desktop' && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-[#0066FF] bg-blue-50/70 p-2">
+                    <p className="font-extrabold text-slate-900 text-[11px]">Vancho Cake 500g</p>
+                    <p className="font-black text-[#0066FF]">₹830.00</p>
                   </div>
-                  <div className="flex justify-between gap-1 text-slate-700 dark:text-slate-300">
-                    <span className="truncate">Filter Coffee ×2</span>
-                    <span className="font-bold tabular-nums">₹80</span>
-                  </div>
-                  <div className="flex justify-between gap-1 text-slate-500">
-                    <span>GST (5%)</span>
-                    <span className="font-semibold tabular-nums">₹13</span>
+                  <div className="rounded-xl border border-slate-200 bg-white p-2">
+                    <p className="font-extrabold text-slate-900 text-[11px]">Choco Truffle</p>
+                    <p className="font-black text-[#0066FF]">₹670.00</p>
                   </div>
                 </div>
-              </div>
-
-              <div className="mt-2.5 space-y-1.5">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <span className="rounded-md border border-amber-300 bg-amber-50 py-1 text-center text-[9px] font-extrabold text-amber-800">
-                    HOLD
-                  </span>
-                  <span className="rounded-md border border-slate-200 bg-slate-100 py-1 text-center text-[9px] font-extrabold text-slate-700">
-                    KOT
-                  </span>
+                <div className="rounded-xl bg-slate-950 px-3 py-2 text-white flex items-center justify-between">
+                  <span className="text-[11px]">Bill #OB-26/0018</span>
+                  <span className="font-black text-emerald-400">₹1,500 · Save &amp; Print</span>
                 </div>
-                <div className="rounded-lg bg-gradient-to-r from-blue-600 to-blue-700 py-1.5 text-center text-[10px] font-extrabold text-white shadow-sm">
-                  SAVE &amp; BILL ₹273
+              </>
+            )}
+            {mobileDevice === 'laptop' && (
+              <div className="space-y-2">
+                <div className="flex justify-between rounded-xl bg-blue-50/80 p-2.5 text-[11px] font-bold">
+                  <span>Setting Cloud Postgres</span>
+                  <span className="text-emerald-600">~77% Gzip Saved</span>
                 </div>
-                <div className="flex items-center justify-between rounded-md bg-emerald-50 px-2 py-1 text-[9px] font-bold text-emerald-700 border border-emerald-200">
-                  <span>✓ Saved offline</span>
-                  <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[8px] font-extrabold text-white">PAID</span>
+                <p className="text-[11px] text-slate-500">Auto Rule 46 PDFs saved locally + delta cloud sync.</p>
+              </div>
+            )}
+            {mobileDevice === 'tablet' && (
+              <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-2.5">
+                <div className="flex justify-between text-xs font-extrabold">
+                  <span>WEB-TCM-2026-0048</span>
+                  <span className="text-[#0066FF]">₹1,023 · PAID</span>
                 </div>
+                <p className="text-[11px] text-slate-600 mt-0.5">Brownie Slab · Confirmed · 1-Tap KOT Print</p>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile POS Phone Frame */}
-        <div className="ob-pos-float-delay sm:col-span-4 mx-auto w-full max-w-[210px] sm:max-w-none flex flex-col justify-between rounded-[22px] border-[3px] border-slate-900 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-          <div>
-            <div className="mx-auto mb-1.5 h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
-            <div className="rounded-xl bg-blue-600 px-2.5 py-2 text-white">
-              <p className="text-[10px] font-extrabold tracking-tight">OlaiBooks Mobile POS</p>
-              <p className="text-[9px] text-blue-100">Android APK · Touch Ready</p>
-            </div>
-
-            <div className="mt-2 grid grid-cols-3 gap-1 text-center text-[9px] font-bold">
-              <span className="rounded-full bg-blue-600 py-0.5 text-white">Bill</span>
-              <span className="rounded-full bg-blue-50 py-0.5 text-blue-700">Orders</span>
-              <span className="rounded-full bg-blue-50 py-0.5 text-blue-700">Stock</span>
-            </div>
-
-            <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800/60">
-              <p className="text-[9px] font-extrabold text-slate-700 dark:text-slate-200">OB-26/0418</p>
-              <p className="text-[9px] text-slate-500">3 items · Cash / UPI</p>
-              <p className="mt-1 text-sm font-black text-blue-600 tabular-nums">₹1,240.00</p>
-              <div className="mt-2 grid grid-cols-2 gap-1 text-center text-[9px] font-bold">
-                <span className="rounded bg-blue-600 py-1 text-white">PDF Bill</span>
-                <span className="rounded bg-emerald-100 py-1 text-emerald-800">UPI QR</span>
+            )}
+            {mobileDevice === 'phone' && (
+              <div className="rounded-xl bg-[#0066FF] p-3 text-white flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] text-blue-100">Offline Mobile POS</p>
+                  <p className="text-sm font-black">₹1,500 · Ready</p>
+                </div>
+                <span className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold">Print 58mm</span>
               </div>
-            </div>
-          </div>
-
-          <div className="mt-2 rounded-xl bg-emerald-600 py-2 text-center text-[10px] font-extrabold text-white shadow-sm">
-            Bill &amp; Print →
+            )}
           </div>
         </div>
       </div>
 
-      {/* Bottom Supported Platforms Strip */}
-      <div className="relative mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-slate-200 bg-white/95 px-4 py-1.5 text-[10px] sm:text-[11px] font-bold text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+      {/* Bottom Supported Platforms Frosted Glass Pill */}
+      <div className="relative mt-5 mx-auto w-fit max-w-full flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-white/90 bg-white/70 px-4 py-1.5 text-[10px] sm:text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-slate-800/75 dark:text-slate-200">
         <span>Windows (.EXE)</span>
-        <span className="text-slate-300">·</span>
+        <span className="text-slate-400">·</span>
         <span>Android (.APK)</span>
-        <span className="text-slate-300">·</span>
+        <span className="text-slate-400">·</span>
         <span>macOS (.DMG)</span>
-        <span className="text-slate-300">·</span>
+        <span className="text-slate-400">·</span>
         <span>Web Offline POS</span>
       </div>
     </div>
@@ -736,149 +851,67 @@ export function VoiceAgentAppAnimatedShowcase({ className = 'w-full h-auto' }: {
   );
 }
 
-// 7. Four Interactive Tour Card Graphics (zero external PNG assets, crisp animated SVG)
+// 7. Four Interactive Tour Card Graphics (3D Fluent Studio Renders + Crisp Live Overlay Telemetry)
+const TOUR_ARTWORK: Record<
+  string,
+  { src: string; alt: string; badge: string; stat: string; chipBg: string }
+> = {
+  invoicing: {
+    src: '/illustrations/landing/tour-invoicing.jpg',
+    alt: 'OlaiBooks 3D GST Invoice and Instant UPI QR Terminal',
+    badge: 'INSTANT UPI QR · SETTLED',
+    stat: '₹1,480.00 · Paid in 12s',
+    chipBg: 'text-emerald-700 border-emerald-200/90',
+  },
+  copilot: {
+    src: '/illustrations/landing/tour-presets.jpg',
+    alt: 'OlaiBooks Custom Store-Type Presets and Modular Switchboard',
+    badge: 'STORE PRESETS · SYNCED',
+    stat: 'Bakery · Boutique · Salon ON',
+    chipBg: 'text-[#0066FF] border-blue-200/90',
+  },
+  audit: {
+    src: '/illustrations/landing/tour-audit.jpg',
+    alt: 'OlaiBooks Rule 46 Tax Register and Tamper-Evident Audit Folder',
+    badge: 'RULE 46 AUDIT · VERIFIED',
+    stat: '0 Missing Serials · CA Ready',
+    chipBg: 'text-amber-700 border-amber-200/90',
+  },
+  analytics: {
+    src: '/illustrations/landing/tour-analytics.jpg',
+    alt: 'OlaiBooks Real-Time Daily Profit and Cash Flow Dashboard',
+    badge: 'LIVE CASH FLOW · +24.6%',
+    stat: '₹42,890 Today · Margin 34%',
+    chipBg: 'text-[#0066FF] border-blue-200/90',
+  },
+};
+
 export function TourCardIllustration({ cardId }: { cardId: string }) {
-  if (cardId === 'invoicing') {
-    return (
-      <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="Indian GST Tax Invoice with Paid Verification Stamp">
-        <rect x="28" y="14" width="230" height="192" rx="14" fill="#FFFFFF" stroke="#BFDBFE" strokeWidth="1.5" />
-        <rect x="44" y="28" width="108" height="10" rx="5" fill="#1E293B" />
-        <rect x="44" y="44" width="76" height="6" rx="3" fill="#94A3B8" />
-        <line x1="44" y1="62" x2="242" y2="62" stroke="#E2E8F0" strokeWidth="1.2" />
-        <rect x="44" y="74" width="118" height="7" rx="3.5" fill="#475569" />
-        <rect x="194" y="74" width="48" height="7" rx="3.5" fill="#0F172A" />
-        <rect x="44" y="92" width="96" height="7" rx="3.5" fill="#64748B" />
-        <rect x="194" y="92" width="48" height="7" rx="3.5" fill="#0F172A" />
-        <rect x="44" y="110" width="84" height="6" rx="3" fill="#94A3B8" />
-        <rect x="194" y="110" width="48" height="6" rx="3" fill="#64748B" />
-        <line x1="44" y1="128" x2="242" y2="128" stroke="#E2E8F0" strokeWidth="1.2" strokeDasharray="4 3" />
-        <text x="44" y="150" fill="#64748B" fontSize="9.5" fontWeight="700" fontFamily="sans-serif">TOTAL AMOUNT</text>
-        <text x="44" y="172" fill="#0066FF" fontSize="20" fontWeight="900" fontFamily="sans-serif">₹1,480.00</text>
-        <text x="44" y="188" fill="#10B981" fontSize="8.5" fontWeight="700" fontFamily="sans-serif">CGST + SGST Included · INV-1082</text>
-
-        <g className="ob-pos-float">
-          <rect x="234" y="28" width="98" height="104" rx="12" fill="#EFF6FF" stroke="#3B82F6" strokeWidth="1.5" />
-          <rect x="255" y="42" width="56" height="56" rx="6" fill="#FFFFFF" stroke="#CBD5E1" />
-          <rect x="263" y="50" width="14" height="14" rx="2" fill="#0F172A" />
-          <rect x="289" y="50" width="14" height="14" rx="2" fill="#0F172A" />
-          <rect x="263" y="76" width="14" height="14" rx="2" fill="#0F172A" />
-          <rect x="282" y="69" width="8" height="8" rx="1.5" fill="#0066FF" />
-          <rect x="291" y="79" width="12" height="11" rx="2" fill="#0066FF" />
-          <text x="283" y="116" fill="#1D4ED8" fontSize="9.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">SCAN UPI QR</text>
-        </g>
-
-        <g transform="rotate(-8 265 168)" className="ob-pos-float-delay">
-          <rect x="210" y="144" width="118" height="44" rx="10" fill="#ECFDF5" stroke="#10B981" strokeWidth="2.5" />
-          <circle cx="232" cy="166" r="10" fill="#10B981" />
-          <path d="m227 166 3.5 3.5 6.5-6.5" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          <text x="249" y="170" fill="#047857" fontSize="14" fontWeight="900" fontFamily="sans-serif">PAID</text>
-        </g>
-      </svg>
-    );
-  }
-
-  if (cardId === 'copilot') {
-    return (
-      <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="OlaiBooks Custom Business Store Presets">
-        <rect x="22" y="18" width="316" height="184" rx="14" fill="#FFFFFF" stroke="#A7F3D0" strokeWidth="1.5" />
-        <rect x="38" y="34" width="148" height="10" rx="5" fill="#065F46" />
-        <text x="38" y="60" fill="#64748B" fontSize="9" fontWeight="700" fontFamily="sans-serif">STORE PRESET CUSTOMIZER</text>
-
-        <g className="ob-pos-float">
-          <rect x="38" y="72" width="134" height="52" rx="10" fill="#ECFDF5" stroke="#10B981" strokeWidth="1.5" />
-          <circle cx="58" cy="98" r="10" fill="#10B981" />
-          <text x="58" y="102" fill="#FFFFFF" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">B</text>
-          <text x="76" y="94" fill="#064E3B" fontSize="10.5" fontWeight="800" fontFamily="sans-serif">Bakery &amp; Cakes</text>
-          <text x="76" y="110" fill="#047857" fontSize="8.5" fontWeight="600" fontFamily="sans-serif">KOT · Preorders ON</text>
-        </g>
-
-        <g className="ob-pos-float-delay">
-          <rect x="188" y="72" width="134" height="52" rx="10" fill="#EFF6FF" stroke="#3B82F6" strokeWidth="1.5" />
-          <circle cx="208" cy="98" r="10" fill="#0066FF" />
-          <text x="208" y="102" fill="#FFFFFF" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">Q</text>
-          <text x="226" y="94" fill="#1E3A8A" fontSize="10.5" fontWeight="800" fontFamily="sans-serif">Boutique Studio</text>
-          <text x="226" y="110" fill="#1D4ED8" fontSize="8.5" fontWeight="600" fontFamily="sans-serif">Trial Date · Fittings</text>
-        </g>
-
-        <rect x="38" y="138" width="284" height="48" rx="10" fill="#F8FAFC" stroke="#E2E8F0" />
-        <text x="52" y="157" fill="#334155" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">Active Modules Controlled via Admin</text>
-        <rect x="52" y="165" width="54" height="14" rx="7" fill="#10B981" />
-        <text x="79" y="175" fill="#FFFFFF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Billing ON</text>
-        <rect x="112" y="165" width="66" height="14" rx="7" fill="#0066FF" />
-        <text x="145" y="175" fill="#FFFFFF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Web Orders ON</text>
-        <rect x="184" y="165" width="58" height="14" rx="7" fill="#6366F1" />
-        <text x="213" y="175" fill="#FFFFFF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Stock ON</text>
-        <rect x="248" y="165" width="60" height="14" rx="7" fill="#E2E8F0" />
-        <text x="278" y="175" fill="#64748B" fontSize="7.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Tables OFF</text>
-      </svg>
-    );
-  }
-
-  if (cardId === 'audit') {
-    return (
-      <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="Balance Sheet and Financial Audit Clipboard">
-        <rect x="36" y="20" width="212" height="184" rx="14" fill="#FFFFFF" stroke="#FCD34D" strokeWidth="1.5" />
-        <rect x="108" y="10" width="68" height="18" rx="6" fill="#F59E0B" />
-        <text x="142" y="22" fill="#FFFFFF" fontSize="8.5" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">GSTR AUDIT</text>
-        <text x="54" y="48" fill="#0F172A" fontSize="11.5" fontWeight="900" fontFamily="sans-serif">Rule 46 Tax Register</text>
-        <text x="54" y="63" fill="#64748B" fontSize="8.5" fontFamily="sans-serif">Tamper-evident hash chain verified</text>
-
-        {[
-          { y: 80, label: 'CGST @ 2.5%', val: '₹12,450' },
-          { y: 108, label: 'SGST @ 2.5%', val: '₹12,450' },
-          { y: 136, label: 'IGST Exports', val: '₹8,190' },
-        ].map((row) => (
-          <g key={row.label}>
-            <rect x="52" y={row.y} width="180" height="22" rx="6" fill="#FFFBEB" stroke="#FDE68A" />
-            <circle cx="66" cy={row.y + 11} r="5" fill="#10B981" />
-            <text x="78" y={row.y + 14} fill="#334155" fontSize="9" fontWeight="700" fontFamily="sans-serif">{row.label}</text>
-            <text x="222" y={row.y + 14} fill="#0F172A" fontSize="9" fontWeight="800" textAnchor="end" fontFamily="sans-serif">{row.val}</text>
-          </g>
-        ))}
-
-        <text x="54" y="182" fill="#B45309" fontSize="9" fontWeight="800" fontFamily="sans-serif">✓ 0 Missing Serials · Ready for CA</text>
-
-        <g className="ob-pos-float">
-          <rect x="226" y="114" width="108" height="72" rx="12" fill="#0F172A" stroke="#F59E0B" strokeWidth="1.5" />
-          <text x="280" y="138" fill="#FBBF24" fontSize="18" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">100%</text>
-          <text x="280" y="154" fill="#F8FAFC" fontSize="9" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Tax Accuracy</text>
-          <text x="280" y="170" fill="#94A3B8" fontSize="8" textAnchor="middle" fontFamily="sans-serif">Excel &amp; A4 PDF</text>
-        </g>
-      </svg>
-    );
-  }
-
-  // analytics (Real-time Financial Calculator and Analytics Tape)
+  const art = TOUR_ARTWORK[cardId] || TOUR_ARTWORK.invoicing;
   return (
-    <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="Real-time Financial Calculator and Analytics Tape">
-      <rect x="24" y="16" width="312" height="188" rx="14" fill="#FFFFFF" stroke="#DDD6FE" strokeWidth="1.5" />
-      <text x="42" y="40" fill="#6D28D9" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">DAILY PROFIT &amp; CASH FLOW</text>
-      <text x="42" y="64" fill="#0F172A" fontSize="22" fontWeight="900" fontFamily="sans-serif">₹42,890</text>
-      <rect x="148" y="47" width="66" height="18" rx="9" fill="#ECFDF5" stroke="#A7F3D0" />
-      <text x="181" y="59" fill="#047857" fontSize="9" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">+24.6%</text>
+    <div className="relative z-10 w-full overflow-hidden rounded-2xl bg-[#EAF2FF] shadow-inner dark:bg-slate-900">
+      <img
+        src={art.src}
+        alt={art.alt}
+        loading="lazy"
+        className="h-[250px] sm:h-[310px] w-full object-cover object-center transition-transform duration-700 hover:scale-[1.03]"
+      />
 
-      {/* Animated Bar Chart */}
-      {[
-        { x: 48, h: 42, c: '#C4B5FD', day: 'Mon' },
-        { x: 84, h: 58, c: '#A78BFA', day: 'Tue' },
-        { x: 120, h: 48, c: '#C4B5FD', day: 'Wed' },
-        { x: 156, h: 74, c: '#8B5CF6', day: 'Thu' },
-        { x: 192, h: 64, c: '#A78BFA', day: 'Fri' },
-        { x: 228, h: 92, c: '#0066FF', day: 'Sat' },
-        { x: 264, h: 102, c: '#10B981', day: 'Today' },
-      ].map((b) => (
-        <g key={b.day}>
-          <rect x={b.x} y={176 - b.h} width="24" height={b.h} rx="6" fill={b.c} />
-          <text x={b.x + 12} y="192" fill="#64748B" fontSize="8" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">{b.day}</text>
-        </g>
-      ))}
-
-      <g className="ob-pos-float">
-        <rect x="220" y="24" width="104" height="44" rx="10" fill="#4C1D95" />
-        <text x="232" y="42" fill="#DDD6FE" fontSize="8" fontWeight="700" fontFamily="sans-serif">NET MARGIN</text>
-        <text x="232" y="58" fill="#FFFFFF" fontSize="13" fontWeight="900" fontFamily="sans-serif">₹14,960</text>
-      </g>
-    </svg>
+      {/* Crisp Floating Live UI Pill Overlay */}
+      <div
+        className={`ob-pos-float pointer-events-none absolute bottom-3 left-3 sm:bottom-4 sm:left-4 inline-flex items-center gap-2 rounded-xl border bg-white/95 px-3 py-2 shadow-lg backdrop-blur-md dark:border-slate-700 dark:bg-slate-950/90 ${art.chipBg}`}
+      >
+        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
+        <div className="text-left">
+          <span className="block text-[9px] font-extrabold uppercase tracking-widest text-slate-400">
+            {art.badge}
+          </span>
+          <span className="block text-xs font-extrabold text-slate-900 dark:text-white tabular-nums">
+            {art.stat}
+          </span>
+        </div>
+      </div>
+    </div>
   );
 }
 

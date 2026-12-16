@@ -3,12 +3,39 @@
 import * as React from 'react';
 import {
   WifiOff, SlidersHorizontal, FileText, Database, ShieldCheck, Globe,
-  CheckCircle2, ArrowRight, Layers,
+  CheckCircle2, ArrowRight, Layers, ChevronRight,
 } from 'lucide-react';
 import Link from 'next/link';
 import { Reveal } from './reveal';
 
 type FeatureGroup = 'all' | 'billing' | 'customization' | 'cloud';
+
+const FEATURE_PREVIEW_META: Record<string, { src: string; chip: string }> = {
+  'offline-pos': { src: '/illustrations/landing/feat-offline-pos.jpg', chip: '0ms Offline Billing' },
+  presets: { src: '/illustrations/landing/feat-presets.jpg', chip: '5+ Store Modes' },
+  invoices: { src: '/illustrations/landing/feat-invoices.jpg', chip: 'Rule 46 + UPI QR' },
+  'website-orders': { src: '/illustrations/landing/feat-website-orders.jpg', chip: 'Instant Webhook Sync' },
+  'setting-cloud': { src: '/illustrations/landing/feat-setting-cloud.jpg', chip: '~77% Gzip Smaller' },
+  security: { src: '/illustrations/landing/feat-security.jpg', chip: 'Windows DPAPI + AES' },
+};
+
+function FeaturePreviewStage({ id }: { id: string }) {
+  const meta = FEATURE_PREVIEW_META[id] || FEATURE_PREVIEW_META['offline-pos'];
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      <img
+        src={meta.src}
+        alt={meta.chip}
+        loading="lazy"
+        className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.05]"
+      />
+      <span className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/95 px-2.5 py-1 text-[10px] font-bold text-slate-900 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-slate-950/90 dark:text-white">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#0066FF]" />
+        {meta.chip}
+      </span>
+    </div>
+  );
+}
 
 export function FeaturesShowcase() {
   const [activeGroup, setActiveGroup] = React.useState<FeatureGroup>('all');
@@ -103,23 +130,26 @@ export function FeaturesShowcase() {
   const visible = activeGroup === 'all' ? features : features.filter((f) => f.group === activeGroup);
 
   return (
-    <section id="what-olaibooks-does" className="py-16 sm:py-20 bg-slate-50 dark:bg-slate-950">
-      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
+    <section id="what-olaibooks-does" className="py-16 sm:py-24 bg-[#F8FAFC] dark:bg-slate-950 border-t border-slate-200/80 dark:border-slate-800">
+      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
         <Reveal>
           <div className="mx-auto max-w-3xl text-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-              <Layers className="h-3.5 w-3.5 text-blue-600" />
-              <span>BUILT FOR REAL STORE COUNTERS</span>
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+              <Layers className="h-3.5 w-3.5 text-[#0066FF]" />
+              <span>KEY FEATURES</span>
             </div>
-            <h2 className="mt-3 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-              Everything Your Billing Counter Needs — Zero Bloat
+            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl lg:text-[42px] dark:text-white">
+              Everything your billing counter needs —{' '}
+              <span className="font-serif italic font-normal text-[1.1em] tracking-normal text-[#0066FF] dark:text-blue-400">
+                zero bloat
+              </span>
             </h2>
-            <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
+            <p className="mt-3 text-base sm:text-lg text-slate-600 dark:text-slate-300">
               From palm-leaf ledgers to fast, offline-capable GST POS tailored separately for every business you run.
             </p>
 
             {/* Interactive Category Filter */}
-            <div className="mt-7 inline-flex flex-wrap justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="mt-7 inline-flex flex-wrap justify-center gap-1.5 rounded-full border border-slate-200 bg-white p-1.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               {([
                 ['all', 'All Features'],
                 ['billing', 'Billing & Receipts'],
@@ -130,9 +160,9 @@ export function FeaturesShowcase() {
                   key={key}
                   type="button"
                   onClick={() => setActiveGroup(key)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                  className={`rounded-full px-4 py-2 text-xs font-bold transition cursor-pointer ${
                     activeGroup === key
-                      ? 'bg-blue-600 text-white shadow-sm'
+                      ? 'bg-[#0066FF] text-white shadow-sm'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
@@ -143,35 +173,56 @@ export function FeaturesShowcase() {
           </div>
         </Reveal>
 
-        <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {visible.map((feature, index) => {
             const Icon = feature.icon;
+            const actionHref =
+              feature.group === 'cloud' ? '#download-app'
+                : feature.group === 'customization' ? '#pricing'
+                  : '/web-offline';
             return (
               <Reveal key={feature.id} delayMs={index * 60}>
-                <div className="group relative flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 shadow-xs hover:shadow-xl hover:border-blue-500/50 hover:-translate-y-1 transition-all duration-200 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors duration-200 dark:bg-blue-950/60 dark:text-blue-400">
-                      <Icon className="h-6 w-6" />
+                <div className="group ob-liquid-card flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5">
+                  <div>
+                    {/* Microsoft Word Screenshot 4 Top 3D Artwork Preview Banner */}
+                    <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-blue-100/90 bg-[#EAF2FF] dark:border-slate-800 dark:bg-slate-900">
+                      <FeaturePreviewStage id={feature.id} />
                     </div>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 uppercase tracking-wider dark:bg-slate-800 dark:text-slate-400">
-                      {feature.badge}
-                    </span>
+
+                    <div className="mt-4 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0066FF] dark:text-blue-400">
+                        <Icon className="h-3.5 w-3.5" />
+                        {feature.badge}
+                      </span>
+                    </div>
+
+                    <h3 className="mt-2 text-lg font-extrabold text-slate-950 leading-snug dark:text-white">
+                      {feature.title}
+                    </h3>
+                    <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
+                      {feature.description}
+                    </p>
                   </div>
 
-                  <h3 className="mt-5 text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                    {feature.title}
-                  </h3>
-                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed flex-1">
-                    {feature.description}
-                  </p>
+                  <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-1.5 mb-4">
+                      {feature.highlights.slice(0, 2).map((item, idx) => (
+                        <div key={idx} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                          <span className="line-clamp-1">{item}</span>
+                        </div>
+                      ))}
+                    </div>
 
-                  <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                    {feature.highlights.map((item, idx) => (
-                      <div key={idx} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 flex-shrink-0 mt-0.5" />
-                        <span>{item}</span>
-                      </div>
-                    ))}
+                    <Link
+                      href={actionHref}
+                      className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 group-hover:text-[#0066FF] transition-colors dark:text-white dark:group-hover:text-blue-400"
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-950 text-white group-hover:bg-[#0066FF] transition-colors dark:bg-slate-800">
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </span>
+                      <span>Learn more</span>
+                    </Link>
                   </div>
                 </div>
               </Reveal>
@@ -179,10 +230,12 @@ export function FeaturesShowcase() {
           })}
         </div>
 
-        {/* Bottom Callout */}
+        {/* Bottom Animated Glassy Callout */}
         <Reveal delayMs={100}>
-          <div className="mt-14 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 p-6 sm:p-8 text-white shadow-xl">
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="ob-glass-blue relative overflow-hidden mt-14 rounded-3xl p-6 sm:p-8 text-white">
+            <div className="ob-orb-drift pointer-events-none -top-12 -right-12 absolute h-48 w-48 rounded-full bg-sky-300/30 blur-3xl" />
+            <div className="ob-glass-sweep pointer-events-none inset-y-0 left-0 absolute w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+            <div className="relative flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-blue-200">
                   UNIFIED STORE BILLING

@@ -7,6 +7,7 @@ import {
   Plus, Minus, Printer, ShieldCheck, Database, CakeSlice, Shirt, UtensilsCrossed, ShoppingBasket,
   Banknote, CreditCard, QrCode, CalendarRange,
 } from 'lucide-react';
+import { RealAppHeroShowcase } from './real-app-showcase';
 
 type StorePresetKey = 'bakery' | 'boutique' | 'restaurant' | 'grocery';
 
@@ -490,147 +491,139 @@ export function HeroSection() {
   }, []);
 
   return (
-    <section className="relative overflow-hidden bg-gradient-to-b from-blue-50/70 via-white to-white pt-8 pb-14 sm:pt-12 sm:pb-20 lg:pt-14 lg:pb-24 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      <div className="ob-hero-glow pointer-events-none absolute -top-24 left-1/2 h-[380px] w-[760px] rounded-full bg-blue-500/10 blur-[120px]" />
+    <section
+      id="overview"
+      className="relative overflow-hidden bg-gradient-to-b from-[#EAF2FF] via-[#F5F9FF] to-white pt-5 pb-10 sm:pt-8 sm:pb-12 lg:pt-10 lg:pb-14 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900"
+    >
+      <div className="ob-hero-glow pointer-events-none absolute -top-24 right-1/4 h-[360px] w-[700px] rounded-full bg-blue-500/10 blur-[120px]" />
 
-      <div className="relative w-full px-4 sm:px-6 lg:px-10 xl:px-14">
-        {/* Product Pill */}
-        <div className="flex justify-center">
-          <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-blue-200 bg-white/90 px-4 py-1.5 text-xs font-semibold text-blue-700 shadow-xs backdrop-blur dark:border-blue-900/60 dark:bg-slate-900/80 dark:text-blue-300">
-            <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse flex-shrink-0" />
-            <span className="font-bold">OlaiBooks</span>
-            <span className="hidden sm:inline text-slate-300">|</span>
-            <span className="text-slate-600 dark:text-slate-300">
-              Offline-First GST POS · First 15 Days Free Trial
-            </span>
-          </div>
-        </div>
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
+        {/* Clean Above-the-Fold Split Hero: Concise Copy Left + 3D Studio Visual & Simple Explanations Right */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          {/* Left Column: Thiruvalluvar Heritage, Clear Value Prop & Dual CTAs */}
+          <div className="lg:col-span-5 text-left">
+            <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/90 bg-white/90 px-3.5 py-1 text-xs font-semibold text-blue-700 shadow-xs backdrop-blur-md dark:border-blue-900/60 dark:bg-slate-900/80 dark:text-blue-300">
+              <span className="h-2 w-2 rounded-full bg-[#0066FF] animate-pulse" />
+              <span>Offline GST POS · 15-Day Free Trial</span>
+            </div>
 
-        {/* Main Hero Copy */}
-        <div className="mx-auto mt-5 max-w-4xl text-center">
-          <h1 className="text-3xl font-black tracking-tight text-slate-950 sm:text-5xl lg:text-[54px] lg:leading-[1.08] dark:text-white">
-            Fast Offline Billing Built for{' '}
-            <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
-              Every Indian Shop
-            </span>
-          </h1>
-
-          {/* Heritage Bilingual Quotes Card */}
-          <figure className="mx-auto mt-5 max-w-2xl rounded-2xl border border-blue-200/80 bg-white/90 px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm backdrop-blur-sm dark:border-blue-900/60 dark:bg-slate-900/75">
-            <blockquote className="flex flex-col items-center gap-1 sm:flex-row sm:justify-center sm:gap-2.5 text-center">
-              <Quote className="hidden sm:block h-4 w-4 text-blue-600 flex-shrink-0" />
-              <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
-                &ldquo;Olaiyil irundhu digital kanaku vari&rdquo;
+            <h1 className="mt-4 text-3xl font-extrabold tracking-[-0.025em] text-slate-950 sm:text-5xl xl:text-[50px] xl:leading-[1.08] dark:text-white">
+              From Palm Leaves to{' '}
+              <span className="font-serif italic font-normal text-[1.12em] tracking-normal text-[#0066FF] dark:text-blue-400">
+                Fast Offline Billing
               </span>
-              <span className="hidden sm:inline text-slate-300 dark:text-slate-600">·</span>
-              <span className="text-sm sm:text-base font-bold text-blue-700 dark:text-blue-400">
-                &ldquo;From palm leaves to digital accounting&rdquo;
+            </h1>
+
+            {/* Simple Heritage Tagline Strip */}
+            <figure className="ob-liquid-card mt-4 rounded-xl px-3.5 py-2.5">
+              <blockquote className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm">
+                <Quote className="h-3.5 w-3.5 text-[#0066FF] flex-shrink-0" />
+                <span className="font-bold text-slate-900 dark:text-white">
+                  &ldquo;Olaiyil irundhu digital kanaku vari&rdquo;
+                </span>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="font-serif italic font-normal text-[1.08em] text-[#0066FF] dark:text-blue-400">
+                  &ldquo;From palm leaves to digital accounting&rdquo;
+                </span>
+              </blockquote>
+            </figure>
+
+            <p className="mt-4 text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-300">
+              Bill offline in 12 seconds on Windows, Android APK &amp; Web. Connect your own website orders securely, print Rule 46 GST receipts with UPI QR, and sync compressed backups to your own Setting Cloud Postgres.
+            </p>
+
+            {/* Primary CTA Pair */}
+            <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              {isLoggedIn ? (
+                <Link
+                  href="/web-offline"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0066FF] px-6 py-3 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
+                >
+                  <span>Open Offline POS</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              ) : (
+                <Link
+                  href="/login?mode=register"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0066FF] px-6 py-3 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
+                >
+                  <Sparkles className="h-4 w-4 text-sky-200" />
+                  <span>Start 15-Day Free Trial</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              )}
+              <a
+                href="#download-app"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-900/15 bg-white/95 px-5 py-3 text-sm sm:text-base font-bold text-slate-900 shadow-xs backdrop-blur-md hover:bg-white active:scale-[0.98] transition-all dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <Download className="h-4 w-4 text-[#0066FF]" />
+                <span>Download Apps</span>
+              </a>
+            </div>
+
+            {/* Clean 3-Point Trust Summary */}
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0" />
+                Works Offline
               </span>
-            </blockquote>
-          </figure>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0" />
+                58/80mm &amp; A4 GST PDF
+              </span>
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0" />
+                ₹8,000 + ₹1,200/mo After Trial
+              </span>
+            </div>
 
-          <p className="mx-auto mt-5 max-w-2xl text-sm sm:text-base lg:text-lg leading-relaxed text-slate-600 dark:text-slate-300">
-            Tailored for Bakeries, Boutiques, Restaurants, Salons &amp; Retail Stores. Bill without internet on Windows, Android &amp; Web, connect your own website orders securely and easily, print Rule 46 GST receipts with UPI QR, and sync compressed backups to your own Setting Cloud Postgres.
-          </p>
-
-          {/* Clean Primary CTA Pair */}
-          <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4">
-            {isLoggedIn ? (
-              <Link
-                href="/web-offline"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
-              >
-                <span>Open Offline POS</span>
-                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
+            {/* Clean Quick Links */}
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <Link href="/web-offline" className="inline-flex items-center gap-1 hover:text-[#0066FF] transition-colors">
+                <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
+                Web Offline POS →
               </Link>
-            ) : (
-              <Link
-                href="/login?mode=register"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-blue-500/25 hover:bg-blue-700 active:scale-[0.98] transition-all"
-              >
-                <Sparkles className="h-4 w-4 text-sky-200" />
-                <span>Start 15-Day Free Trial</span>
-                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
-              </Link>
-            )}
-            <a
-              href="#download-app"
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3.5 text-sm sm:text-base font-bold text-slate-800 shadow-xs hover:bg-slate-50 active:scale-[0.98] transition-all dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            >
-              <Download className="h-4 w-4 text-blue-600" />
-              <span>Download Windows &amp; APK</span>
-            </a>
+              <a href="#interactive-tour" className="inline-flex items-center gap-1 hover:text-[#0066FF] transition-colors">
+                <Play className="h-3 w-3 text-[#0066FF] fill-[#0066FF]" />
+                How It Works
+              </a>
+              {!isLoggedIn && (
+                <Link href="/login" className="hover:text-[#0066FF] transition-colors">
+                  Sign In →
+                </Link>
+              )}
+            </div>
           </div>
 
-          {/* Secondary Quick Action Links */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
-            {!isLoggedIn && (
-              <Link href="/login" className="hover:text-blue-600 transition-colors">
-                Sign In to Offline POS →
-              </Link>
-            )}
-            <Link href="/web-offline" className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
-              <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
-              Open Web Offline POS →
-            </Link>
-            <a href="#pricing" className="hover:text-blue-600 transition-colors">
-              ₹8,000 Setup + ₹1,200/mo Pricing
-            </a>
-            <a href="#interactive-tour" className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
-              <Play className="h-3 w-3 text-blue-600 fill-blue-600" />
-              Interactive Tour
-            </a>
-          </div>
-
-          {/* Trust Bar */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              15-Day Free Trial · No Card Needed
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              Works Without Internet
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              Thermal 58/80mm &amp; A4 GST PDF
-            </span>
-            <span className="flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
-              Connect Your Own Website Orders Securely
-            </span>
+          {/* Right Column: Clean 3D Studio Illustrations + Simple 4-Step Explanations */}
+          <div className="lg:col-span-7">
+            <RealAppHeroShowcase />
           </div>
         </div>
 
-        {/* Hero Interactive POS Simulator */}
-        <div className="mt-10 sm:mt-12">
-          <HeroPosSimulator />
-        </div>
-
-        {/* Clean Responsive KPI Grid */}
+        {/* Clean Responsive Liquid 3D KPI Grid */}
         <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-2xl sm:text-3xl font-extrabold text-blue-600">15 Days</p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">Free Full-Feature Trial</p>
+          <div className="ob-liquid-card rounded-2xl p-4 sm:p-5 text-center">
+            <p className="text-2xl sm:text-3xl font-extrabold text-[#0066FF] tabular-nums">15 Days</p>
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1">Free Full-Feature Trial</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-2xl sm:text-3xl font-extrabold text-emerald-600">₹8,000</p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">One-Time Offline POS License</p>
+          <div className="ob-liquid-card rounded-2xl p-4 sm:p-5 text-center">
+            <p className="text-2xl sm:text-3xl font-extrabold text-emerald-600 tabular-nums">₹8,000</p>
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1">One-Time Offline POS License</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-2xl sm:text-3xl font-extrabold text-blue-600">₹1,200/mo</p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">Monthly Maintenance &amp; Updates</p>
+          <div className="ob-liquid-card rounded-2xl p-4 sm:p-5 text-center">
+            <p className="text-2xl sm:text-3xl font-extrabold text-[#0066FF] tabular-nums">₹1,200/mo</p>
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1">Monthly Maintenance &amp; Updates</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-2xl sm:text-3xl font-extrabold text-indigo-600">~77%</p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">Cloud Data Saved via Gzip</p>
+          <div className="ob-liquid-card rounded-2xl p-4 sm:p-5 text-center">
+            <p className="text-2xl sm:text-3xl font-extrabold text-indigo-600 tabular-nums">~77%</p>
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1">Cloud Data Saved via Gzip</p>
           </div>
         </div>
       </div>
 
       {/* Full-Bleed Continuous Moving Capabilities Marquee */}
-      <div className="mt-10 w-full overflow-hidden border-y border-slate-200/90 bg-white/95 py-3 shadow-xs dark:border-slate-800 dark:bg-slate-900/95">
+      <div className="mt-10 w-full overflow-hidden border-y border-blue-100/90 bg-white/85 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
         <div className="ob-marquee-track text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
           {[0, 1].map((dup) => (
             <div key={dup} className="flex items-center gap-8 px-4">

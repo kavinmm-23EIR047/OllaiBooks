@@ -40,16 +40,19 @@ export function FaqSection() {
   ];
 
   return (
-    <section id="faq" className="py-20 bg-white border-t border-slate-200/80 dark:bg-slate-900 dark:border-slate-800">
-      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
+    <section id="faq" className="py-16 sm:py-24 bg-[#F8FAFC] border-t border-blue-100/80 dark:bg-slate-900 dark:border-slate-800">
+      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Section Header */}
-        <div className="text-center">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-            <HelpCircle className="h-3.5 w-3.5 text-blue-600" />
+        <div className="mx-auto max-w-3xl text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-white/90 px-3.5 py-1 text-xs font-bold text-blue-800 shadow-xs dark:bg-blue-950 dark:text-blue-300">
+            <HelpCircle className="h-3.5 w-3.5 text-[#0066FF]" />
             <span>GOT QUESTIONS?</span>
           </div>
-          <h2 className="mt-3 text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-            Frequently Asked Questions
+          <h2 className="mt-3 text-3xl font-extrabold tracking-[-0.02em] text-slate-950 sm:text-4xl lg:text-[42px] dark:text-white">
+            Frequently Asked{' '}
+            <span className="font-serif italic font-normal text-[1.1em] tracking-normal text-[#0066FF] dark:text-blue-400">
+              Questions
+            </span>
           </h2>
           <p className="mt-4 text-base text-slate-600 dark:text-slate-300">
             Everything you need to know about OlaiBooks Offline POS, 15-day trial, pricing, and Setting Cloud sync.
@@ -63,13 +66,13 @@ export function FaqSection() {
             return (
               <div
                 key={index}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden transition-colors dark:border-slate-800 dark:bg-slate-800/40"
+                className="ob-liquid-card rounded-2xl overflow-hidden"
               >
                 <button
                   onClick={() => setOpenIndex(isOpen ? null : index)}
-                  className="flex w-full items-center justify-between p-5 text-left font-bold text-slate-900 hover:text-blue-600 transition-colors dark:text-white"
+                  className="flex w-full items-center justify-between gap-4 p-5 text-left font-bold text-slate-900 hover:text-[#0066FF] transition-colors cursor-pointer dark:text-white"
                 >
-                  <span className="text-base">{faq.question}</span>
+                  <span className="text-sm sm:text-base">{faq.question}</span>
                   <ChevronDown
                     className={`h-5 w-5 text-slate-500 transition-transform duration-200 ${isOpen ? 'rotate-180 text-blue-600' : ''
                       }`}

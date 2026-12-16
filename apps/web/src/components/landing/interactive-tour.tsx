@@ -2,19 +2,13 @@
 
 import * as React from 'react';
 import {
-  FileText,
-  Users,
-  Mic,
-  Zap,
   ArrowRight,
   CheckCircle2,
   Sparkles,
-  Layers,
-  TrendingUp,
-  ShieldCheck,
-  LayoutGrid,
-  CreditCard,
-  Clock,
+  Pause,
+  Play,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import Link from 'next/link';
 import { TourCardIllustration } from '@/components/illustrations/landing-illustrations';
@@ -169,154 +163,210 @@ const FEATURE_CARDS: FeatureCardData[] = [
 ];
 
 export function InteractiveTour() {
-  const [highlightedCard, setHighlightedCard] = React.useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = React.useState(0);
+  const [autoPlay, setAutoPlay] = React.useState(true);
+
+  React.useEffect(() => {
+    if (!autoPlay) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % FEATURE_CARDS.length);
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, [autoPlay]);
+
+  const activeCard = FEATURE_CARDS[activeIndex] || FEATURE_CARDS[0];
+  const selectTab = (idx: number) => {
+    setActiveIndex(idx);
+    setAutoPlay(false);
+  };
 
   return (
     <section
       id="interactive-tour"
-      className="py-20 sm:py-24 bg-gradient-to-b from-white via-slate-50 to-white dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 border-t border-slate-200/80 dark:border-slate-800"
+      className="py-16 sm:py-24 bg-white dark:bg-slate-950 border-t border-slate-200/80 dark:border-slate-800"
     >
-      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
-        {/* Section Header */}
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50/90 px-3.5 py-1 text-xs font-bold text-blue-700 shadow-xs dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">
-            <Sparkles className="h-3.5 w-3.5 text-blue-600 animate-pulse" />
-            <span>ALL-IN-ONE BUSINESS FREEDOM</span>
+      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-14">
+        {/* Section Header (Microsoft Word Screenshot 2 Style) */}
+        <div className="max-w-3xl">
+          <div className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+            <Sparkles className="h-3.5 w-3.5 text-[#0066FF]" />
+            <span>How OlaiBooks Works</span>
           </div>
 
-          <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl dark:text-white">
-            Four Ways OlaiBooks Gives You{' '}
-            <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
-              Speed &amp; Peace of Mind
+          <h2 className="mt-2.5 text-3xl font-extrabold tracking-[-0.02em] text-slate-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12] dark:text-white">
+            Get the most out of every{' '}
+            <span className="font-serif italic font-normal text-[1.12em] tracking-normal text-[#0066FF] dark:text-blue-400">
+              bill &amp; shift
             </span>
           </h2>
 
-          <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
-            No accounting headaches, no awkward payment reminders, and no lost receipts. Here is how your daily business workflow transforms into an effortless, fast experience.
+          <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+            No accounting headaches, no awkward payment reminders, and no lost receipts. Click any workflow below to inspect how OlaiBooks keeps your counter effortless.
           </p>
+        </div>
 
-          {/* Quick Filter / Highlight Pills */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => setHighlightedCard(null)}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                highlightedCard === null
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
-              }`}
-            >
-              Show All 4 Features
-            </button>
-            {FEATURE_CARDS.map((card) => {
-              const isSelected = highlightedCard === card.id;
+        {/* Top Pill Selector (Microsoft 365–Style Filter Pills) */}
+        <div className="mt-7 flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {FEATURE_CARDS.map((card, idx) => {
+            const isSelected = idx === activeIndex;
+            const shortTabTitle =
+              card.id === 'invoicing' ? 'Instant UPI Billing'
+                : card.id === 'copilot' ? 'Store Presets'
+                : card.id === 'audit' ? 'Tax & GSTR Audit'
+                : 'Real-Time Profit';
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => selectTab(idx)}
+                className={`rounded-full px-4 sm:px-5 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-slate-950 text-white shadow-sm dark:bg-[#0066FF]'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {shortTabTitle}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setAutoPlay((v) => !v)}
+            aria-label={autoPlay ? 'Pause auto tour' : 'Play auto tour'}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            {autoPlay ? <Pause className="h-3.5 w-3.5 text-[#0066FF]" /> : <Play className="h-3.5 w-3.5 text-[#0066FF]" />}
+            <span>{autoPlay ? 'Auto' : 'Paused'}</span>
+          </button>
+        </div>
+
+        {/* Microsoft Word Split: Left Vertical Accordion + Right Elevated Pastel Stage */}
+        <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Left Accordion Stack with Blue Vertical Accent Indicator */}
+          <div className="lg:col-span-5 divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+            {FEATURE_CARDS.map((card, idx) => {
+              const isOpen = idx === activeIndex;
               return (
-                <button
+                <div
                   key={card.id}
-                  type="button"
-                  onClick={() => setHighlightedCard(isSelected ? null : card.id)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                  className={`relative transition-colors ${
+                    isOpen ? 'bg-blue-50/35 dark:bg-blue-950/15' : 'bg-transparent'
                   }`}
                 >
-                  {card.title.split(' ')[0]} {card.title.split(' ')[1]}
-                </button>
+                  {/* Vertical Blue Accent Bar */}
+                  <span
+                    className={`pointer-events-none absolute left-0 top-3 bottom-3 w-[3px] rounded-full transition-all duration-300 ${
+                      isOpen ? 'bg-[#0066FF] opacity-100' : 'bg-transparent opacity-0'
+                    }`}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => selectTab(idx)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center justify-between gap-4 py-4 sm:py-5 pl-4 pr-3 text-left cursor-pointer"
+                  >
+                    <div>
+                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                        {card.category}
+                      </span>
+                      <span className="mt-0.5 block text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                        {card.title}
+                      </span>
+                    </div>
+                    {isOpen ? (
+                      <ChevronUp className="h-5 w-5 text-[#0066FF] flex-shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-5 w-5 text-slate-400 flex-shrink-0" />
+                    )}
+                  </button>
+
+                  {isOpen && (
+                    <div key={card.id} className="ob-fade-slide pl-4 pr-3 pb-5 space-y-3.5">
+                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {card.humanStory}
+                      </p>
+
+                      <div className="space-y-2">
+                        {card.benefits.map((benefit, bIdx) => (
+                          <div key={bIdx} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-500 flex-shrink-0 mt-0.5" />
+                            <span>{benefit}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <Link
+                          href={card.ctaHref}
+                          className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0066FF] underline decoration-blue-400/70 underline-offset-4 hover:text-blue-700 dark:text-blue-400"
+                        >
+                          <span>{card.ctaText}</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </Link>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 border border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          {card.metrics.stat} · {card.metrics.label}
+                        </span>
+                      </div>
+
+                      {autoPlay && (
+                        <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+                          <div className="ob-progress-fill h-full rounded-full bg-[#0066FF]" />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
-        </div>
 
-        {/* 4-Card Bento Gallery: ALL 4 Custom PNG Illustrations Showcased Simultaneously */}
-        <div className="mt-14 grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
-          {FEATURE_CARDS.map((card) => {
-            const isFaded = highlightedCard !== null && highlightedCard !== card.id;
-            const isTargeted = highlightedCard === card.id;
+          {/* Right Animated Liquid 3D Pastel Stage */}
+          <div className="lg:col-span-7">
+            <div
+              key={activeCard.id}
+              className="ob-fade-slide ob-liquid-stage relative rounded-3xl p-5 sm:p-8 lg:p-10 min-h-[340px] sm:min-h-[420px] flex flex-col justify-between overflow-hidden"
+            >
+              <div className="ob-hero-glow pointer-events-none absolute -top-14 -right-14 h-56 w-56 rounded-full bg-blue-500/15 blur-3xl" />
+              <div className="ob-pos-float-delay pointer-events-none absolute -bottom-14 -left-14 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
 
-            return (
-              <div
-                key={card.id}
-                className={`group relative rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-lg hover:shadow-2xl transition-all duration-300 flex flex-col justify-between dark:border-slate-800 dark:bg-slate-900 ${
-                  card.themeColor.border
-                } ${card.themeColor.glow} ${
-                  isFaded ? 'opacity-40 scale-[0.98]' : 'opacity-100'
-                } ${isTargeted ? 'ring-2 ring-blue-500 shadow-blue-500/20 scale-[1.01]' : ''}`}
-              >
-                {/* Card Top: Category Badge & Stat */}
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider ${card.themeColor.badgeBg} ${card.themeColor.badgeText}`}
-                    >
-                      {card.category}
-                    </span>
-                    <div className="text-right">
-                      <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                        {card.metrics.stat}
-                      </span>
-                      <p className="text-[10px] text-slate-500 font-semibold">{card.metrics.label}</p>
-                    </div>
-                  </div>
-
-                  {/* Card Title & Story */}
-                  <h3 className="mt-4 text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-tight">
-                    {card.title}
-                  </h3>
-                  <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {card.humanStory}
-                  </p>
+              {/* Top Live Status Pills */}
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white/95 px-3 py-1.5 text-[11px] font-bold text-slate-800 shadow-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{activeCard.statusPill.activeText}</span>
                 </div>
-
-                {/* Card Middle: Dedicated Clean Illustration Display Container */}
-                <div className="my-6 rounded-2xl bg-gradient-to-b from-slate-50 via-slate-50/50 to-white dark:from-slate-800/60 dark:to-slate-900 border border-slate-200/70 dark:border-slate-800 p-5 sm:p-7 flex items-center justify-center relative overflow-hidden group-hover:border-blue-300 transition-colors">
-                  {/* Subtle soft backdrop radial glow */}
-                  <div className="absolute inset-0 bg-blue-500/5 blur-xl rounded-full pointer-events-none" />
-
-                  <div className="relative z-10 w-full flex items-center justify-center group-hover:scale-[1.03] transition-transform duration-300">
-                    <TourCardIllustration cardId={card.id} />
-                  </div>
-                </div>
-
-                {/* Card Bottom: Benefits Checklist, Live Status Pill & CTA */}
-                <div className="space-y-4 pt-2">
-                  {/* Checklist */}
-                  <div className="space-y-2">
-                    {card.benefits.map((benefit, bIdx) => (
-                      <div key={bIdx} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 flex-shrink-0 mt-0.5" />
-                        <span>{benefit}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Status Indicator Pill */}
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs dark:bg-slate-800/50 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {card.statusPill.activeText}
-                      </span>
-                    </div>
-                    <span className="font-semibold text-blue-600 dark:text-blue-400 text-[11px]">
-                      {card.statusPill.subText}
-                    </span>
-                  </div>
-
-                  {/* Action Link Button */}
-                  <div className="pt-1">
-                    <Link
-                      href={card.ctaHref}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700 active:scale-95 transition-all"
-                    >
-                      <span>{card.ctaText}</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  </div>
-                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0066FF] px-3 py-1 text-[11px] font-bold text-white shadow-xs">
+                  {activeCard.statusPill.subText}
+                </span>
               </div>
-            );
-          })}
+
+              {/* Main 3D Studio Artwork Stage */}
+              <div className="relative z-10 my-5 overflow-hidden rounded-2xl border border-white/90 bg-white shadow-md dark:border-slate-800 dark:bg-slate-950/70">
+                <TourCardIllustration cardId={activeCard.id} />
+              </div>
+
+              {/* Bottom Metric & Quick CTA Footer */}
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#0066FF] border border-blue-100 shadow-xs dark:bg-slate-900 dark:border-slate-800 dark:text-blue-400">
+                    {activeCard.metrics.stat}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {activeCard.metrics.label}
+                  </span>
+                </div>
+                <Link
+                  href={activeCard.ctaHref}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0066FF] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
+                >
+                  <span>{activeCard.ctaText}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
