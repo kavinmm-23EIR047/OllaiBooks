@@ -736,3 +736,150 @@ export function VoiceAgentAppAnimatedShowcase({ className = 'w-full h-auto' }: {
   );
 }
 
+// 7. Four Interactive Tour Card Graphics (zero external PNG assets, crisp animated SVG)
+export function TourCardIllustration({ cardId }: { cardId: string }) {
+  if (cardId === 'invoicing') {
+    return (
+      <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="Indian GST Tax Invoice with Paid Verification Stamp">
+        <rect x="28" y="14" width="230" height="192" rx="14" fill="#FFFFFF" stroke="#BFDBFE" strokeWidth="1.5" />
+        <rect x="44" y="28" width="108" height="10" rx="5" fill="#1E293B" />
+        <rect x="44" y="44" width="76" height="6" rx="3" fill="#94A3B8" />
+        <line x1="44" y1="62" x2="242" y2="62" stroke="#E2E8F0" strokeWidth="1.2" />
+        <rect x="44" y="74" width="118" height="7" rx="3.5" fill="#475569" />
+        <rect x="194" y="74" width="48" height="7" rx="3.5" fill="#0F172A" />
+        <rect x="44" y="92" width="96" height="7" rx="3.5" fill="#64748B" />
+        <rect x="194" y="92" width="48" height="7" rx="3.5" fill="#0F172A" />
+        <rect x="44" y="110" width="84" height="6" rx="3" fill="#94A3B8" />
+        <rect x="194" y="110" width="48" height="6" rx="3" fill="#64748B" />
+        <line x1="44" y1="128" x2="242" y2="128" stroke="#E2E8F0" strokeWidth="1.2" strokeDasharray="4 3" />
+        <text x="44" y="150" fill="#64748B" fontSize="9.5" fontWeight="700" fontFamily="sans-serif">TOTAL AMOUNT</text>
+        <text x="44" y="172" fill="#0066FF" fontSize="20" fontWeight="900" fontFamily="sans-serif">₹1,480.00</text>
+        <text x="44" y="188" fill="#10B981" fontSize="8.5" fontWeight="700" fontFamily="sans-serif">CGST + SGST Included · INV-1082</text>
+
+        <g className="ob-pos-float">
+          <rect x="234" y="28" width="98" height="104" rx="12" fill="#EFF6FF" stroke="#3B82F6" strokeWidth="1.5" />
+          <rect x="255" y="42" width="56" height="56" rx="6" fill="#FFFFFF" stroke="#CBD5E1" />
+          <rect x="263" y="50" width="14" height="14" rx="2" fill="#0F172A" />
+          <rect x="289" y="50" width="14" height="14" rx="2" fill="#0F172A" />
+          <rect x="263" y="76" width="14" height="14" rx="2" fill="#0F172A" />
+          <rect x="282" y="69" width="8" height="8" rx="1.5" fill="#0066FF" />
+          <rect x="291" y="79" width="12" height="11" rx="2" fill="#0066FF" />
+          <text x="283" y="116" fill="#1D4ED8" fontSize="9.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">SCAN UPI QR</text>
+        </g>
+
+        <g transform="rotate(-8 265 168)" className="ob-pos-float-delay">
+          <rect x="210" y="144" width="118" height="44" rx="10" fill="#ECFDF5" stroke="#10B981" strokeWidth="2.5" />
+          <circle cx="232" cy="166" r="10" fill="#10B981" />
+          <path d="m227 166 3.5 3.5 6.5-6.5" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <text x="249" y="170" fill="#047857" fontSize="14" fontWeight="900" fontFamily="sans-serif">PAID</text>
+        </g>
+      </svg>
+    );
+  }
+
+  if (cardId === 'copilot') {
+    return (
+      <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="OlaiBooks Custom Business Store Presets">
+        <rect x="22" y="18" width="316" height="184" rx="14" fill="#FFFFFF" stroke="#A7F3D0" strokeWidth="1.5" />
+        <rect x="38" y="34" width="148" height="10" rx="5" fill="#065F46" />
+        <text x="38" y="60" fill="#64748B" fontSize="9" fontWeight="700" fontFamily="sans-serif">STORE PRESET CUSTOMIZER</text>
+
+        <g className="ob-pos-float">
+          <rect x="38" y="72" width="134" height="52" rx="10" fill="#ECFDF5" stroke="#10B981" strokeWidth="1.5" />
+          <circle cx="58" cy="98" r="10" fill="#10B981" />
+          <text x="58" y="102" fill="#FFFFFF" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">B</text>
+          <text x="76" y="94" fill="#064E3B" fontSize="10.5" fontWeight="800" fontFamily="sans-serif">Bakery &amp; Cakes</text>
+          <text x="76" y="110" fill="#047857" fontSize="8.5" fontWeight="600" fontFamily="sans-serif">KOT · Preorders ON</text>
+        </g>
+
+        <g className="ob-pos-float-delay">
+          <rect x="188" y="72" width="134" height="52" rx="10" fill="#EFF6FF" stroke="#3B82F6" strokeWidth="1.5" />
+          <circle cx="208" cy="98" r="10" fill="#0066FF" />
+          <text x="208" y="102" fill="#FFFFFF" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">Q</text>
+          <text x="226" y="94" fill="#1E3A8A" fontSize="10.5" fontWeight="800" fontFamily="sans-serif">Boutique Studio</text>
+          <text x="226" y="110" fill="#1D4ED8" fontSize="8.5" fontWeight="600" fontFamily="sans-serif">Trial Date · Fittings</text>
+        </g>
+
+        <rect x="38" y="138" width="284" height="48" rx="10" fill="#F8FAFC" stroke="#E2E8F0" />
+        <text x="52" y="157" fill="#334155" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">Active Modules Controlled via Admin</text>
+        <rect x="52" y="165" width="54" height="14" rx="7" fill="#10B981" />
+        <text x="79" y="175" fill="#FFFFFF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Billing ON</text>
+        <rect x="112" y="165" width="66" height="14" rx="7" fill="#0066FF" />
+        <text x="145" y="175" fill="#FFFFFF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Web Orders ON</text>
+        <rect x="184" y="165" width="58" height="14" rx="7" fill="#6366F1" />
+        <text x="213" y="175" fill="#FFFFFF" fontSize="7.5" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">Stock ON</text>
+        <rect x="248" y="165" width="60" height="14" rx="7" fill="#E2E8F0" />
+        <text x="278" y="175" fill="#64748B" fontSize="7.5" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Tables OFF</text>
+      </svg>
+    );
+  }
+
+  if (cardId === 'audit') {
+    return (
+      <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="Balance Sheet and Financial Audit Clipboard">
+        <rect x="36" y="20" width="212" height="184" rx="14" fill="#FFFFFF" stroke="#FCD34D" strokeWidth="1.5" />
+        <rect x="108" y="10" width="68" height="18" rx="6" fill="#F59E0B" />
+        <text x="142" y="22" fill="#FFFFFF" fontSize="8.5" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">GSTR AUDIT</text>
+        <text x="54" y="48" fill="#0F172A" fontSize="11.5" fontWeight="900" fontFamily="sans-serif">Rule 46 Tax Register</text>
+        <text x="54" y="63" fill="#64748B" fontSize="8.5" fontFamily="sans-serif">Tamper-evident hash chain verified</text>
+
+        {[
+          { y: 80, label: 'CGST @ 2.5%', val: '₹12,450' },
+          { y: 108, label: 'SGST @ 2.5%', val: '₹12,450' },
+          { y: 136, label: 'IGST Exports', val: '₹8,190' },
+        ].map((row) => (
+          <g key={row.label}>
+            <rect x="52" y={row.y} width="180" height="22" rx="6" fill="#FFFBEB" stroke="#FDE68A" />
+            <circle cx="66" cy={row.y + 11} r="5" fill="#10B981" />
+            <text x="78" y={row.y + 14} fill="#334155" fontSize="9" fontWeight="700" fontFamily="sans-serif">{row.label}</text>
+            <text x="222" y={row.y + 14} fill="#0F172A" fontSize="9" fontWeight="800" textAnchor="end" fontFamily="sans-serif">{row.val}</text>
+          </g>
+        ))}
+
+        <text x="54" y="182" fill="#B45309" fontSize="9" fontWeight="800" fontFamily="sans-serif">✓ 0 Missing Serials · Ready for CA</text>
+
+        <g className="ob-pos-float">
+          <rect x="226" y="114" width="108" height="72" rx="12" fill="#0F172A" stroke="#F59E0B" strokeWidth="1.5" />
+          <text x="280" y="138" fill="#FBBF24" fontSize="18" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">100%</text>
+          <text x="280" y="154" fill="#F8FAFC" fontSize="9" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Tax Accuracy</text>
+          <text x="280" y="170" fill="#94A3B8" fontSize="8" textAnchor="middle" fontFamily="sans-serif">Excel &amp; A4 PDF</text>
+        </g>
+      </svg>
+    );
+  }
+
+  // analytics (Real-time Financial Calculator and Analytics Tape)
+  return (
+    <svg viewBox="0 0 360 220" className="relative z-10 w-full max-w-[320px] h-52 sm:h-56 drop-shadow-md" fill="none" role="img" aria-label="Real-time Financial Calculator and Analytics Tape">
+      <rect x="24" y="16" width="312" height="188" rx="14" fill="#FFFFFF" stroke="#DDD6FE" strokeWidth="1.5" />
+      <text x="42" y="40" fill="#6D28D9" fontSize="9.5" fontWeight="800" fontFamily="sans-serif">DAILY PROFIT &amp; CASH FLOW</text>
+      <text x="42" y="64" fill="#0F172A" fontSize="22" fontWeight="900" fontFamily="sans-serif">₹42,890</text>
+      <rect x="148" y="47" width="66" height="18" rx="9" fill="#ECFDF5" stroke="#A7F3D0" />
+      <text x="181" y="59" fill="#047857" fontSize="9" fontWeight="800" textAnchor="middle" fontFamily="sans-serif">+24.6%</text>
+
+      {/* Animated Bar Chart */}
+      {[
+        { x: 48, h: 42, c: '#C4B5FD', day: 'Mon' },
+        { x: 84, h: 58, c: '#A78BFA', day: 'Tue' },
+        { x: 120, h: 48, c: '#C4B5FD', day: 'Wed' },
+        { x: 156, h: 74, c: '#8B5CF6', day: 'Thu' },
+        { x: 192, h: 64, c: '#A78BFA', day: 'Fri' },
+        { x: 228, h: 92, c: '#0066FF', day: 'Sat' },
+        { x: 264, h: 102, c: '#10B981', day: 'Today' },
+      ].map((b) => (
+        <g key={b.day}>
+          <rect x={b.x} y={176 - b.h} width="24" height={b.h} rx="6" fill={b.c} />
+          <text x={b.x + 12} y="192" fill="#64748B" fontSize="8" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">{b.day}</text>
+        </g>
+      ))}
+
+      <g className="ob-pos-float">
+        <rect x="220" y="24" width="104" height="44" rx="10" fill="#4C1D95" />
+        <text x="232" y="42" fill="#DDD6FE" fontSize="8" fontWeight="700" fontFamily="sans-serif">NET MARGIN</text>
+        <text x="232" y="58" fill="#FFFFFF" fontSize="13" fontWeight="900" fontFamily="sans-serif">₹14,960</text>
+      </g>
+    </svg>
+  );
+}
+
+

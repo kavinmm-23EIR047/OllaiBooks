@@ -17,13 +17,13 @@ import {
   Clock,
 } from 'lucide-react';
 import Link from 'next/link';
+import { TourCardIllustration } from '@/components/illustrations/landing-illustrations';
 
 interface FeatureCardData {
   id: string;
   category: string;
   title: string;
   humanStory: string;
-  imageSrc: string;
   imageAlt: string;
   themeColor: {
     badgeBg: string;
@@ -52,7 +52,6 @@ const FEATURE_CARDS: FeatureCardData[] = [
     title: 'Get Paid 3x Faster Directly via UPI',
     humanStory:
       'Send clean, professional GST invoices directly over WhatsApp or Email. Customers tap once to pay with PhonePe, Google Pay, or Paytm — and money settles immediately into your bank account with a verified paid receipt.',
-    imageSrc: '/illustrations/invoice-paid-stamp.png',
     imageAlt: 'Indian GST Tax Invoice with Paid Verification Stamp',
     themeColor: {
       badgeBg: 'bg-blue-100 dark:bg-blue-950',
@@ -83,7 +82,6 @@ const FEATURE_CARDS: FeatureCardData[] = [
     title: 'Tailored POS for Bakeries, Boutiques & Restaurants',
     humanStory:
       'Every shop bills differently. From OlaiBooks Admin, switch presets in seconds — enable KOT & Tables for cafes, measurement notes & trial dates for boutiques, or barcode retail for supermarkets.',
-    imageSrc: '/illustrations/hero-ai-robot-mascot.png',
     imageAlt: 'OlaiBooks Custom Business Store Presets',
     themeColor: {
       badgeBg: 'bg-emerald-100 dark:bg-emerald-950',
@@ -114,7 +112,6 @@ const FEATURE_CARDS: FeatureCardData[] = [
     title: 'Zero Month-End Stress & 100% Tax Peace of Mind',
     humanStory:
       'Say goodbye to crumpled paper receipts and late-night panic before tax filing deadlines. Every sale, expense, and tax calculation is neatly matched, giving your accountant a pristine, audit-ready balance sheet in one click.',
-    imageSrc: '/illustrations/balance-audit-clipboard.png',
     imageAlt: 'Balance Sheet and Financial Audit Clipboard',
     themeColor: {
       badgeBg: 'bg-amber-100 dark:bg-amber-950',
@@ -145,7 +142,6 @@ const FEATURE_CARDS: FeatureCardData[] = [
     title: 'Know Your Real Daily Profits at a Single Glance',
     humanStory:
       'See exactly how much revenue came in today, what customer payments are pending, and which products are making you the most profit. Crystal-clear numbers that anyone can understand without confusing accounting spreadsheets.',
-    imageSrc: '/illustrations/finance-analytics-calc.png',
     imageAlt: 'Real-time Financial Calculator and Analytics Tape',
     themeColor: {
       badgeBg: 'bg-purple-100 dark:bg-purple-950',
@@ -277,11 +273,9 @@ export function InteractiveTour() {
                   {/* Subtle soft backdrop radial glow */}
                   <div className="absolute inset-0 bg-blue-500/5 blur-xl rounded-full pointer-events-none" />
 
-                  <img
-                    src={card.imageSrc}
-                    alt={card.imageAlt}
-                    className="relative z-10 w-full max-w-[280px] sm:max-w-xs h-52 sm:h-60 object-contain drop-shadow-md group-hover:scale-105 transition-transform duration-300"
-                  />
+                  <div className="relative z-10 w-full flex items-center justify-center group-hover:scale-[1.03] transition-transform duration-300">
+                    <TourCardIllustration cardId={card.id} />
+                  </div>
                 </div>
 
                 {/* Card Bottom: Benefits Checklist, Live Status Pill & CTA */}
