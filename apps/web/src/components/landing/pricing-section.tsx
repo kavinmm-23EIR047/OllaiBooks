@@ -12,7 +12,7 @@ export function PricingSection() {
       icon: CalendarClock,
       price: '₹0',
       priceSuffix: 'for first 15 days',
-      subNote: 'Then ₹7,000 one-time Offline POS + ₹1,200/month maintenance',
+      subNote: 'Then ₹8,000 one-time Offline POS + ₹1,200/month maintenance',
       description: 'Test OlaiBooks Offline POS at your billing counter with zero upfront payment.',
       features: [
         'Full Offline POS access for 15 days (Windows, Android & Web)',
@@ -31,12 +31,12 @@ export function PricingSection() {
       name: 'Offline POS + Monthly Maintenance',
       badge: 'COMPLETE STORE SETUP · TRANSPARENT PRICING',
       icon: Wrench,
-      price: '₹7,000',
+      price: '₹8,000',
       priceSuffix: 'one-time setup',
       subNote: '+ ₹1,200 / month maintenance (starts after your 15-day free trial)',
       description: 'Own your offline billing setup with ongoing updates, cloud sync support, and remote assistance.',
       features: [
-        '₹7,000 one-time Offline POS software & store counter setup',
+        '₹8,000 one-time Offline POS software & store counter setup',
         '₹1,200 / month maintenance & continuous app updates',
         'Unlimited local bills — works smoothly even without internet',
         'Connect your own website orders securely (API, WooCommerce, Shopify)',
@@ -62,7 +62,7 @@ export function PricingSection() {
             Start Free for 15 Days. Clear Setup &amp; Maintenance Pricing.
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300">
-            First 15 days completely free · Offline POS license ₹7,000 one-time · ₹1,200/month maintenance after trial.
+            First 15 days completely free · Offline POS license ₹8,000 one-time · ₹1,200/month maintenance after trial.
           </p>
         </div>
 
@@ -139,7 +139,7 @@ export function PricingSection() {
 
         <div className="mt-12 flex items-center justify-center gap-2 text-xs text-slate-500 text-center">
           <ShieldCheck className="h-4 w-4 text-emerald-600 flex-shrink-0" />
-          <span>First 15 days free · ₹7,000 Offline POS one-time setup · ₹1,200/month maintenance afterwards</span>
+          <span>First 15 days free · ₹8,000 Offline POS one-time setup · ₹1,200/month maintenance afterwards</span>
         </div>
       </div>
     </section>

@@ -216,8 +216,8 @@ export class AdminBridgeController {
       where: { code: 'STARTER' },
       create: {
         code: 'STARTER',
-        name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
-        description: '₹7,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
+        name: 'Offline POS (₹8,000 Setup + ₹1,200/mo)',
+        description: '₹8,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
         tier: 'STARTER',
         priceMonthly: 1200,
         priceAnnual: 14400,
@@ -227,8 +227,8 @@ export class AdminBridgeController {
         isActive: true,
       },
       update: {
-        name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
-        description: '₹7,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
+        name: 'Offline POS (₹8,000 Setup + ₹1,200/mo)',
+        description: '₹8,000 one-time Offline POS license + ₹1,200/month maintenance · 15-day free trial',
         priceMonthly: 1200,
         priceAnnual: 14400,
         isActive: true,

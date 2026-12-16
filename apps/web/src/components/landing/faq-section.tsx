@@ -10,7 +10,7 @@ export function FaqSection() {
     {
       question: 'How does OlaiBooks Offline POS pricing work?',
       answer:
-        'You start with a completely free 15-day trial with no credit card required. After the trial, the Offline POS setup & license is ₹7,000 one-time, plus ₹1,200 per month for ongoing maintenance, software updates, and cloud backup support.',
+        'You start with a completely free 15-day trial with no credit card required. After the trial, the Offline POS setup & license is ₹8,000 one-time, plus ₹1,200 per month for ongoing maintenance, software updates, and cloud backup support.',
     },
     {
       question: 'How fast does OlaiBooks generate and send an invoice?',
@@ -35,7 +35,7 @@ export function FaqSection() {
     {
       question: 'Can I test OlaiBooks before paying?',
       answer:
-        'Absolutely. Your first 15 days are completely free with no credit card required. Try billing, thermal/A4 GST receipts, stock tracking, and Setting Cloud Postgres backup before choosing the ₹7,000 setup + ₹1,200/month maintenance plan.',
+        'Absolutely. Your first 15 days are completely free with no credit card required. Try billing, thermal/A4 GST receipts, stock tracking, and Setting Cloud Postgres backup before choosing the ₹8,000 setup + ₹1,200/month maintenance plan.',
     },
   ];
 

@@ -129,7 +129,7 @@ export function VelocitySection() {
                         START WITHOUT UPFRONT PAYMENT
                       </span>
                       <p className="text-xl sm:text-2xl font-black mt-1">
-                        15-Day Free Trial · ₹7,000 POS Setup · ₹1,200/mo
+                        15-Day Free Trial · ₹8,000 POS Setup · ₹1,200/mo
                       </p>
                       <p className="text-xs text-blue-100 mt-1">
                         Test on Windows, Android APK, and Web before paying anything.

@@ -574,7 +574,7 @@ export function HeroSection() {
               Open Web Offline POS →
             </Link>
             <a href="#pricing" className="hover:text-blue-600 transition-colors">
-              ₹7,000 Setup + ₹1,200/mo Pricing
+              ₹8,000 Setup + ₹1,200/mo Pricing
             </a>
             <a href="#interactive-tour" className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors">
               <Play className="h-3 w-3 text-blue-600 fill-blue-600" />
@@ -615,7 +615,7 @@ export function HeroSection() {
             <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">Free Full-Feature Trial</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-2xl sm:text-3xl font-extrabold text-emerald-600">₹7,000</p>
+            <p className="text-2xl sm:text-3xl font-extrabold text-emerald-600">₹8,000</p>
             <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">One-Time Offline POS License</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-center shadow-xs hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900">
@@ -635,7 +635,7 @@ export function HeroSection() {
           {[0, 1].map((dup) => (
             <div key={dup} className="flex items-center gap-8 px-4">
               <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400"><span className="h-2 w-2 rounded-full bg-blue-600" /> 15-Day Free Trial</span>
-              <span>Offline POS · ₹7,000 One-Time + ₹1,200/mo</span>
+              <span>Offline POS · ₹8,000 One-Time + ₹1,200/mo</span>
               <span className="text-emerald-700 dark:text-emerald-400">Works 100% Without Internet</span>
               <span>Bakery · Boutique · Restaurant · Salon · Grocery</span>
               <span>April 1 FY Bill Reset or Continuous</span>

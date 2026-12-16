@@ -34,7 +34,7 @@ export function CtaBanner() {
             </h2>
 
             <p className="mt-4 text-base sm:text-lg text-blue-100 leading-relaxed max-w-2xl mx-auto">
-              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo; — From palm leaves to digital accounting. Start your 15-day free trial of OlaiBooks Offline POS, then ₹7,000 one-time setup + ₹1,200/month maintenance.
+              &ldquo;Olaiyil irundhu digital kanaku vari&rdquo; — From palm leaves to digital accounting. Start your 15-day free trial of OlaiBooks Offline POS, then ₹8,000 one-time setup + ₹1,200/month maintenance.
             </p>
 
             {/* CTAs */}

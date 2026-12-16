@@ -82,8 +82,8 @@ async function main() {
     where: { code: 'STARTER' },
     create: {
       code: 'STARTER',
-      name: 'Offline POS (₹7,000 Setup + ₹1,200/mo)',
-      description: '₹7,000 one-time Offline POS setup + ₹1,200/month maintenance · 15-day free trial',
+      name: 'Offline POS (₹8,000 Setup + ₹1,200/mo)',
+      description: '₹8,000 one-time Offline POS setup + ₹1,200/month maintenance · 15-day free trial',
       tier: 'STARTER',
       priceMonthly: 1200,
       priceAnnual: 14400,
