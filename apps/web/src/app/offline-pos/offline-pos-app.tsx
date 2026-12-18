@@ -2401,21 +2401,54 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     setCart(prev => prev.map(item => lineKeyOf(item) === key ? { ...item, lineId: item.lineId || makeId(), note: value.trim() || undefined } : item));
   };
 
-  /** Cancel (void) a bill with a reason: stock comes back, the bill stays in history, totals skip it. */
   /**
-   * Deletes a shop bill: removed from the order list and sales totals, stock
-   * returned. It is kept as a cancelled record (audit trail) so its bill
-   * number is never given to another bill.
+   * Deletes a shop bill for good: off this device now, off the cloud copy on
+   * the next sync (purge queue, so a cloud download cannot bring it back), and
+   * out of every total. To keep a bill in history, use Cancel instead.
+   * - The LATEST bill of the current financial year (a wrong bill just made):
+   *   its number goes to the next bill (delete 10 → next bill is 10).
+   * - An older bill: later numbers already exist, so its number is not reused
+   *   and the series has a gap (the user is warned first).
    */
   const deleteSale = (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
     if (!target) return;
-    if (!window.confirm(`Delete bill ${target.number} (${money(target.total)})?\n\nIt will be removed from Orders and sales totals. The bill number will not be used again.`)) return;
-    const at = new Date().toISOString();
-    setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: s.voidReason || 'Deleted', voidedAt: s.voidedAt || at, deletedAt: at, sync: 'pending' } : s));
-    recordAudit('sale.voided', `${target.number} deleted`, { ref: target.number, amount: target.total });
-    notify('success', `Bill ${target.number} deleted`, target.status === 'void' ? 'Removed from Orders.' : 'Removed from Orders and sales totals.');
+    const series = shop.billSeries || DEFAULT_BILL_SERIES;
+    const targetDate = new Date(target.date);
+    const sameFy = financialYearStart(targetDate) === financialYearStart(new Date());
+    const others = [
+      ...salesRef.current.filter(s => s.id !== saleId),
+      ...issuedBillNumbers.current.filter(n => n.number !== target.number),
+    ];
+    const numberReusable = sameFy && !Number.isNaN(targetDate.getTime()) && nextBillNumber(series, others, targetDate) === target.number;
+    const question = numberReusable
+      ? `Delete bill ${target.number} (${money(target.total)})?\n\nIt is your latest bill, so it is erased and your next bill will use number ${target.number} again.`
+      : `Delete bill ${target.number} (${money(target.total)}) permanently?\n\nLater bills already exist, so number ${target.number} cannot be used again and will be missing from your bill series. For GST, Cancel is usually better: it keeps the number in history.`;
+    if (!window.confirm(question)) return;
+    purgedSaleIdsRef.current.add(saleId);
+    savePurgedSaleIds(activeTenantId);
+    if (numberReusable) releaseBillNumber(target.number);
+    setSales(current => current.filter(s => s.id !== saleId));
+    recordAudit('sale.voided', `${target.number} deleted permanently${numberReusable ? ' (latest bill, number reused)' : ''}`, { ref: target.number, amount: target.total });
+    notify('success', `Bill ${target.number} deleted`, numberReusable
+      ? `Your next bill will be ${target.number}.${cloudActive ? ' Removed from your cloud on the next sync.' : ''}`
+      : `Removed from Orders and all totals${cloudActive ? ', and from your cloud on the next sync' : ''}.`);
   };
+
+  // One-time cleanup: bills deleted before deletes became permanent were kept as
+  // hidden "deleted" records. Clear them from this device and queue them for the cloud.
+  const legacyDeleteCleaned = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId || legacyDeleteCleaned.current === activeTenantId) return;
+    legacyDeleteCleaned.current = activeTenantId;
+    const stale = salesRef.current.filter(s => s.deletedAt).map(s => s.id);
+    if (!stale.length) return;
+    for (const id of stale) purgedSaleIdsRef.current.add(id);
+    savePurgedSaleIds(activeTenantId);
+    const staleSet = new Set(stale);
+    setSales(current => current.filter(s => !staleSet.has(s.id)));
+    recordAudit('settings.updated', `Cleared ${stale.length} previously deleted bill record(s) from this device`);
+  }, [ready, loadedTenantId, activeTenantId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Deletes an imported or synced website order (and removes synced orders on the server). */
   const deleteWebsiteOrder = React.useCallback(async (orderId: string, label: string, totalAmount?: number): Promise<boolean> => {
