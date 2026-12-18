@@ -1718,6 +1718,20 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     });
   }, [activeProducts, category, query, hiddenCategorySet]);
 
+  /** Items per category for the category sidebar badges ('all items' = every visible item). */
+  const categoryCounts = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    let all = 0;
+    for (const p of activeProducts) {
+      const catLower = String(p.category || '').trim().toLowerCase();
+      if (hiddenCategorySet.has(catLower)) continue;
+      all += 1;
+      counts.set(catLower, (counts.get(catLower) || 0) + 1);
+    }
+    counts.set('all items', all);
+    return counts;
+  }, [activeProducts, hiddenCategorySet]);
+
   const [nativeModalOpen, setNativeModalOpen] = React.useState(false);
   const [activePlatformTab, setActivePlatformTab] = React.useState<'android' | 'windows' | 'mac' | 'ios'>('android');
   const [nativeDownloads, setNativeDownloads] = React.useState<{
@@ -5102,20 +5116,28 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   </div>
                 </div>
 
-                {/* Category Filter Pills with Icons */}
-                <div className="pos-categories">
-                  {categories.map(c => (
-                    <button
-                      key={c}
-                      className={category === c ? 'selected' : ''}
-                      onClick={() => setCategory(c)}
-                    >
-                      {getCategoryIcon(c)}
-                      <span>{c}</span>
-                    </button>
-                  ))}
-                </div>
+                {/* Category sidebar (wide screens) / pill strip (narrow) + items */}
+                <div className="pos-catalog-workspace">
+                <nav className="pos-categories" aria-label="Categories">
+                  <div className="pos-categories-head">Categories</div>
+                  <div className="pos-categories-list">
+                    {categories.map(c => (
+                      <button
+                        key={c}
+                        type="button"
+                        className={category === c ? 'selected' : ''}
+                        aria-pressed={category === c}
+                        onClick={() => setCategory(c)}
+                      >
+                        {getCategoryIcon(c)}
+                        <span>{c}</span>
+                        <i className="pos-cat-count">{categoryCounts.get(c.toLowerCase()) || 0}</i>
+                      </button>
+                    ))}
+                  </div>
+                </nav>
 
+                <div className="pos-catalog-items">
                 {/* Product Grid with Icons & Petpooja inline qty controls */}
                 <div className="pos-product-grid">
                   {filteredProducts.map(p => {
@@ -5177,6 +5199,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                     </div>
                   </div>
                 )}
+                </div>
+                </div>
 
               </section>
 
