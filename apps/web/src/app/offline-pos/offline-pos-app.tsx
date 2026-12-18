@@ -2045,9 +2045,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   );
   const scopedWebsiteCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'website').length, [scopedOrderBook]);
   const scopedShopCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'shop').length, [scopedOrderBook]);
+  // Typing stays instant: the 16k-order filter follows the search box in the background.
+  const deferredOrderSearch = React.useDeferredValue(orderSearch);
   const visibleOrderBook = React.useMemo(
-    () => filterOrderBook(orderBook, { tab: orderBookTab, query: orderSearch, dateScope: orderDateScope }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
-    [orderBook, orderBookTab, orderSearch, orderDateScope],
+    () => filterOrderBook(orderBook, { tab: orderBookTab, query: deferredOrderSearch, dateScope: orderDateScope }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
+    [orderBook, orderBookTab, deferredOrderSearch, orderDateScope],
   );
   const ORDERS_PAGE_SIZE = 50;
   const [orderPage, setOrderPage] = React.useState(0);

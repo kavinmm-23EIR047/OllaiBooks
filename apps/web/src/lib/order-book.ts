@@ -21,6 +21,8 @@ export type OrderBookEntry = {
   linkedWebsiteOrder?: any;
 };
 
+const NUMERIC_COLLATOR = new Intl.Collator(undefined, { numeric: true });
+
 function toDateNumber(value: unknown) {
   const timestamp = new Date(String(value || '')).getTime();
   return Number.isFinite(timestamp) ? timestamp : 0;
@@ -90,12 +92,15 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
   }
 
   // Oldest first for numbering; ties keep a fixed order so numbers never jump.
-  const chronological = Array.from(entries.values()).sort((a, b) =>
-    toDateNumber(a.date) - toDateNumber(b.date)
-    || a.source.localeCompare(b.source)
-    || a.orderNumber.localeCompare(b.orderNumber, undefined, { numeric: true })
-    || a.id.localeCompare(b.id));
-  return chronological.map((entry, index) => ({ ...entry, serialNo: index + 1 })).reverse();
+  // Dates are parsed once and one collator is reused: sorting 16k+ bills with
+  // per-comparison Date parsing / localeCompare options froze the app on every save.
+  const keyed = Array.from(entries.values(), (entry) => ({ entry, ts: toDateNumber(entry.date) }));
+  keyed.sort((a, b) =>
+    a.ts - b.ts
+    || (a.entry.source < b.entry.source ? -1 : a.entry.source > b.entry.source ? 1 : 0)
+    || NUMERIC_COLLATOR.compare(a.entry.orderNumber, b.entry.orderNumber)
+    || (a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0));
+  return keyed.map(({ entry }, index) => ({ ...entry, serialNo: index + 1 })).reverse();
 }
 
 export function getOrderDateBounds(scope: OrderBookDateScope, referenceDate = new Date()): { startMs: number; endMs: number } | null {
@@ -136,6 +141,10 @@ export function formatRecentMonthsRange(referenceDate = new Date()): string {
     : `${fmt(prev, true)} & ${fmt(curr, true)}`;
 }
 
+/** Lower-cased search text per entry, built once (entries are rebuilt when orders change). */
+const SEARCH_TEXT = new WeakMap<OrderBookEntry, string>();
+const ENTRY_TS = new WeakMap<OrderBookEntry, number>();
+
 export function filterOrderBook(
   entries: OrderBookEntry[],
   options: { tab: OrderBookTab; query: string; status?: string; dateScope?: OrderBookDateScope; referenceDate?: Date },
@@ -146,11 +155,16 @@ export function filterOrderBook(
     if (options.tab !== 'all' && entry.source !== options.tab) return false;
     if (options.status && options.status !== 'ALL' && entry.paymentStatus !== options.status) return false;
     if (bounds) {
-      const ts = toDateNumber(entry.date);
+      let ts = ENTRY_TS.get(entry);
+      if (ts === undefined) { ts = toDateNumber(entry.date); ENTRY_TS.set(entry, ts); }
       if (!ts || ts < bounds.startMs || ts > bounds.endMs) return false;
     }
     if (!query) return true;
-    const haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
+    let haystack = SEARCH_TEXT.get(entry);
+    if (haystack === undefined) {
+      haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
+      SEARCH_TEXT.set(entry, haystack);
+    }
     return haystack.includes(query);
   });
 }
