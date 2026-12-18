@@ -489,7 +489,6 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
   const breakup = computeGstBreakup(sale);
   const placeOfSupply = resolvePlaceOfSupply(sale, shop);
   const logo = safeLogo(shop.logo);
-  const stateLine = supplierStateLine(shop);
   const title = kind.title === 'CASH MEMO' ? 'CASH BILL' : kind.title;
   const simpleGst = Boolean(shop.hideGstBreakup);
   const t = breakup.totals;
@@ -525,12 +524,9 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
     <div class="receipt">
       <header>
         ${logo ? `<img class="logo" src="${logo}" alt="">` : ''}
-        <h1>${escapeHtml(shop.name)}</h1>
+        ${logo ? '' : `<h1>${escapeHtml(shop.name)}</h1>`}
         ${shop.address ? `<p class="addr">${escapeHtml(shop.address)}</p>` : ''}
         ${shop.phone ? `<p>MOB-${escapeHtml(shop.phone)}</p>` : ''}
-        ${shop.gstin ? `<p>GSTIN: ${escapeHtml(shop.gstin)}</p>` : ''}
-        ${stateLine ? `<p>${escapeHtml(stateLine)}</p>` : ''}
-        ${shop.fssai ? `<p>FSSAI: ${escapeHtml(shop.fssai)}</p>` : ''}
       </header>
       <div class="title-rule"><span>${title}</span></div>
       <div class="inv-row">
@@ -609,49 +605,50 @@ function getThermalBaseCss(paperWidth: ThermalPaperWidth) {
     p{margin:1px 0}
     .right{text-align:right;white-space:nowrap}.center{text-align:center}
     .small{font-size:.92em}
-    header{text-align:center;padding:2px 0 6px}
-    header .logo{max-width:60%;max-height:52px;object-fit:contain;filter:grayscale(1) contrast(1.6);margin:0 auto 4px;display:block}
+    .receipt{line-height:1.3}
+    header{text-align:center;padding:1px 0 4px}
+    header .logo{max-width:60%;max-height:52px;object-fit:contain;filter:grayscale(1) contrast(1.6);margin:0 auto 3px;display:block}
     header h1{font-size:1.45em;margin:0 0 3px;text-transform:uppercase;letter-spacing:.5px;font-weight:700;line-height:1.15}
     header p{font-size:.95em;text-transform:uppercase}
-    .title-rule{display:flex;align-items:center;gap:6px;margin:2px 0 4px}
+    .title-rule{display:flex;align-items:center;gap:6px;margin:1px 0 3px}
     .title-rule::before,.title-rule::after{content:"";flex:1;border-top:1.5px solid #000}
     .title-rule span{font-weight:700;font-size:1.1em;letter-spacing:1px}
-    .inv-row{padding:2px 0 6px;border-bottom:1.5px solid #000}
+    .inv-row{padding:1px 0 4px;border-bottom:1.5px solid #000}
     .inv-no{overflow-wrap:anywhere}
     .inv-no b{font-weight:700}
     .inv-date{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
-    .meta{padding:3px 0}
+    .meta{padding:2px 0}
     .meta:empty{display:none}
     .meta div{display:flex;justify-content:space-between;gap:6px}
     .meta span:last-child,.meta b{text-align:right}
     table{width:100%;border-collapse:collapse}
     .items{margin:2px 0 4px;border-top:1.5px solid #000}
-    .items th{font-weight:700;font-size:.9em;padding:5px 0;border-bottom:1.5px solid #000;text-align:left}
-    .items td{padding:5px 0;vertical-align:top}
+    .items th{font-weight:700;font-size:.9em;padding:4px 0;border-bottom:1.5px solid #000;text-align:left}
+    .items td{padding:3px 0;vertical-align:top}
     .items tbody tr:last-child td{border-bottom:1.5px solid #000}
-    .items tfoot td{padding:6px 0;font-weight:700;border-bottom:1.5px solid #000}
+    .items tfoot td{padding:4px 0;font-weight:700;border-bottom:1.5px solid #000}
     .items{font-size:.95em}
     .c-no{width:1.4em}
     .c-name{padding-right:4px !important;overflow-wrap:break-word;word-break:normal;hyphens:none}
-    .c-qty{text-align:center !important;white-space:nowrap;padding:5px 2px !important}
+    .c-qty{text-align:center !important;white-space:nowrap;padding:3px 2px !important}
     .c-num{text-align:right !important;white-space:nowrap;padding-left:3px !important}
     .item-sub{font-size:.88em}
     .item-opt{font-size:.92em;line-height:1.3}
-    .summary-head{text-align:center;font-weight:700;letter-spacing:1px;margin:4px 0 2px}
+    .summary-head{text-align:center;font-weight:700;letter-spacing:1px;margin:3px 0 1px}
     .totals{padding:2px 0 4px;border-bottom:1.5px solid #000}
     .totals div,.pay div{display:flex;justify-content:flex-end;gap:10px;margin:2px 0}
     .totals div span:last-child,.pay div span:last-child{min-width:5.5em;text-align:right}
-    .grand{text-align:right;font-weight:700;font-size:1.55em;font-family:"Times New Roman",Times,serif;margin:6px 0 2px}
-    .inc-gst{text-align:right;font-size:.9em;font-weight:700;margin:0 0 4px}
-    .words{font-size:.95em;margin:2px 0 6px}
-    .stars{height:0;border-top:1.5px dashed #000;margin:4px 0}
+    .grand{text-align:right;font-weight:700;font-size:1.55em;font-family:"Times New Roman",Times,serif;margin:4px 0 1px}
+    .inc-gst{text-align:right;font-size:.9em;font-weight:700;margin:0 0 3px}
+    .words{font-size:.95em;margin:1px 0 4px}
+    .stars{height:0;border-top:1.5px dashed #000;margin:3px 0}
     .pay div{justify-content:space-between}
     .tax-mini{margin:6px 0;font-size:.85em;border:1.5px solid #000}
     .tax-mini th,.tax-mini td{padding:2px 3px}
     .tax-mini th{border-bottom:1.5px solid #000;text-align:left}
-    footer{text-align:center;margin-top:10px}
+    footer{text-align:center;margin-top:6px}
     .thanks{font-weight:700;font-size:1.05em}
-    .powered{margin-top:8px;font-size:.78em;font-weight:600}
+    .powered{margin-top:5px;font-size:.78em;font-weight:600}
     .page-break{page-break-after:always;break-after:page;margin-bottom:14px;padding-bottom:10px;border-bottom:2px dashed #000}
     /* KOT */
     .kot{font-family:Arial,Helvetica,sans-serif}
