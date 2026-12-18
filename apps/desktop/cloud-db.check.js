@@ -56,7 +56,7 @@ try {
     async query(sql, params = []) {
       queries.push({ sql, params });
       if (sql.includes('AS tables_ready')) {
-        return { rows: [{ tables_ready: true, sales_gz: true, ws_gz: true }] };
+        return { rows: [{ tables_ready: true, sales_gz: true, ws_gz: true, bill_number_trigger: true }] };
       }
       if (sql.startsWith('INSERT INTO olaibooks.workspaces')) {
         storedRows.workspaces = [{ settings: {}, settings_gz: params[2] }];
@@ -68,8 +68,9 @@ try {
         const per = params.length / rowCount;
         for (let r = 0; r < rowCount; r += 1) {
           const rowId = params[r * per + 1];
+          const previous = storedRows.sales.find((x) => x.id === rowId);
           salesClock += 1;
-          const row = { id: rowId, data_gz: params[r * per + per - 1], data: null, updated_at: new Date(Date.UTC(2026, 11, 1) + salesClock * 1000) };
+          const row = { id: rowId, bill_no: previous?.bill_no || params[r * per + 2], data_gz: params[r * per + per - 1], data: null, updated_at: new Date(Date.UTC(2026, 11, 1) + salesClock * 1000) };
           storedRows.sales = [...storedRows.sales.filter((x) => x.id !== rowId), row];
         }
         return { rows: [] };
@@ -96,7 +97,7 @@ try {
       if (sql.startsWith('SELECT settings_gz, settings FROM olaibooks.workspaces')) {
         return { rows: storedRows.workspaces };
       }
-      const match = sql.match(/SELECT data_gz, data(?:, updated_at)? FROM olaibooks\.(\w+)/);
+      const match = sql.match(/SELECT (?:bill_no, )?data_gz, data(?:, updated_at)? FROM olaibooks\.(\w+)/);
       if (match) {
         return { rows: storedRows[match[1]] || [] };
       }
@@ -222,6 +223,17 @@ try {
     const newer = await db.pull('tenant-1', { salesSince: everything.salesCursor });
     assert.deepEqual(newer.sales.map((s) => s.id), ['sale-3']);
     assert.ok(newer.salesCursor > everything.salesCursor);
+    // A direct cloud edit changes the readable column, independently of the gzip.
+    const edited = storedRows.sales.find((r) => r.id === sampleSale.id);
+    edited.bill_no = 'INV/26-27/100';
+    edited.updated_at = new Date(Date.UTC(2026, 11, 1) + (++salesClock) * 1000);
+    const editedPull = await db.pull('tenant-1', { salesSince: newer.salesCursor });
+    assert.equal(editedPull.sales.find((s) => s.id === sampleSale.id).number, edited.bill_no);
+    // A stale device may upload other bill changes without reverting the number.
+    await db.push({ ...base, sales: [{ ...sampleSale, total: 14000 }], salesChangedOnly: true });
+    const afterStalePush = await db.pull('tenant-1');
+    assert.equal(afterStalePush.sales.find((s) => s.id === sampleSale.id).number, 'INV/26-27/100');
+    assert.equal(afterStalePush.sales.find((s) => s.id === sampleSale.id).total, 14000);
     console.log(`ok  cloud-db: TLS fallback, gzip compression (${push1.lastStats.savedPercent}% saved), delta sync, website_orders & pull restore`);
   })().catch((err) => {
     console.error(err);

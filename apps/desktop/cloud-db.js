@@ -60,6 +60,19 @@ ALTER TABLE olaibooks.sales ADD COLUMN IF NOT EXISTS data_gz bytea;
 ALTER TABLE olaibooks.sales ALTER COLUMN data DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS sales_workspace_date ON olaibooks.sales (workspace_id, bill_date DESC);
 CREATE INDEX IF NOT EXISTS sales_workspace_updated ON olaibooks.sales (workspace_id, updated_at);
+-- Include direct cloud edits in incremental downloads.
+CREATE OR REPLACE FUNCTION olaibooks.touch_sale_bill_number()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS sale_bill_number_updated ON olaibooks.sales;
+CREATE TRIGGER sale_bill_number_updated
+  BEFORE UPDATE OF bill_no ON olaibooks.sales
+  FOR EACH ROW WHEN (OLD.bill_no IS DISTINCT FROM NEW.bill_no)
+  EXECUTE FUNCTION olaibooks.touch_sale_bill_number();
 
 CREATE TABLE IF NOT EXISTS olaibooks.products (
   workspace_id text NOT NULL,
@@ -188,6 +201,15 @@ function decompressJson(gz, fallback) {
   return fallback ?? null;
 }
 
+// The readable bill number can be edited independently in the cloud.
+function saleFromCloudRow(row) {
+  const sale = decompressJson(row.data_gz, row.data);
+  if (!sale || typeof sale !== 'object') return null;
+  return typeof row.bill_no === 'string' && row.bill_no.trim()
+    ? { ...sale, number: row.bill_no.trim() }
+    : sale;
+}
+
 function cleanConnectionString(raw) {
   let text = String(raw || '').trim();
   if (/^psql\s+/i.test(text)) text = text.replace(/^psql\s+/i, '').trim();
@@ -309,10 +331,11 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
     const { rows } = await client.query(
       `SELECT (${tables}) AS tables_ready,
               EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='${SCHEMA}' AND table_name='sales' AND column_name='data_gz') AS sales_gz,
+              EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('${SCHEMA}.sales') AND tgname='sale_bill_number_updated' AND NOT tgisinternal) AS bill_number_trigger,
               EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='${SCHEMA}' AND table_name='workspaces' AND column_name='settings_gz') AS ws_gz`,
     );
     const row = rows[0] || {};
-    if (!row.tables_ready || !row.sales_gz || !row.ws_gz) {
+    if (!row.tables_ready || !row.sales_gz || !row.ws_gz || !row.bill_number_trigger) {
       await client.query(SCHEMA_SQL);
     }
     schemaReady = true;
@@ -402,7 +425,10 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
         return `(${placeholders.join(',')},now())`;
       });
       const updates = [
-        ...all.slice(2).map((c) => `${c}=EXCLUDED.${c}`),
+        // Keep a cloud-edited number when a stale device uploads the same bill.
+        ...all.slice(2).map((c) => table === 'sales' && c === 'bill_no'
+          ? "bill_no=COALESCE(NULLIF(sales.bill_no, ''), EXCLUDED.bill_no)"
+          : `${c}=EXCLUDED.${c}`),
         ...nullCols.map((c) => `${c}=NULL`),
       ].join(',');
       await client.query(`INSERT INTO olaibooks.${table} (${all.join(',')}) VALUES ${rows.join(',')} ON CONFLICT (workspace_id,id) DO UPDATE SET ${updates}`, params);
@@ -546,15 +572,15 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
       for (const table of Object.keys(TABLES)) {
         if (table === 'sales') {
           const res = since
-            ? await client.query('SELECT data_gz, data, updated_at FROM olaibooks.sales WHERE workspace_id=$1 AND updated_at > $2::timestamptz', [id, since])
-            : await client.query('SELECT data_gz, data, updated_at FROM olaibooks.sales WHERE workspace_id=$1', [id]);
+            ? await client.query('SELECT bill_no, data_gz, data, updated_at FROM olaibooks.sales WHERE workspace_id=$1 AND updated_at > $2::timestamptz', [id, since])
+            : await client.query('SELECT bill_no, data_gz, data, updated_at FROM olaibooks.sales WHERE workspace_id=$1', [id]);
           let newest = 0;
           for (const row of res.rows) {
             const at = row.updated_at instanceof Date ? row.updated_at.getTime() : Date.parse(row.updated_at);
             if (Number.isFinite(at) && at > newest) newest = at;
           }
           out.salesCursor = newest ? new Date(newest).toISOString() : null;
-          out.sales = res.rows.map((r) => decompressJson(r.data_gz, r.data)).filter(Boolean);
+          out.sales = res.rows.map(saleFromCloudRow).filter(Boolean);
           continue;
         }
         const res = await client.query(`SELECT data_gz, data FROM olaibooks.${table} WHERE workspace_id=$1`, [id]);
