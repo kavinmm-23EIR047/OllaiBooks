@@ -3595,6 +3595,36 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     return true;
   };
 
+  /**
+   * Danger zone: delete every shop bill, e.g. to re-import a cleaned history.
+   * Always saves a full backup first; aborts if the backup fails. Bills leave
+   * this device now and the cloud copy on the next sync (same queue as removed
+   * imports, so a cloud download cannot bring them back).
+   */
+  const [wipeSalesConfirm, setWipeSalesConfirm] = React.useState('');
+  const [wipingSales, setWipingSales] = React.useState(false);
+  const deleteAllSales = async () => {
+    if (wipeSalesConfirm.trim().toUpperCase() !== 'DELETE' || wipingSales) return;
+    setWipingSales(true);
+    try {
+      const backedUp = await exportBackup();
+      if (!backedUp) {
+        notify('error', 'Nothing was deleted', 'The backup could not be saved, so your bills were kept. Fix the backup and try again.');
+        return;
+      }
+      const ids = salesRef.current.map(s => s.id);
+      for (const id of ids) purgedSaleIdsRef.current.add(id);
+      savePurgedSaleIds(activeTenantId);
+      setSales([]);
+      issuedBillNumbers.current = [];
+      setWipeSalesConfirm('');
+      recordAudit('settings.updated', `Deleted all ${ids.length} shop bills (backup saved first)`);
+      notify('success', 'All sales deleted', `${ids.length.toLocaleString('en-IN')} bills removed from this device${cloudActive ? ' and, on the next sync, from your cloud' : ''}. A backup was saved first. You can import your file now.`, { duration: 9000 });
+    } finally {
+      setWipingSales(false);
+    }
+  };
+
   /** Desktop & Mobile app: save every invoice in Documents/OlaiBooks/<Business>/Invoices/YYYY/MM-Mon. */
   const saveInvoiceToLaptop = async (sale: Sale, options?: { announce?: boolean }) => {
     const bridge = getDesktopBridge();
@@ -6397,6 +6427,34 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
               {/* Optional: the shop's own Postgres database (Neon or any Postgres) */}
               {renderOwnCloudDbCard()}
+
+              {/* Danger zone: wipe all shop bills before re-importing a cleaned history */}
+              <div className="pos-data-card pos-help-card pos-help-warn">
+                <div className="pos-data-heading"><div><h2>Delete all sales</h2><span>Start fresh before importing a cleaned sales file</span></div><Trash2 size={20} /></div>
+                <ul className="pos-help-list">
+                  <li>Deletes <b>all {liveSalesCount.toLocaleString('en-IN')} shop bills</b> on this device{cloudActive ? ', and from your Setting Cloud on the next sync' : ''}. Counter bills made after your file was exported are deleted too.</li>
+                  <li>A full backup is saved first. If the backup fails, nothing is deleted.</li>
+                  <li>Products, purchases, stock, website orders and settings are kept.</li>
+                </ul>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <input
+                    className="h-10 w-full max-w-[220px] rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-rose-400"
+                    value={wipeSalesConfirm}
+                    onChange={e => setWipeSalesConfirm(e.target.value)}
+                    placeholder="Type DELETE to confirm"
+                    aria-label="Type DELETE to confirm deleting all sales"
+                  />
+                  <button
+                    type="button"
+                    className="pos-secondary-action"
+                    style={{ color: '#be123c', borderColor: '#fecdd3' }}
+                    disabled={wipeSalesConfirm.trim().toUpperCase() !== 'DELETE' || wipingSales || !sales.length}
+                    onClick={() => void deleteAllSales()}
+                  >
+                    <Trash2 size={14} /> {wipingSales ? 'Saving backup…' : 'Back up & delete all sales'}
+                  </button>
+                </div>
+              </div>
               </>)}
 
               {helpTab === 'account' && (<>
