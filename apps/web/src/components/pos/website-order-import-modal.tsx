@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { AlertCircle, Download, FileSpreadsheet, FileJson, Globe, Store, Trash2, Upload, X } from 'lucide-react';
-import { importWebsiteOrdersFromFile, relabelForTarget, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { importWebsiteOrdersFromFile, relabelForTarget, shopImportKey, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
 
 const TEMPLATE_CSV = [
   'Order No,Order Date,Delivery Date,Customer Name,Phone,Address,City,State,Item,Qty,Price,Total,Payment Status,Payment Method,Order Status,Notes',
@@ -64,7 +64,8 @@ export function WebsiteOrderImportModal({
 
   const activeExisting = target === 'shop' ? (existingShopIds || new Set<string>()) : existingIds;
   const orders = React.useMemo(() => (result?.orders || []).map((o) => relabelForTarget(o, target)), [result, target]);
-  const newOrders = orders.filter((o) => !activeExisting.has(o.id));
+  const isExisting = (o: ImportedWebsiteOrder) => (target === 'shop' ? activeExisting.has(shopImportKey(o.orderNumber, o.orderDate)) : activeExisting.has(o.id));
+  const newOrders = orders.filter((o) => !isExisting(o));
   const duplicates = orders.length - newOrders.length;
   const toImport = updateExisting ? orders : newOrders;
 
@@ -189,7 +190,7 @@ export function WebsiteOrderImportModal({
                           <td className="items" title={o.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}>{o.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}</td>
                           <td className="r font-semibold">{money(o.total)}</td>
                           <td>{o.paymentStatus === 'PAID' ? 'Paid' : o.paymentStatus === 'REFUNDED' ? 'Refunded' : 'Pending'}</td>
-                          <td>{activeExisting.has(o.id) ? <span className="pos-import-tag dup">Exists</span> : <span className="pos-import-tag new">New</span>}</td>
+                          <td>{isExisting(o) ? <span className="pos-import-tag dup">Exists</span> : <span className="pos-import-tag new">New</span>}</td>
                         </tr>
                       ))}
                     </tbody>

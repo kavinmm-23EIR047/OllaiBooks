@@ -64,7 +64,7 @@ import { MonitorSmartphone } from 'lucide-react';
 import { BusinessCalendar, type CalendarDelivery, type CalendarEventKind } from '@/components/pos/business-calendar';
 import { IntegrationsPanel } from '@/components/pos/integrations-panel';
 import { WebsiteOrderImportModal } from '@/components/pos/website-order-import-modal';
-import { importWebsiteOrdersFromFile, type ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { importWebsiteOrdersFromFile, shopImportKey, type ImportedWebsiteOrder } from '@/lib/website-order-import';
 import { DEFAULT_BILL_SERIES, financialYearLabel, financialYearStart, nextBillNumber, seriesFromLastBill, type BillSeries } from '@/lib/bill-series';
 import { applyPurchaseToInventory, reversePurchaseFromInventory, type InventoryItem } from '@/lib/inventory';
 import { AuditBillReport, type AuditBillRow } from '@/components/pos/audit-bill-report';
@@ -7573,7 +7573,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       {orderImportOpen && (
         <WebsiteOrderImportModal
           existingIds={new Set(importedWebsiteOrders.map(o => o.id))}
-          existingShopIds={new Set(sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).map(s => `imp-${s.id.slice('imp-sale-'.length)}`))}
+          existingShopIds={new Set(sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).map(s => shopImportKey(s.number, s.orderDate || s.date)))}
           defaultTarget={tab === 'shop-orders' ? 'shop' : 'website'}
           importedCount={importedWebsiteOrders.length}
           importedShopCount={sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).length}
@@ -7640,8 +7640,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               });
               setSales(current => {
                 const byId = new Map(current.map(s => [s.id, s]));
+                // Same bill = same number AND same order day (numbers restart each financial year).
+                const byKey = new Map(current
+                  .filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt)
+                  .map(s => [shopImportKey(s.number, s.orderDate || s.date), s.id]));
                 for (const bill of converted) {
-                  if (mode === 'replace' || !byId.has(bill.id) || byId.get(bill.id)?.deletedAt) byId.set(bill.id, bill);
+                  const billKey = shopImportKey(bill.number, bill.orderDate || bill.date);
+                  const matchId = byKey.get(billKey);
+                  if (matchId && mode !== 'replace') continue;
+                  let id = matchId || bill.id;
+                  // Another live bill already uses this number on a different day: keep both.
+                  if (!matchId && byId.has(id) && !byId.get(id)?.deletedAt) id = `${bill.id}-${billKey.split('|')[1].replace(/\D/g, '')}`;
+                  byId.set(id, { ...bill, id });
+                  byKey.set(billKey, id);
                 }
                 return Array.from(byId.values());
               });

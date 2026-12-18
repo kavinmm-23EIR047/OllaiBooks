@@ -297,6 +297,15 @@ export function importIdFor(orderNumber: string) {
   return `imp-${key(orderNumber) || 'order'}`;
 }
 
+/**
+ * Duplicate key for imported shop bills. Shop bill numbers restart every
+ * financial year, so the number alone is not unique: bill 3036 of 13-Dec-2026
+ * is a different bill from an older 3036. Match on number + order day.
+ */
+export function shopImportKey(orderNumber: string, date?: string) {
+  return `${key(String(orderNumber || '')) || 'order'}|${String(date || '').slice(0, 10)}`;
+}
+
 /** Nested JSON order (has an items / line_items array) → flat rows */
 function expandNested(row: Row): Row[] {
   const lines = (row.line_items || row.lineItems || row.items || row.products || row.order_items) as unknown;
