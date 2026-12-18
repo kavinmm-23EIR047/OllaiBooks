@@ -413,6 +413,22 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
   return { orders, rowsRead: rows.length, warnings: warnings.slice(0, 20), detectedColumns: Object.entries(columns).map(([field, header]) => `${field} ← ${header}`) };
 }
 
+/** Placeholder item names written when a file had no item column (or by an older export). */
+const PLACEHOLDER_ITEMS = /^(website order|shop bill|shop sale|imported order|order)$/i;
+const PLACEHOLDER_CUSTOMERS = /^(website customer|walk-?in customer|customer)$/i;
+
+/**
+ * Re-label placeholder item / customer names to match where the orders are going,
+ * so shop bills never show "Website order" and vice versa.
+ */
+export function relabelForTarget(order: ImportedWebsiteOrder, target: 'shop' | 'website'): ImportedWebsiteOrder {
+  const itemLabel = target === 'shop' ? 'Shop bill' : 'Website order';
+  const customerLabel = target === 'shop' ? 'Walk-in customer' : 'Website customer';
+  const items = order.items.map((item) => (PLACEHOLDER_ITEMS.test(item.name.trim()) ? { ...item, name: itemLabel } : item));
+  const name = PLACEHOLDER_CUSTOMERS.test(order.customer.name.trim()) ? customerLabel : order.customer.name;
+  return { ...order, items, customer: { ...order.customer, name }, orderSource: target };
+}
+
 export async function importWebsiteOrdersFromFile(file: File): Promise<ImportResult> {
   const rows = await readOrderFile(file);
   return normaliseOrders(rows, file.name);

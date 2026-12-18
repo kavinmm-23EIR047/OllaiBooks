@@ -7573,12 +7573,22 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       {orderImportOpen && (
         <WebsiteOrderImportModal
           existingIds={new Set(importedWebsiteOrders.map(o => o.id))}
-          existingShopIds={new Set(sales.filter(s => s.id.startsWith('imp-sale-')).map(s => `imp-${s.id.slice('imp-sale-'.length)}`))}
+          existingShopIds={new Set(sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).map(s => `imp-${s.id.slice('imp-sale-'.length)}`))}
           defaultTarget={tab === 'shop-orders' ? 'shop' : 'website'}
           importedCount={importedWebsiteOrders.length}
+          importedShopCount={sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).length}
           money={money}
           onConnect={() => { setOrderImportOpen(false); setTab('integrations'); }}
           onClose={() => setOrderImportOpen(false)}
+          onClearImportedShop={() => {
+            const count = sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).length;
+            const at = new Date().toISOString();
+            setSales(current => current.map(s => s.id.startsWith('imp-sale-') && !s.deletedAt
+              ? { ...s, status: 'void', voidReason: s.voidReason || 'Imported bill removed', voidedAt: s.voidedAt || at, deletedAt: at, sync: 'pending' }
+              : s));
+            recordAudit('settings.updated', `Removed ${count} imported shop orders`);
+            notify('info', 'Imported shop orders removed', `${count} bill${count === 1 ? '' : 's'} removed from Orders and sales totals. You can import the file again.`);
+          }}
           onClearImported={() => {
             const count = importedWebsiteOrders.length;
             setImportedWebsiteOrders([]);
@@ -7631,7 +7641,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               setSales(current => {
                 const byId = new Map(current.map(s => [s.id, s]));
                 for (const bill of converted) {
-                  if (mode === 'replace' || !byId.has(bill.id)) byId.set(bill.id, bill);
+                  if (mode === 'replace' || !byId.has(bill.id) || byId.get(bill.id)?.deletedAt) byId.set(bill.id, bill);
                 }
                 return Array.from(byId.values());
               });

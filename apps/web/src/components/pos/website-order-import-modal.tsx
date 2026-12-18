@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { AlertCircle, Download, FileSpreadsheet, FileJson, Globe, Store, Trash2, Upload, X } from 'lucide-react';
-import { importWebsiteOrdersFromFile, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { importWebsiteOrdersFromFile, relabelForTarget, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
 
 const TEMPLATE_CSV = [
   'Order No,Order Date,Delivery Date,Customer Name,Phone,Address,City,State,Item,Qty,Price,Total,Payment Status,Payment Method,Order Status,Notes',
@@ -16,9 +16,11 @@ export function WebsiteOrderImportModal({
   existingShopIds,
   defaultTarget = 'website',
   importedCount,
+  importedShopCount = 0,
   money,
   onImport,
   onClearImported,
+  onClearImportedShop,
   onConnect,
   onClose,
 }: {
@@ -26,9 +28,11 @@ export function WebsiteOrderImportModal({
   existingShopIds?: Set<string>;
   defaultTarget?: 'shop' | 'website';
   importedCount: number;
+  importedShopCount?: number;
   money: (n: number) => string;
   onImport: (orders: ImportedWebsiteOrder[], mode: 'new' | 'replace', target: 'shop' | 'website') => void;
   onClearImported: () => void;
+  onClearImportedShop?: () => void;
   onConnect: () => void;
   onClose: () => void;
 }) {
@@ -59,9 +63,10 @@ export function WebsiteOrderImportModal({
   };
 
   const activeExisting = target === 'shop' ? (existingShopIds || new Set<string>()) : existingIds;
-  const newOrders = result?.orders.filter((o) => !activeExisting.has(o.id)) || [];
-  const duplicates = (result?.orders.length || 0) - newOrders.length;
-  const toImport = updateExisting ? result?.orders || [] : newOrders;
+  const orders = React.useMemo(() => (result?.orders || []).map((o) => relabelForTarget(o, target)), [result, target]);
+  const newOrders = orders.filter((o) => !activeExisting.has(o.id));
+  const duplicates = orders.length - newOrders.length;
+  const toImport = updateExisting ? orders : newOrders;
 
   const downloadTemplate = () => {
     const url = URL.createObjectURL(new Blob([`﻿${TEMPLATE_CSV}`], { type: 'text/csv;charset=utf-8' }));
@@ -136,13 +141,22 @@ export function WebsiteOrderImportModal({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button type="button" className="pos-secondary-action" onClick={downloadTemplate}><Download size={14} /> Download Excel/CSV template</button>
-            {importedCount > 0 && (
+            {target === 'website' && importedCount > 0 && (
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline"
                 onClick={() => { if (window.confirm(`Remove all ${importedCount} imported website orders from this device? Orders from your connected website are not affected.`)) onClearImported(); }}
               >
-                <Trash2 size={13} /> Remove {importedCount} imported orders
+                <Trash2 size={13} /> Remove {importedCount} imported website orders
+              </button>
+            )}
+            {target === 'shop' && importedShopCount > 0 && onClearImportedShop && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline"
+                onClick={() => { if (window.confirm(`Remove all ${importedShopCount} imported shop bills? They are removed from Orders → Shop and revenue. Bills you made in the POS are not affected.`)) onClearImportedShop(); }}
+              >
+                <Trash2 size={13} /> Remove {importedShopCount} imported shop orders
               </button>
             )}
           </div>
@@ -162,12 +176,12 @@ export function WebsiteOrderImportModal({
                   {result.warnings.slice(0, 5).map((w) => <li key={w} className="pos-int-alert warn"><AlertCircle size={13} /> {w}</li>)}
                 </ul>
               )}
-              {result.orders.length > 0 && (
+              {orders.length > 0 && (
                 <div className="pos-import-preview">
                   <table className="pos-card-table">
                     <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th className="r">Total</th><th>Payment</th><th></th></tr></thead>
                     <tbody>
-                      {result.orders.slice(0, 50).map((o) => (
+                      {orders.slice(0, 50).map((o) => (
                         <tr key={o.id}>
                           <td className="font-semibold">#{o.orderNumber}</td>
                           <td>{new Date(o.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
