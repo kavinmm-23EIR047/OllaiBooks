@@ -475,6 +475,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [cloudDb, setCloudDb] = React.useState<CloudDbStatus | null>(null);
   const [cloudDbInput, setCloudDbInput] = React.useState('');
   const [cloudDbBusy, setCloudDbBusy] = React.useState<'idle' | 'connect' | 'sync' | 'restore'>('idle');
+  const cloudReplacementInProgress = React.useRef(false);
   const currentAppVersion = useCurrentAppVersion();
   const [checkingForUpdate, setCheckingForUpdate] = React.useState(false);
   const [account, setAccount] = React.useState<{ email?: string; name?: string; mode?: string } | null>(null);
@@ -2927,6 +2928,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   const pushedSalesRef = React.useRef(new WeakSet<Sale>());
   const fullSalesPushKeyRef = React.useRef('');
   const pushToOwnDatabase = React.useCallback(async (manual = false): Promise<boolean> => {
+    if (cloudReplacementInProgress.current) return false;
     if (storageChoice === 'local') {
       if (manual) notify('info', 'Local device only mode', 'Switch to Local + Cloud in Backup & Help to upload to Setting Cloud.');
       return false;
@@ -3043,7 +3045,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   }, [cloudDbWorkspaceId, cloudDb?.host, cloudDb?.database, storageChoice, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
   pushToOwnDatabaseRef.current = pushToOwnDatabase;
 
-  const exportBackup = async (options?: { silent?: boolean }) => {
+  const exportBackup = async (options?: { silent?: boolean; skipCloud?: boolean }) => {
     const bridge = getDesktopBridge();
     const at = new Date().toISOString();
     // Built in a background worker: with 16k bills the ZIP + Excel copies took ~6 s
@@ -3074,7 +3076,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           }
         } catch { /* the ZIP backup above is the source of truth */ }
       }
-      if (cloudAuto) void pushToOwnDatabase();
+      if (cloudAuto && !options?.skipCloud) void pushToOwnDatabase();
       if (!options?.silent) {
         recordAudit('backup.exported', `Local ZIP backup saved (${sales.length} bills, ${products.length} products)`);
         notify('success', 'Backup saved', result.path, { duration: 8000, action: { label: 'Open folder', onClick: () => { void bridge.openFolder('backups', shop.name); } } });
@@ -3484,7 +3486,18 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       // Bills that came from the cloud are already there: don't upload them again.
       for (const sale of cloudSales) pushedSalesRef.current.add(sale);
       setSales(current => {
-        const next = addMissing(current, cloudSales);
+        const incomingById = new Map(cloudSales.map(s => [s.id, s]));
+        let changed = false;
+        const updated = current.map(sale => {
+          const incoming = incomingById.get(sale.id);
+          if (!incoming || sale.sync !== 'synced') return sale;
+          const next = { ...incoming, ...(sale.filePath ? { filePath: sale.filePath } : {}) };
+          if (JSON.stringify(sale) === JSON.stringify(next)) return sale;
+          pushedSalesRef.current.add(next);
+          changed = true;
+          return next;
+        });
+        const next = addMissing(changed ? updated : current, cloudSales);
         return next === current ? current : next.sort((a, b) => b.date.localeCompare(a.date));
       });
       const localDeletedProductIds = new Set(deletedProductIds);
@@ -3675,6 +3688,84 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     }
   };
 
+  // Explicitly replace this device's workspace with the complete cloud copy.
+  // The normal restore above remains additive.
+  const replacementTenantRef = React.useRef(activeTenantId);
+  replacementTenantRef.current = activeTenantId;
+  const replaceLocalFromCloud = async () => {
+    const api = getDesktopBridge()?.cloudDb;
+    if (!api || !cloudDb?.configured || !online || !ready || storageLocked ||
+        loadedTenantId !== activeTenantId || cloudDbBusy !== 'idle' || cloudReplacementInProgress.current) return;
+    if (salesRef.current.some(s => s.sync === 'pending') || purgedSaleIdsRef.current.size ||
+        pendingWebsiteUpdates.length || saleInProgress.current) {
+      notify('warning', 'Sync local changes first', 'Finish billing and sync pending bills, deletions and website updates before replacing this device.');
+      return;
+    }
+    if (!window.confirm('Replace this device’s workspace with Setting Cloud?\n\nA local backup will be saved first. Local-only changes may be replaced.')) return;
+    const tenant = activeTenantId;
+    const before = latestPosPayloadRef.current;
+    const webBefore = remoteWebsiteOrdersRef.current;
+    const importsBefore = importedWebsiteOrdersRef.current;
+    const deletedBefore = deletedWebsiteOrderIdsRef.current;
+    cloudReplacementInProgress.current = true;
+    setCloudDbBusy('restore');
+    try {
+      const result = await api.pull(cloudDbWorkspaceId);
+      const data = result.data;
+      if (!result.ok || !data?.settings?.shop || !Array.isArray(data.sales) ||
+          !Array.isArray(data.products) || !Array.isArray(data.purchases) ||
+          !Array.isArray(data.stock) || !Array.isArray(data.website_orders)) {
+        throw new Error(result.error || 'The cloud workspace is incomplete. Local data was kept.');
+      }
+      if (!await exportBackup({ silent: true, skipCloud: true })) throw new Error('The local backup could not be saved. Nothing was replaced.');
+      const after = latestPosPayloadRef.current;
+      const fields = ['sales', 'products', 'deletedProductIds', 'purchases', 'inventory', 'heldOrders',
+        'pendingWebsiteUpdates', 'shop', 'taxEnabled', 'taxRate', 'auditLog', 'reminders'] as const;
+      if (!before || !after || replacementTenantRef.current !== tenant ||
+          fields.some(key => before[key] !== after[key]) || webBefore !== remoteWebsiteOrdersRef.current ||
+          importsBefore !== importedWebsiteOrdersRef.current || deletedBefore !== deletedWebsiteOrderIdsRef.current ||
+          purgedSaleIdsRef.current.size || saleInProgress.current) {
+        throw new Error('Local data changed during the backup. Nothing was replaced. Try again.');
+      }
+      const settings = data.settings;
+      const cloudSales = (data.sales as Sale[]).map(s => ({ ...s, sync: 'synced' as const }));
+      const cloudProducts = data.products as Product[];
+      const cloudPurchases = data.purchases as PurchaseRecord[];
+      const cloudStock = data.stock as InventoryItem[];
+      const cloudShop: Shop = { ...settings.shop, cloudStorage: shop.cloudStorage, cloudSync: shop.cloudSync };
+      const cloudDeleted: string[] = Array.isArray(settings.deletedProductIds) ? settings.deletedProductIds : [];
+      const cloudDeletedWeb: string[] = Array.isArray(settings.deletedWebsiteOrderIds) ? settings.deletedWebsiteOrderIds : [];
+      const cloudWeb = (data.website_orders as any[]).filter(o => !String(o?.id).startsWith('imp-'));
+      const cloudImports = (data.website_orders as any[]).filter(o => String(o?.id).startsWith('imp-')) as ImportedWebsiteOrder[];
+      const cloudHeld = Array.isArray(settings.heldOrders) ? settings.heldOrders as HeldOrder[] : [];
+      const cloudReminders = Array.isArray(settings.reminders) ? settings.reminders as PosReminder[] : [];
+      const cloudAudit = Array.isArray(settings.auditLog) ? settings.auditLog as AuditEntry[] : after.auditLog;
+      const next = { ...after, sales: cloudSales, products: cloudProducts, purchases: cloudPurchases,
+        inventory: cloudStock, shop: cloudShop, deletedProductIds: cloudDeleted, heldOrders: cloudHeld,
+        reminders: cloudReminders, auditLog: cloudAudit, pendingWebsiteUpdates: [], taxEnabled: Boolean(settings.taxEnabled),
+        taxRate: typeof settings.taxRate === 'number' ? settings.taxRate : after.taxRate };
+      await saveOfflinePosData(next, tenant);
+      setSales(cloudSales); setProducts(cloudProducts); setPurchases(cloudPurchases); setInventory(cloudStock);
+      setShop(cloudShop); setDeletedProductIds(cloudDeleted); setHeldOrders(cloudHeld); setReminders(cloudReminders);
+      if (Array.isArray(cloudAudit)) setAuditLog(cloudAudit as AuditEntry[]);
+      setPendingWebsiteUpdates([]); setTaxEnabled(next.taxEnabled);
+      if (typeof next.taxRate === 'number') setTaxRate(next.taxRate);
+      setWebsiteOrders(cloudWeb); setImportedWebsiteOrders(cloudImports); setDeletedWebsiteOrderIds(cloudDeletedWeb);
+      setWebsiteOrdersRevision(v => v + 1);
+      issuedBillNumbers.current = [];
+      await Promise.all([
+        saveEncryptedCache('website-orders', { items: cloudWeb, deletedIds: cloudDeletedWeb, savedAt: new Date().toISOString() }, tenant),
+        saveEncryptedCache('imported-website-orders', cloudImports, tenant),
+      ]);
+      notify('success', 'Cloud copied to this device', 'Your previous local workspace was backed up first.');
+    } catch (error) {
+      notify('error', 'Cloud copy could not finish', error instanceof Error ? error.message : 'Check the connection and your local backup.');
+    } finally {
+      cloudReplacementInProgress.current = false;
+      setCloudDbBusy('idle');
+    }
+  };
+
   const renderOwnCloudDbCard = () => (
     <div className="pos-data-card pos-help-card">
       <div className="pos-data-heading">
@@ -3821,6 +3912,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
             </button>
             <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void restoreFromOwnDatabase()}>
               <ArrowDownToLine size={14} /> {cloudDbBusy === 'restore' ? 'Restoring…' : 'Restore from database'}
+            </button>
+            <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle' || !online}
+              onClick={() => void replaceLocalFromCloud()}>
+              <ArrowDownToLine size={14} /> Cloud → Local
             </button>
             <button type="button" className="pos-secondary-action" disabled={cloudDbBusy !== 'idle'} onClick={() => void disconnectOwnDatabase()}>
               <X size={14} /> Disconnect
