@@ -2023,6 +2023,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pendingCount, syncAttempt, syncPendingSales]);
 
   const orderBook = React.useMemo(() => buildOrderBook(sales, websiteOrders), [sales, websiteOrders]);
+  const liveSalesCount = React.useMemo(() => sales.reduce((n, s) => (s.deletedAt ? n : n + 1), 0), [sales]);
   const salesAuditRows = React.useMemo<AuditBillRow[]>(() => sales.map(sale => ({
     date: sale.date,
     number: sale.number,
@@ -5521,7 +5522,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
               </div>
               <div className="pos-metric-card">
                 <span>Shop bills</span>
-                <b>{sales.length}</b>
+                {/* Removed bills stay on the device (marked deletedAt) so the removal syncs; don't count them. */}
+                <b>{liveSalesCount.toLocaleString('en-IN')}</b>
                 <small>{pendingCount ? `${pendingCount} waiting to sync` : 'All synced'}</small>
                 <button type="button" className="mt-2 inline-flex items-center gap-1 self-start text-left text-xs font-bold text-[var(--brand-blue-hover)] hover:underline" onClick={requestSync}>
                   {syncingSales ? <><RefreshCw size={12} className="animate-spin" /> Syncing…</> : !online ? <><CloudOff size={12} /> Sync (offline)</> : posSessionMode === 'offline' ? 'Sign in online to sync' : pendingCount ? 'Sync now →' : <><CheckCircle2 size={12} /> All synced</>}
