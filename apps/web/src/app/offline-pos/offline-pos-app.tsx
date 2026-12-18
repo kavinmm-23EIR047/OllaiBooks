@@ -957,6 +957,27 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     for (const s of sales) if (s.websiteOrderId && s.status !== 'void' && !map.has(s.websiteOrderId)) map.set(s.websiteOrderId, s.number);
     return map;
   }, [sales]);
+  /**
+   * Imported shop bills removed for good on this device, still to be deleted
+   * from the cloud copy. Kept per workspace until a cloud sync confirms, so
+   * the next cloud download cannot bring them back.
+   */
+  const purgedSaleIdsRef = React.useRef<Set<string>>(new Set());
+  const purgedSalesKey = (tenant: string) => `ob-purged-sales:${tenant}`;
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem(purgedSalesKey(activeTenantId));
+      purgedSaleIdsRef.current = new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      purgedSaleIdsRef.current = new Set();
+    }
+  }, [activeTenantId]);
+  const savePurgedSaleIds = (tenant: string) => {
+    try {
+      if (purgedSaleIdsRef.current.size) localStorage.setItem(purgedSalesKey(tenant), JSON.stringify(Array.from(purgedSaleIdsRef.current)));
+      else localStorage.removeItem(purgedSalesKey(tenant));
+    } catch { /* storage full: the ids stay in memory for this session */ }
+  };
   const issuedBillNumbers = React.useRef<Array<{ number: string; date: string }>>([]);
   const allocateBillNumber = (at: Date) => {
     const number = nextBillNumber(shop.billSeries || DEFAULT_BILL_SERIES, [...salesRef.current, ...issuedBillNumbers.current], at);
@@ -3438,6 +3459,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (manual) setCloudDbBusy('sync');
     try {
       const normalizedSales = sales.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const } : s));
+      const liveSaleIds = new Set(sales.map(s => s.id));
+      const sentPurgedIds = Array.from(purgedSaleIdsRef.current).filter(id => !liveSaleIds.has(id));
       const seenWebOrderIds = new Set(remoteWebsiteOrdersRef.current.map(o => String(o?.id)));
       const combinedWebsiteOrders = [
         ...remoteWebsiteOrdersRef.current,
@@ -3463,7 +3486,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         website_orders: combinedWebsiteOrders,
         deletedProductIds,
         deletedWebsiteOrderIds: deletedWebsiteOrderIdsRef.current,
+        deletedSaleIds: sentPurgedIds,
       });
+      if (result.ok && sentPurgedIds.length) {
+        // Cloud confirmed: forget these ids (any re-added since stay out of the list).
+        for (const id of sentPurgedIds) purgedSaleIdsRef.current.delete(id);
+        savePurgedSaleIds(activeTenantId);
+      }
       const syncedAt = result.lastSyncAt || new Date().toISOString();
       setCloudDb((prev) => prev
         ? {
@@ -3824,7 +3853,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
    * (or everything, when this device has no data yet).
    */
   /** Adds a cloud copy (account or own database) to this device; never deletes here. */
-  const mergeRemoteCopy = React.useCallback((data: any, cloudSales: Sale[], automatic: boolean, sourceLabel: string) => {
+  const mergeRemoteCopy = React.useCallback((data: any, incomingSales: Sale[], automatic: boolean, sourceLabel: string) => {
+      // Bills removed here but not yet deleted from the cloud must not come back.
+      const purged = purgedSaleIdsRef.current;
+      const cloudSales = purged.size ? incomingSales.filter(s => !purged.has(s.id)) : incomingSales;
       const cloudProducts: Product[] = Array.isArray(data.products) ? data.products : [];
       const cloudDeletedProductIds: string[] = Array.isArray(data.deletedProductIds)
         ? data.deletedProductIds.filter((id: unknown): id is string => typeof id === 'string')
@@ -7634,13 +7666,16 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           onConnect={() => { setOrderImportOpen(false); setTab('integrations'); }}
           onClose={() => setOrderImportOpen(false)}
           onClearImportedShop={() => {
+            // Imported bills are only a copy of a file, so remove them for good: off this
+            // device (also older ones only marked removed) and, on the next sync, off the cloud.
             const count = sales.filter(s => s.id.startsWith('imp-sale-') && !s.deletedAt).length;
-            const at = new Date().toISOString();
-            setSales(current => current.map(s => s.id.startsWith('imp-sale-') && !s.deletedAt
-              ? { ...s, status: 'void', voidReason: s.voidReason || 'Imported bill removed', voidedAt: s.voidedAt || at, deletedAt: at, sync: 'pending' }
-              : s));
-            recordAudit('settings.updated', `Removed ${count} imported shop orders`);
-            notify('info', 'Imported shop orders removed', `${count} bill${count === 1 ? '' : 's'} removed from Orders and sales totals. You can import the file again.`);
+            const removedIds = sales.filter(s => s.id.startsWith('imp-sale-')).map(s => s.id);
+            for (const id of removedIds) purgedSaleIdsRef.current.add(id);
+            savePurgedSaleIds(activeTenantId);
+            const removedSet = new Set(removedIds);
+            setSales(current => current.filter(s => !removedSet.has(s.id)));
+            recordAudit('settings.updated', `Removed ${count} imported shop orders (${removedIds.length} records cleared from this device)`);
+            notify('info', 'Imported shop orders removed', `${count} bill${count === 1 ? '' : 's'} removed from this device${cloudActive ? ' and, on the next sync, from your cloud' : ''}. You can import the file again.`);
           }}
           onClearImported={() => {
             const count = importedWebsiteOrders.length;
@@ -7691,6 +7726,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                   sync: 'pending',
                 };
               });
+              // Bills imported again must not be deleted from the cloud by an earlier "remove".
+              if (purgedSaleIdsRef.current.size) {
+                for (const bill of converted) purgedSaleIdsRef.current.delete(bill.id);
+                savePurgedSaleIds(activeTenantId);
+              }
               setSales(current => {
                 const byId = new Map(current.map(s => [s.id, s]));
                 // Same bill = same number AND same order day (numbers restart each financial year).

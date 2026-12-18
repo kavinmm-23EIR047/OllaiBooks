@@ -448,7 +448,9 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
       const deletedOrders = Array.isArray(input.deletedWebsiteOrderIds) ? input.deletedWebsiteOrderIds.map(String).slice(-5000) : [];
       const deletedOrdersHash = hash(deletedOrders);
       const deletedOrdersChanged = seen.deletedOrdersHash !== deletedOrdersHash;
-      if (!count && !settingsChanged && !deletedChanged && !deletedOrdersChanged) {
+      // Removed imported bills: always sent until the app confirms and forgets them.
+      const deletedSales = Array.isArray(input.deletedSaleIds) ? input.deletedSaleIds.map(String).filter(Boolean) : [];
+      if (!count && !settingsChanged && !deletedChanged && !deletedOrdersChanged && !deletedSales.length) {
         return { ok: true, sent: 0, lastSyncAt: status().lastSyncAt, lastStats: status().lastStats };
       }
 
@@ -472,6 +474,10 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
                    updated_at=now()`,
                 [workspaceId, settingsPayload?.shop?.name || null, compressedSettings.gz],
               );
+            }
+            // Delete before upsert, so a bill removed and imported again keeps its new copy.
+            for (let i = 0; i < deletedSales.length; i += 5000) {
+              await client.query('DELETE FROM olaibooks.sales WHERE workspace_id=$1 AND id = ANY($2::text[])', [workspaceId, deletedSales.slice(i, i + 5000)]);
             }
             for (const table of Object.keys(TABLES)) {
               const stats = await upsert(client, table, workspaceId, changed[table]);

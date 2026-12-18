@@ -53,6 +53,8 @@ export interface CloudDbPayload {
   website_orders?: unknown[];
   deletedProductIds: string[];
   deletedWebsiteOrderIds?: string[];
+  /** Imported shop bills the user removed: deleted from the cloud copy, then forgotten. */
+  deletedSaleIds?: string[];
 }
 
 export interface DesktopUpdateState {
