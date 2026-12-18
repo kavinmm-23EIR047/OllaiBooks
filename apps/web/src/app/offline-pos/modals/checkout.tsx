@@ -2,24 +2,58 @@ import {
   Banknote, Check, ChevronDown, IndianRupee, X, Upload, FileText, QrCode, CreditCard, Layers,
   MapPin, Image as ImageIcon,
 } from 'lucide-react';
+import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { SplitPaymentEditor, lineKeyOf, splitRemaining } from '../restaurant-tools';
-import { sanitizeIntDigits, blockNonIntKeyDown, roundMoney, money } from '../pos-shared';
+import { sanitizeIntDigits, blockNonIntKeyDown, roundMoney, money, GSTIN_PATTERN } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
 /** Checkout popup: customer, delivery and design (pre-orders), advance and payment. */
 export function CheckoutModal({ pos }: { pos: Pos }) {
   const {
-    industry, features, cart, customer, setCustomer, phone, setPhone, orderType, customerState,
-    setCustomerState, customerGstin, setCustomerGstin, customerAddress, setCustomerAddress,
+    industry, features, cart, customer: initialCustomer, setCustomer, phone: initialPhone, setPhone, orderType, customerState,
+    setCustomerState, customerGstin: initialGstin, setCustomerGstin, customerAddress, setCustomerAddress,
     todayIsoDate, deliveryDate, setDeliveryDate, customisationDescription,
     setCustomisationDescription, customisationCharge, setCustomisationCharge, customisationImage,
     setCustomisationImage, advanceAmount, setAdvanceAmount, checkoutOpen, setCheckoutOpen,
     checkoutStep, setCheckoutStep, method, setMethod, cashTendered, setCashTendered, splitParts,
-    setSplitParts, taxRate, savingSale, recentCustomers, customerGstinValid, isInterstateSale,
+    setSplitParts, taxRate, savingSale, recentCustomers, isInterstateSale,
     isPreorder, customisationChargeAmount, grossSubtotal, discountAmount, effectiveTaxEnabled,
     simpleGstOnly, taxInclusive, gst, total, taxableValue, hasBillableItems, effectiveAdvance,
     preorderBalance, amountCollectedNow, cashChange, finishSale, handleCustomisationFileChange,
   } = pos;
+  // Keep fast keystrokes inside the checkout. Updating the POS state on every
+  // character also re-renders the billing screen and its large bill history.
+  const [draft, setDraft] = React.useState(() => ({
+    customer: initialCustomer, phone: initialPhone, gstin: initialGstin, state: customerState,
+  }));
+  const draftRef = React.useRef(draft);
+  const [touched, setTouched] = React.useState({ customer: false, phone: false, gstin: false });
+  const phoneInput = React.useRef<HTMLInputElement>(null);
+  const finishSaleRef = React.useRef(finishSale);
+  finishSaleRef.current = finishSale;
+  const updateDraft = (patch: Partial<typeof draft>) => {
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setDraft(next);
+  };
+  const commitDraft = () => {
+    const next = draftRef.current;
+    setCustomer(next.customer);
+    setPhone(next.phone);
+    setCustomerGstin(next.gstin);
+    setCustomerState(next.state);
+  };
+  const fillKnownCustomer = (match: typeof recentCustomers[number]) => {
+    const current = draftRef.current;
+    updateDraft({
+      customer: match.name,
+      phone: current.phone || match.phone || '',
+      state: current.state || match.state || '',
+    });
+  };
+  const { customer, phone, gstin: customerGstin } = draft;
+  const customerGstinValid = !customerGstin.trim() || GSTIN_PATTERN.test(customerGstin.trim().toUpperCase());
   if (!(checkoutOpen && (hasBillableItems || isPreorder))) return null;
   const phoneDigits = phone.replace(/\D/g, '');
   const phoneOk = phoneDigits.length >= 10;
@@ -37,7 +71,14 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
   if (isPreorder && !deliveryDate) missing.push('delivery date');
   if (!splitOk) missing.push(`split total of ${money(amountCollectedNow)}`);
   const ready = missing.length === 0 && !savingSale;
-  const confirm = () => { if (!ready) return; setCheckoutOpen(false); void finishSale(); };
+  const confirm = () => {
+    if (!ready) return;
+    // The save handler must see the latest committed customer details.
+    flushSync(commitDraft);
+    setCheckoutOpen(false);
+    void finishSaleRef.current();
+  };
+  const close = () => { commitDraft(); setCheckoutOpen(false); };
   const steps: Array<{ id: 'customer' | 'delivery' | 'payment'; title: string; required: boolean; done: boolean; summary: string }> = [
     {
       id: 'customer',
@@ -74,8 +115,8 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
     <div
       className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4"
       role="dialog" aria-modal="true" aria-label={isPreorder ? 'Book pre-order' : 'Complete bill'}
-      onClick={() => setCheckoutOpen(false)}
-      onKeyDown={e => { if (e.key === 'Escape') setCheckoutOpen(false); }}
+      onClick={close}
+      onKeyDown={e => { if (e.key === 'Escape') close(); }}
     >
       <div className="pos-preorder-sheet pos-checkout-sheet" onClick={e => e.stopPropagation()}>
         <div className="pos-preorder-head">
@@ -83,7 +124,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
             <h2>{isPreorder ? 'Book pre-order' : 'Complete bill'}</h2>
             <span>{cart.reduce((n, item) => n + item.quantity, 0)} item{cart.reduce((n, item) => n + item.quantity, 0) === 1 ? '' : 's'} · {orderType} · {money(total)}</span>
           </div>
-          <button type="button" className="pos-row-action" aria-label="Close" onClick={() => setCheckoutOpen(false)}><X size={16} /></button>
+          <button type="button" className="pos-row-action" aria-label="Close" onClick={close}><X size={16} /></button>
         </div>
 
         <div className="pos-checkout-body text-xs">
@@ -105,48 +146,57 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                   {open && step.id === 'customer' && (
                     <div className="pos-step-body space-y-2.5">
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <label className="pos-field-label">
-                          <span>{industry.customerLabel} name <span className="text-rose-600">*</span></span>
-                          <input
-                            autoFocus
-                            list="pos-checkout-customers"
-                            value={customer}
-                            onChange={e => {
-                              const val = e.target.value;
-                              setCustomer(val);
-                              const match = recentCustomers.find(c => c.name.toLowerCase() === val.trim().toLowerCase());
-                              if (match?.phone && !phone) setPhone(match.phone);
-                              if (match?.state && !customerState) setCustomerState(match.state);
-                            }}
-                            placeholder="Required"
-                            aria-invalid={!nameOk}
-                            className={!nameOk ? 'pos-input-required' : ''}
-                          />
-                          {!nameOk && <small className="pos-field-error">Enter the customer name.</small>}
-                          <datalist id="pos-checkout-customers">
-                            {recentCustomers.map(c => <option key={c.name} value={c.name}>{c.phone ? `${c.name} (${c.phone})` : c.name}</option>)}
-                          </datalist>
-                        </label>
+                        <div className="pos-field-label">
+                          <label htmlFor="checkout-customer-name">{industry.customerLabel} name <span className="text-rose-600">*</span></label>
+                          <div className="relative">
+                            <input
+                              id="checkout-customer-name"
+                              autoFocus
+                              autoComplete="off"
+                              value={customer}
+                              onChange={e => updateDraft({ customer: e.target.value })}
+                              onBlur={() => {
+                                const match = recentCustomers.find(c => c.name.toLowerCase() === draftRef.current.customer.trim().toLowerCase());
+                                if (match) fillKnownCustomer(match);
+                                setTouched(t => ({ ...t, customer: true }));
+                                commitDraft();
+                              }}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  phoneInput.current?.focus();
+                                }
+                              }}
+                              placeholder="Type customer name"
+                              aria-invalid={touched.customer && !nameOk}
+                              className={touched.customer && !nameOk ? 'pos-input-required' : ''}
+                            />
+                          </div>
+                          {touched.customer && !nameOk && <small className="pos-field-error">Enter the customer name.</small>}
+                        </div>
                         <label className="pos-field-label">
                           <span>Phone <span className="text-rose-600">*</span></span>
                           <input
+                            ref={phoneInput}
                             inputMode="tel"
+                            autoComplete="off"
                             maxLength={15}
                             value={phone}
-                            onChange={e => setPhone(e.target.value.replace(/[^\d+ ]/g, ''))}
+                            onChange={e => updateDraft({ phone: e.target.value.replace(/[^\d+ ]/g, '') })}
+                            onBlur={() => { setTouched(t => ({ ...t, phone: true })); commitDraft(); }}
                             placeholder="10-digit mobile (required)"
-                            aria-invalid={!phoneOk}
-                            className={!phoneOk ? 'pos-input-required' : ''}
+                            aria-invalid={touched.phone && !phoneOk}
+                            className={touched.phone && !phoneOk ? 'pos-input-required' : ''}
                           />
-                          {!phoneOk && <small className="pos-field-error">{phoneDigits.length ? 'Enter a 10-digit mobile number.' : 'Enter the mobile number.'}</small>}
+                          {touched.phone && !phoneOk && <small className="pos-field-error">{phoneDigits.length ? 'Enter a 10-digit mobile number.' : 'Enter the mobile number.'}</small>}
                         </label>
                       </div>
                       <label className="pos-field-label">
                         <span>Customer GSTIN <span className="font-normal text-slate-500">(only for business customers)</span></span>
-                        <input value={customerGstin} onChange={e => setCustomerGstin(e.target.value.toUpperCase())} maxLength={15} placeholder="33ABCDE1234F1Z5" aria-invalid={!customerGstinValid} className={!customerGstinValid ? 'pos-input-required' : ''} />
-                        {!customerGstinValid && <small className="pos-field-error">A GSTIN has 15 characters. Fix it or leave it empty.</small>}
+                        <input value={customerGstin} onChange={e => updateDraft({ gstin: e.target.value.toUpperCase() })} onBlur={() => { setTouched(t => ({ ...t, gstin: true })); commitDraft(); }} maxLength={15} placeholder="33ABCDE1234F1Z5" aria-invalid={touched.gstin && !customerGstinValid} className={touched.gstin && !customerGstinValid ? 'pos-input-required' : ''} />
+                        {touched.gstin && !customerGstinValid && <small className="pos-field-error">A GSTIN has 15 characters. Fix it or leave it empty.</small>}
                       </label>
-                      <button type="button" className="pos-primary-action" disabled={!customerDone} onClick={() => goNext('customer')}>Continue</button>
+                      <button type="button" className="pos-primary-action" disabled={!customerDone} onClick={() => { commitDraft(); goNext('customer'); }}>Continue</button>
                     </div>
                   )}
 
