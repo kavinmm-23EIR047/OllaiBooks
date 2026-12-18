@@ -37,6 +37,7 @@ try {
   const queries = [];
   const storedRows = { workspaces: [], sales: [], products: [], purchases: [], stock: [], website_orders: [] };
   let connectAttempts = 0;
+  let salesClock = 0;
 
   class MockClient {
     constructor(config) {
@@ -62,10 +63,25 @@ try {
         return { rows: [] };
       }
       if (sql.startsWith('INSERT INTO olaibooks.sales')) {
-        // params layout: workspace_id, id, ...9 cols, data_gz
-        const gz = params[params.length - 1];
-        storedRows.sales = [{ data_gz: gz, data: null }];
+        // params per row: workspace_id, id, ...cols, data_gz; each row ends with now())
+        const rowCount = (sql.match(/now\(\)\)/g) || []).length || 1;
+        const per = params.length / rowCount;
+        for (let r = 0; r < rowCount; r += 1) {
+          const rowId = params[r * per + 1];
+          salesClock += 1;
+          const row = { id: rowId, data_gz: params[r * per + per - 1], data: null, updated_at: new Date(Date.UTC(2026, 11, 1) + salesClock * 1000) };
+          storedRows.sales = [...storedRows.sales.filter((x) => x.id !== rowId), row];
+        }
         return { rows: [] };
+      }
+      if (sql.startsWith('DELETE FROM olaibooks.sales')) {
+        const toDelete = new Set(params[1] || []);
+        storedRows.sales = storedRows.sales.filter((r) => !toDelete.has(r.id));
+        return { rows: [] };
+      }
+      if (/FROM olaibooks\.sales WHERE workspace_id=\$1 AND updated_at > \$2/.test(sql)) {
+        const since = Date.parse(params[1]);
+        return { rows: storedRows.sales.filter((r) => r.updated_at.getTime() > since) };
       }
       if (sql.startsWith('INSERT INTO olaibooks.website_orders')) {
         const gz = params[params.length - 1];
@@ -80,7 +96,7 @@ try {
       if (sql.startsWith('SELECT settings_gz, settings FROM olaibooks.workspaces')) {
         return { rows: storedRows.workspaces };
       }
-      const match = sql.match(/SELECT data_gz, data FROM olaibooks\.(\w+)/);
+      const match = sql.match(/SELECT data_gz, data(?:, updated_at)? FROM olaibooks\.(\w+)/);
       if (match) {
         return { rows: storedRows[match[1]] || [] };
       }
@@ -162,6 +178,50 @@ try {
     });
     const pulledAfterDelete = await db.pull('tenant-1');
     assert.deepEqual(pulledAfterDelete.website_orders, []);
+
+    // 4. Changed-bills-only upload
+    const base = {
+      workspaceId: 'tenant-1',
+      settings: { shop: { name: 'Demo Bakery' }, taxEnabled: true, taxRate: 5 },
+      products: [],
+      purchases: [],
+      stock: [],
+      website_orders: [],
+      deletedProductIds: [],
+      deletedWebsiteOrderIds: ['web-order-1'],
+    };
+    const sale2 = { ...sampleSale, id: 'sale-2', number: 'INV/26-27/102' };
+    const partial = await db.push({ ...base, sales: [sale2], salesChangedOnly: true });
+    assert.equal(partial.ok, true);
+    assert.equal(partial.sent, 1, 'only the bill that was sent is uploaded');
+    // sale-1 was not sent but its fingerprint was kept: a full upload finds nothing new
+    const fullAgain = await db.push({ ...base, sales: [sampleSale, sale2] });
+    assert.equal(fullAgain.sent, 0);
+    // No fingerprints yet for this workspace: a changed-only upload asks for every bill
+    const fresh = await db.push({ ...base, workspaceId: 'tenant-2', sales: [sale2], salesChangedOnly: true });
+    assert.equal(fresh.ok, false);
+    assert.equal(fresh.needFullSales, true);
+    // A deleted bill leaves the cloud, and the same id sent again is uploaded again
+    const deleted = await db.push({ ...base, sales: [], salesChangedOnly: true, deletedSaleIds: ['sale-2'] });
+    assert.equal(deleted.ok, true);
+    assert.ok(!storedRows.sales.some((r) => r.id === 'sale-2'));
+    const readded = await db.push({ ...base, sales: [sale2], salesChangedOnly: true });
+    assert.equal(readded.sent, 1);
+    assert.ok(storedRows.sales.some((r) => r.id === 'sale-2'));
+
+    // 5. Download of only the bills changed after salesSince
+    const everything = await db.pull('tenant-1');
+    assert.equal(everything.sales.length, 2);
+    assert.ok(everything.salesCursor, 'a full download returns the newest change time');
+    const nothingNew = await db.pull('tenant-1', { salesSince: everything.salesCursor });
+    assert.deepEqual(nothingNew.sales, []);
+    assert.equal(nothingNew.salesCursor, null);
+    assert.equal(nothingNew.products.length, 0, 'other tables still come whole');
+    const sale3 = { ...sampleSale, id: 'sale-3', number: 'INV/26-27/103' };
+    await db.push({ ...base, sales: [sale3], salesChangedOnly: true });
+    const newer = await db.pull('tenant-1', { salesSince: everything.salesCursor });
+    assert.deepEqual(newer.sales.map((s) => s.id), ['sale-3']);
+    assert.ok(newer.salesCursor > everything.salesCursor);
     console.log(`ok  cloud-db: TLS fallback, gzip compression (${push1.lastStats.savedPercent}% saved), delta sync, website_orders & pull restore`);
   })().catch((err) => {
     console.error(err);

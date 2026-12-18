@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS olaibooks.sales (
 ALTER TABLE olaibooks.sales ADD COLUMN IF NOT EXISTS data_gz bytea;
 ALTER TABLE olaibooks.sales ALTER COLUMN data DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS sales_workspace_date ON olaibooks.sales (workspace_id, bill_date DESC);
+CREATE INDEX IF NOT EXISTS sales_workspace_updated ON olaibooks.sales (workspace_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS olaibooks.products (
   workspace_id text NOT NULL,
@@ -424,13 +425,21 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
         ? saved
         : { schema: SCHEMA, version: STATE_VERSION };
       const seen = state[workspaceId] || {};
+      // The app may send only the bills changed since its last upload. That needs the
+      // fingerprint of every bill uploaded before; without them (new database, reset
+      // state) ask the app to send every bill once instead.
+      const salesChangedOnly = input.salesChangedOnly === true;
+      if (salesChangedOnly && !seen.sales) {
+        return { ok: false, needFullSales: true, error: 'Full upload needed' };
+      }
       const nextSeen = {};
       const changed = {};
       let count = 0;
       for (const table of Object.keys(TABLES)) {
         const records = Array.isArray(input[table]) ? input[table].filter((r) => r && r.id) : [];
         const tableSeen = seen[table] || {};
-        nextSeen[table] = {};
+        // Only changed bills were sent: keep the fingerprints of all the others.
+        nextSeen[table] = table === 'sales' && salesChangedOnly ? { ...tableSeen } : {};
         changed[table] = [];
         for (const record of records) {
           const h = hash(record);
@@ -450,6 +459,8 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
       const deletedOrdersChanged = seen.deletedOrdersHash !== deletedOrdersHash;
       // Removed imported bills: always sent until the app confirms and forgets them.
       const deletedSales = Array.isArray(input.deletedSaleIds) ? input.deletedSaleIds.map(String).filter(Boolean) : [];
+      // A deleted bill's fingerprint goes too, so the same id uploaded again is sent in full.
+      for (const id of deletedSales) delete nextSeen.sales[id];
       if (!count && !settingsChanged && !deletedChanged && !deletedOrdersChanged && !deletedSales.length) {
         return { ok: true, sent: 0, lastSyncAt: status().lastSyncAt, lastStats: status().lastStats };
       }
@@ -517,14 +528,35 @@ function createCloudDb({ dir, encrypt, decrypt, Client }) {
     });
   }
 
-  /** Everything stored for this workspace, decompressed for "Restore from my database". */
-  function pull(workspaceId) {
+  /**
+   * Everything stored for this workspace, decompressed for "Restore from my database".
+   * With options.salesSince only the bills changed in the cloud after that time come
+   * back (the other tables are small and always come whole), so a routine check for
+   * new bills does not download every bill. salesCursor is the newest change time
+   * among the bills returned, to send back as salesSince next time.
+   */
+  function pull(workspaceId, options) {
     return serial(() => withClient(async (client) => {
       const id = String(workspaceId || '');
+      const sinceMs = typeof options?.salesSince === 'string' ? Date.parse(options.salesSince) : NaN;
+      const since = Number.isFinite(sinceMs) ? new Date(sinceMs).toISOString() : null;
       const ws = await client.query('SELECT settings_gz, settings FROM olaibooks.workspaces WHERE workspace_id=$1', [id]);
       const wsRow = ws.rows[0];
-      const out = { settings: wsRow ? decompressJson(wsRow.settings_gz, wsRow.settings) : null };
+      const out = { settings: wsRow ? decompressJson(wsRow.settings_gz, wsRow.settings) : null, salesCursor: null };
       for (const table of Object.keys(TABLES)) {
+        if (table === 'sales') {
+          const res = since
+            ? await client.query('SELECT data_gz, data, updated_at FROM olaibooks.sales WHERE workspace_id=$1 AND updated_at > $2::timestamptz', [id, since])
+            : await client.query('SELECT data_gz, data, updated_at FROM olaibooks.sales WHERE workspace_id=$1', [id]);
+          let newest = 0;
+          for (const row of res.rows) {
+            const at = row.updated_at instanceof Date ? row.updated_at.getTime() : Date.parse(row.updated_at);
+            if (Number.isFinite(at) && at > newest) newest = at;
+          }
+          out.salesCursor = newest ? new Date(newest).toISOString() : null;
+          out.sales = res.rows.map((r) => decompressJson(r.data_gz, r.data)).filter(Boolean);
+          continue;
+        }
         const res = await client.query(`SELECT data_gz, data FROM olaibooks.${table} WHERE workspace_id=$1`, [id]);
         out[table] = res.rows.map((r) => decompressJson(r.data_gz, r.data)).filter(Boolean);
       }

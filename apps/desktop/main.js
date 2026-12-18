@@ -236,7 +236,11 @@ function registerCloudDbHandlers() {
     if (!payload || typeof payload !== 'object') throw new Error('Invalid sync data');
     return getCloudDb().push(payload);
   }));
-  ipcMain.handle('ob:cloud-db-pull', wrap(async (_e, workspaceId) => ({ data: await getCloudDb().pull(String(workspaceId || '')) })));
+  ipcMain.handle('ob:cloud-db-pull', wrap(async (_e, workspaceId, options) => ({
+    data: await getCloudDb().pull(String(workspaceId || ''), {
+      salesSince: options && typeof options.salesSince === 'string' ? options.salesSince : undefined,
+    }),
+  })));
 }
 
 function registerFileHandlers() {

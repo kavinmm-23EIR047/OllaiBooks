@@ -27,7 +27,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     connect: (connectionString) => ipcRenderer.invoke('ob:cloud-db-connect', String(connectionString || '')),
     disconnect: () => ipcRenderer.invoke('ob:cloud-db-disconnect'),
     push: (payload) => ipcRenderer.invoke('ob:cloud-db-push', payload),
-    pull: (workspaceId) => ipcRenderer.invoke('ob:cloud-db-pull', String(workspaceId || '')),
+    pull: (workspaceId, options) => ipcRenderer.invoke('ob:cloud-db-pull', String(workspaceId || ''), {
+      salesSince: options && typeof options.salesSince === 'string' ? options.salesSince : undefined,
+    }),
   },
   savedCredentials: {
     get: () => ipcRenderer.invoke('ob:saved-login-get'),

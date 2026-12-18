@@ -68,8 +68,8 @@ import { importWebsiteOrdersFromFile, shopImportKey, type ImportedWebsiteOrder }
 import { DEFAULT_BILL_SERIES, billSequenceOf, financialYearLabel, financialYearStart, nextBillNumber, seriesFromLastBill, type BillSeries } from '@/lib/bill-series';
 import { applyPurchaseToInventory, reversePurchaseFromInventory, type InventoryItem } from '@/lib/inventory';
 import { AuditBillReport, type AuditBillRow } from '@/components/pos/audit-bill-report';
-import { createLocalBackupArchive, restoreJsonFromLocalArchive } from '@/lib/local-backup';
-import { buildLocalDataFiles } from '@/lib/local-data-files';
+import { restoreJsonFromLocalArchive } from '@/lib/local-backup';
+import { buildBackupOffThread, type BuiltBackup } from '@/lib/backup-builder';
 import {
   printKitchenOrderTicket,
   printInvoiceDocument,
@@ -3466,13 +3466,6 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
   // Full Device Backup & Restore (JSON)
   const backupData = () => ({ tenantId: activeTenantId, shop, products, deletedProductIds, deletedWebsiteOrderIds, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, websiteOrders: remoteWebsiteOrders, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
-  const backupArchive = () => createLocalBackupArchive(backupData());
-  const archiveToBase64 = (archive: Uint8Array) => {
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let offset = 0; offset < archive.length; offset += chunkSize) binary += String.fromCharCode(...Array.from(archive.subarray(offset, offset + chunkSize)));
-    return btoa(binary);
-  };
   const backupFileName = () => `olaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
 
   const cloudDbWorkspaceId = activeTenantId || safeSegment(shop.name, 'My Business');
@@ -3482,6 +3475,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
   };
+  // Bills (by object) already uploaded, and the database every bill was last sent to in full.
+  // Bills are never changed in place, so an edited bill is a new object and is sent again.
+  const pushedSalesRef = React.useRef(new WeakSet<Sale>());
+  const fullSalesPushKeyRef = React.useRef('');
   const pushToOwnDatabase = React.useCallback(async (manual = false): Promise<boolean> => {
     if (storageChoice === 'local') {
       if (manual) notify('info', 'Local device only mode', 'Switch to Local + Cloud in Backup & Help to upload to Setting Cloud.');
@@ -3491,15 +3488,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     if (!api) return false;
     if (manual) setCloudDbBusy('sync');
     try {
-      const normalizedSales = sales.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const } : s));
-      const liveSaleIds = new Set(sales.map(s => s.id));
-      const sentPurgedIds = Array.from(purgedSaleIdsRef.current).filter(id => !liveSaleIds.has(id));
+      // Only bills changed since the last upload are sent; the desktop keeps a fingerprint of
+      // every bill it uploaded. The first upload after opening the app, an upload to another
+      // database, and "Sync now" send every bill (the desktop still uploads only real changes).
+      const pushKey = `${cloudDbWorkspaceId}|${cloudDb?.host || ''}|${cloudDb?.database || ''}`;
+      const pushed = pushedSalesRef.current;
+      const sendAllSales = manual || fullSalesPushKeyRef.current !== pushKey;
+      const salesToSend = sendAllSales ? sales : sales.filter(s => !pushed.has(s));
+      const forCloud = (list: Sale[]) => list.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const } : s));
+      let sentPurgedIds: string[] = [];
+      if (purgedSaleIdsRef.current.size) {
+        const liveSaleIds = new Set(sales.map(s => s.id));
+        sentPurgedIds = Array.from(purgedSaleIdsRef.current).filter(id => !liveSaleIds.has(id));
+      }
       const seenWebOrderIds = new Set(remoteWebsiteOrdersRef.current.map(o => String(o?.id)));
       const combinedWebsiteOrders = [
         ...remoteWebsiteOrdersRef.current,
         ...importedWebsiteOrdersRef.current.filter(o => !seenWebOrderIds.has(String(o?.id))),
       ];
-      const result = await api.push({
+      const payload = {
         workspaceId: cloudDbWorkspaceId,
         settings: {
           shop,
@@ -3512,7 +3519,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           deletedProductIds,
           deletedWebsiteOrderIds: deletedWebsiteOrderIdsRef.current,
         },
-        sales: normalizedSales,
+        sales: forCloud(salesToSend),
+        salesChangedOnly: !sendAllSales,
         products,
         purchases,
         stock: inventory,
@@ -3520,7 +3528,18 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         deletedProductIds,
         deletedWebsiteOrderIds: deletedWebsiteOrderIdsRef.current,
         deletedSaleIds: sentPurgedIds,
-      });
+      };
+      let sentSales = salesToSend;
+      let result = await api.push(payload);
+      if (!result.ok && result.needFullSales) {
+        // The desktop has no record of earlier uploads (new database or reset): send every bill.
+        sentSales = sales;
+        result = await api.push({ ...payload, sales: forCloud(sales), salesChangedOnly: false });
+      }
+      if (result.ok) {
+        for (const s of sentSales) pushed.add(s);
+        fullSalesPushKeyRef.current = pushKey;
+      }
       if (result.ok && sentPurgedIds.length) {
         // Cloud confirmed: forget these ids (any re-added since stay out of the list).
         for (const id of sentPurgedIds) purgedSaleIdsRef.current.delete(id);
@@ -3537,8 +3556,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
           }
         : prev);
       if (result.ok) {
-        setSales(current => (current.some(s => s.sync === 'pending')
-          ? current.map(s => (s.sync === 'pending' ? { ...s, sync: 'synced' as const, syncedAt } : s))
+        // Only bills that were uploaded; a bill saved while this upload ran stays pending.
+        setSales(current => (current.some(s => s.sync === 'pending' && pushed.has(s))
+          ? current.map(s => (s.sync === 'pending' && pushed.has(s) ? { ...s, sync: 'synced' as const, syncedAt } : s))
           : current));
         setLastSyncedAt(syncedAt);
         setCloudBackupAt(syncedAt);
@@ -3573,21 +3593,24 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     } finally {
       if (manual) setCloudDbBusy('idle');
     }
-  }, [cloudDbWorkspaceId, storageChoice, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
+  }, [cloudDbWorkspaceId, cloudDb?.host, cloudDb?.database, storageChoice, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
   pushToOwnDatabaseRef.current = pushToOwnDatabase;
 
   const exportBackup = async (options?: { silent?: boolean }) => {
     const bridge = getDesktopBridge();
     const at = new Date().toISOString();
-    let archive: Uint8Array;
-    try { archive = backupArchive(); }
-    catch (error) {
+    // Built in a background worker: with 16k bills the ZIP + Excel copies took ~6 s
+    // on the main thread and froze the counter screen.
+    let built: BuiltBackup;
+    try {
+      built = await buildBackupOffThread({ data: backupData(), asBase64: Boolean(bridge), withDataFiles: Boolean(bridge?.saveDataFiles) });
+    } catch (error) {
       setLocalBackupError('Could not build the local backup archive.');
       if (!options?.silent) notify('error', 'Backup could not be prepared', error instanceof Error ? error.message : 'Could not compress this workspace.');
       return false;
     }
     if (bridge) {
-      const result = await bridge.saveBackupFile({ archiveBase64: archiveToBase64(archive), fileName: backupFileName(), business: shop.name });
+      const result = await bridge.saveBackupFile({ archiveBase64: built.archiveBase64 || '', fileName: backupFileName(), business: shop.name });
       if (!result.ok) {
         setLocalBackupError(result.error || 'The local ZIP archive could not be saved.');
         if (!options?.silent) notify('error', 'Backup not saved', result.error || 'Check that the Documents folder is writable.');
@@ -3596,9 +3619,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       setLastBackupAt(at);
       setLocalBackupError(null);
       // Refresh the readable Excel copies in Documents/OlaiBooks/<Business>/Data.
-      if (bridge.saveDataFiles) {
+      if (bridge.saveDataFiles && built.dataFiles) {
         try {
-          const dataResult = await bridge.saveDataFiles({ business: shop.name, files: buildLocalDataFiles({ sales, products, purchases, inventory }) });
+          const dataResult = await bridge.saveDataFiles({ business: shop.name, files: built.dataFiles });
           if (dataResult.locked?.length && !options?.silent) {
             notify('warning', 'Close the file in Excel', `${dataResult.locked.join(', ')} is open in another program, so it was not refreshed.`);
           }
@@ -3612,6 +3635,12 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       return true;
     }
     if (options?.silent) return false; // browser and mobile file pickers require a user action
+    const archive = built.archive;
+    if (!archive) {
+      setLocalBackupError('Could not build the local backup archive.');
+      notify('error', 'Backup could not be prepared', 'Could not compress this workspace.');
+      return false;
+    }
     const archiveBuffer = archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength) as ArrayBuffer;
     const url = URL.createObjectURL(new Blob([archiveBuffer], { type: 'application/zip' }));
     const link = document.createElement('a');
@@ -3739,14 +3768,56 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     return () => { cancelled = true; };
   }, [online, posSessionMode, authReady, ready, loadedTenantId, activeTenantId, pendingWebsiteUpdates, refreshWebsiteOrders]);
 
-  // A changed workspace creates a local ZIP backup on desktop after a quiet period (debounced 30s so large 10k+ bill books don't freeze on rapid edits).
+  // Desktop auto-backup (ZIP + Excel copies of every bill). It is heavy, so it runs at
+  // most once an hour, built in a background worker, and waits for a quiet moment
+  // (30 s without typing or clicks; never more than 2 hours). It used to run 30 s after
+  // every change and froze billing for seconds each time. Changes not yet backed up
+  // when the app closes are backed up a few minutes after the next start. The device
+  // database itself is still saved within a moment of every change.
   // Cloud sync remains independently controlled by the user's cloud setting.
+  const exportBackupRef = React.useRef(exportBackup);
+  exportBackupRef.current = exportBackup;
+  const lastBackupAtRef = React.useRef(lastBackupAt);
+  lastBackupAtRef.current = lastBackupAt;
+  const backupDirtyRef = React.useRef(false);
+  const autoBackupRunningRef = React.useRef(false);
+  const lastAutoBackupTryRef = React.useRef(0);
+  const lastInputAtRef = React.useRef(Date.now());
+  React.useEffect(() => {
+    const mark = () => { lastInputAtRef.current = Date.now(); };
+    window.addEventListener('keydown', mark, true);
+    window.addEventListener('pointerdown', mark, true);
+    return () => {
+      window.removeEventListener('keydown', mark, true);
+      window.removeEventListener('pointerdown', mark, true);
+    };
+  }, []);
+  React.useEffect(() => {
+    if (!ready || loadedTenantId !== activeTenantId) return;
+    if (!sales.length && !products.length && !purchases.length) return;
+    backupDirtyRef.current = true;
+  }, [ready, loadedTenantId, activeTenantId, sales, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate]);
   React.useEffect(() => {
     if (!ready || loadedTenantId !== activeTenantId || !getDesktopBridge()) return;
-    if (!sales.length && !products.length && !purchases.length) return;
-    const timer = window.setTimeout(() => { void exportBackup({ silent: true }); }, 30000);
-    return () => window.clearTimeout(timer);
-  }, [ready, loadedTenantId, activeTenantId, sales, products, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate]); // eslint-disable-line react-hooks/exhaustive-deps
+    const openedAt = Date.now();
+    const HOUR = 60 * 60 * 1000;
+    const timer = window.setInterval(() => {
+      if (!backupDirtyRef.current || autoBackupRunningRef.current) return;
+      const now = Date.now();
+      const lastBackup = Math.max(Date.parse(lastBackupAtRef.current || '') || 0, lastAutoBackupTryRef.current);
+      if (now - openedAt < 3 * 60 * 1000 || now - lastBackup < HOUR) return;
+      const quiet = now - lastInputAtRef.current >= 30 * 1000;
+      if (!quiet && now - lastBackup < 2 * HOUR) return;
+      backupDirtyRef.current = false;
+      autoBackupRunningRef.current = true;
+      lastAutoBackupTryRef.current = now;
+      void exportBackupRef.current({ silent: true })
+        .then(ok => { if (!ok) backupDirtyRef.current = true; })
+        .catch(() => { backupDirtyRef.current = true; })
+        .finally(() => { autoBackupRunningRef.current = false; });
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [ready, loadedTenantId, activeTenantId]);
 
   const backupAgeDays = lastBackupAt ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 864e5) : null;
   const billsSinceBackup = lastBackupAt ? sales.filter(s => s.date > lastBackupAt).length : sales.length;
@@ -3945,43 +4016,70 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         return;
       }
       const deviceWasEmpty = !products.length && !sales.length;
-      const mergeById = <T extends { id?: string },>(current: T[], incoming: T[]) => {
-        const seen = new Set(current.map(item => item.id).filter(Boolean));
-        return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
+      // Each list keeps its current array when the cloud brings nothing new, so a check
+      // that finds nothing changes nothing: no save, re-render or upload follows it.
+      const addMissing = <T extends { id?: string },>(current: T[], incoming: T[]): T[] => {
+        if (!incoming.length) return current;
+        const seen = new Set<string>();
+        for (const item of current) if (item.id) seen.add(item.id);
+        const extra = incoming.filter(item => item.id && !seen.has(item.id));
+        return extra.length ? [...current, ...extra] : current;
       };
+      const without = <T,>(current: T[], drop: (item: T) => boolean): T[] => (current.some(drop) ? current.filter(item => !drop(item)) : current);
       // Sets, not nested .some(): with 16k bills on both sides a nested scan froze the app.
-      const localSaleIds = new Set(sales.map(s => s.id));
+      let newBills = 0;
+      if (cloudSales.length) {
+        const localSaleIds = new Set(sales.map(s => s.id));
+        newBills = cloudSales.filter(sale => !localSaleIds.has(sale.id)).length;
+      }
       const localProductIds = new Set(products.map(p => p.id));
-      const newBills = cloudSales.filter(sale => !localSaleIds.has(sale.id)).length;
       const newProducts = visibleCloudProducts.filter(p => !localProductIds.has(p.id)).length;
-      setSales(current => mergeById(current, cloudSales).sort((a, b) => b.date.localeCompare(a.date)));
-      setDeletedProductIds(mergedDeletedIds);
-      setDeletedWebsiteOrderIds(mergedDeletedWebIds);
-      setProducts(current => mergeById(current.filter(p => !deletedSet.has(p.id)), visibleCloudProducts));
-      setPurchases(current => mergeById(current, cloudPurchases).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-      setInventory(current => mergeById(current, cloudInventory));
-      setReminders(current => mergeById(current, cloudReminders));
-      if (cloudHeldOrders.length) setHeldOrders(current => mergeById(current, cloudHeldOrders));
-      setPendingWebsiteUpdates(current => mergeById(current, cloudPendingWebsiteUpdates));
+      // Bills that came from the cloud are already there: don't upload them again.
+      for (const sale of cloudSales) pushedSalesRef.current.add(sale);
+      setSales(current => {
+        const next = addMissing(current, cloudSales);
+        return next === current ? current : next.sort((a, b) => b.date.localeCompare(a.date));
+      });
+      const localDeletedProductIds = new Set(deletedProductIds);
+      if (cloudDeletedProductIds.some(id => !localDeletedProductIds.has(id))) setDeletedProductIds(mergedDeletedIds);
+      const localDeletedWebIds = new Set(deletedWebsiteOrderIdsRef.current);
+      if (cloudDeletedWebIds.some(id => !localDeletedWebIds.has(id))) setDeletedWebsiteOrderIds(mergedDeletedWebIds);
+      setProducts(current => addMissing(without(current, p => deletedSet.has(p.id)), visibleCloudProducts));
+      setPurchases(current => {
+        const next = addMissing(current, cloudPurchases);
+        return next === current ? current : next.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      });
+      setInventory(current => addMissing(current, cloudInventory));
+      setReminders(current => addMissing(current, cloudReminders));
+      if (cloudHeldOrders.length) setHeldOrders(current => addMissing(current, cloudHeldOrders));
+      setPendingWebsiteUpdates(current => addMissing(current, cloudPendingWebsiteUpdates));
       if (cloudWebsiteOrders.length || mergedDeletedWebIds.length) {
         const cloudImported = cloudWebsiteOrders.filter((o: any) => String(o?.id).startsWith('imp-'));
         const cloudRemoteWeb = cloudWebsiteOrders.filter((o: any) => !String(o?.id).startsWith('imp-'));
-        setImportedWebsiteOrders(current => mergeById(current.filter(o => !deletedWebSet.has(o.id)), cloudImported));
-        setWebsiteOrders(current => mergeById(current.filter(o => !deletedWebSet.has(String(o.id))), cloudRemoteWeb).sort((a, b) => {
-          const da = Date.parse(String(a?.orderDate || a?.createdAt || 0)) || 0;
-          const db = Date.parse(String(b?.orderDate || b?.createdAt || 0)) || 0;
-          return db - da;
-        }));
+        setImportedWebsiteOrders(current => addMissing(without(current, o => deletedWebSet.has(o.id)), cloudImported));
+        setWebsiteOrders(current => {
+          const next = addMissing(without(current, (o: any) => deletedWebSet.has(String(o.id))), cloudRemoteWeb);
+          return next === current ? current : next.sort((a, b) => {
+            const da = Date.parse(String(a?.orderDate || a?.createdAt || 0)) || 0;
+            const db = Date.parse(String(b?.orderDate || b?.createdAt || 0)) || 0;
+            return db - da;
+          });
+        });
       }
-      setAuditLog(current => mergeById(current, cloudAudit));
+      setAuditLog(current => addMissing(current, cloudAudit));
       if (data.shop) {
         setShop(prev => {
           if (deviceWasEmpty) return { ...prev, ...data.shop };
-          const filled = { ...prev } as Record<string, unknown>;
+          const mine = prev as Record<string, unknown>;
+          let filled: Record<string, unknown> | null = null;
           for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
-            if (filled[key] === undefined || filled[key] === '' || filled[key] === null) filled[key] = value;
+            const own = mine[key];
+            if ((own === undefined || own === '' || own === null) && value !== own) {
+              filled = filled || { ...mine };
+              filled[key] = value;
+            }
           }
-          return filled as unknown as Shop;
+          return filled ? (filled as unknown as Shop) : prev;
         });
       }
       if (deviceWasEmpty && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
@@ -3992,7 +4090,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       notify('success', automatic && !deviceWasEmpty ? `${newBills} new bill${newBills === 1 ? '' : 's'} from your other device` : automatic ? 'Your data is back on this device' : `Restored from ${sourceLabel}`, `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
   }, [products, deletedProductIds, sales, notify, recordAudit]);
 
-  const restoreFromCloud = React.useCallback(async (automatic = false) => {
+  // Newest cloud change time among the bills downloaded so far (per database), so the
+  // check on returning to the window downloads only bills changed since, not every bill.
+  const pullCursorRef = React.useRef<{ key: string; cursor: string | null }>({ key: '', cursor: null });
+  const restoreFromCloud = React.useCallback(async (automatic = false, onlyChanges = false) => {
     const api = getDesktopBridge()?.cloudDb;
     if (!api || !cloudDb?.configured || cloudBusy !== 'idle') {
       if (!automatic) notify('info', 'Connect Setting Cloud first', 'Main cloud stores login & subscription only. Connect your Postgres database in Settings to restore sales, invoices & reports.');
@@ -4000,12 +4101,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     }
     setCloudBusy('restore');
     try {
-      const result = await api.pull(cloudDbWorkspaceId);
+      const pullKey = `${cloudDbWorkspaceId}|${cloudDb?.host || ''}|${cloudDb?.database || ''}`;
+      const known = pullCursorRef.current.key === pullKey ? pullCursorRef.current.cursor : null;
+      // 10 minutes of overlap, so a bill saved while the last check ran is not missed.
+      const salesSince = onlyChanges && known ? new Date(Date.parse(known) - 10 * 60 * 1000).toISOString() : undefined;
+      const result = await api.pull(cloudDbWorkspaceId, salesSince ? { salesSince } : undefined);
       if (!result.ok || !result.data) {
         if (!automatic) notify('error', 'Couldn’t restore from Setting Cloud', result.error || 'Check your internet and database connection.');
         return;
       }
-      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = result.data;
+      const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [], salesCursor = null } = result.data;
+      pullCursorRef.current = {
+        key: pullKey,
+        cursor: salesSince ? ([known, salesCursor].filter((t): t is string => Boolean(t)).sort().pop() ?? null) : salesCursor,
+      };
       cloudChecked.current = activeTenantId;
       mergeRemoteCopy(
         { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
@@ -4018,7 +4127,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     } finally {
       setCloudBusy('idle');
     }
-  }, [cloudDb?.configured, cloudBusy, cloudDbWorkspaceId, activeTenantId, notify, mergeRemoteCopy]);
+  }, [cloudDb?.configured, cloudDb?.host, cloudDb?.database, cloudBusy, cloudDbWorkspaceId, activeTenantId, notify, mergeRemoteCopy]);
 
   React.useEffect(() => {
     const api = getDesktopBridge()?.cloudDb;
@@ -4298,9 +4407,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     </div>
   );
 
-  // Local + Cloud: bring in bills uploaded from other devices when the app opens,
-  // and again when the window comes back into view (at most every 5 minutes).
-  // The merge only adds missing records, so nothing on this device is overwritten.
+  // Local + Cloud: bring in bills uploaded from other devices when the app opens (all
+  // bills), and again when the window comes back into view (at most every 5 minutes;
+  // only bills changed since the last check). The merge only adds missing records,
+  // so nothing on this device is overwritten.
   const autoRestoreTried = React.useRef<string | null>(null);
   const lastAutoPullAt = React.useRef(0);
   const restoreFromCloudRef = React.useRef(restoreFromCloud);
@@ -4316,7 +4426,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     const onVisible = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastAutoPullAt.current < 5 * 60 * 1000) return;
       lastAutoPullAt.current = Date.now();
-      void restoreFromCloudRef.current(true);
+      void restoreFromCloudRef.current(true, true);
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);

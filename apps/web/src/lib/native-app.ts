@@ -41,6 +41,8 @@ export interface CloudDbData {
   purchases: any[];
   stock: any[];
   website_orders?: any[];
+  /** Newest cloud change time among the bills returned; pass it back as salesSince. */
+  salesCursor?: string | null;
 }
 
 export interface CloudDbPayload {
@@ -55,6 +57,8 @@ export interface CloudDbPayload {
   deletedWebsiteOrderIds?: string[];
   /** Imported shop bills the user removed: deleted from the cloud copy, then forgotten. */
   deletedSaleIds?: string[];
+  /** `sales` holds only the bills changed since the last upload, not every bill. */
+  salesChangedOnly?: boolean;
 }
 
 export interface DesktopUpdateState {
@@ -79,8 +83,10 @@ export interface DesktopBridge {
     status: () => Promise<CloudDbStatus & { ok: boolean; error?: string }>;
     connect: (connectionString: string) => Promise<CloudDbStatus & { ok: boolean; error?: string }>;
     disconnect: () => Promise<{ ok: boolean; configured: false; error?: string }>;
-    push: (payload: CloudDbPayload) => Promise<{ ok: boolean; sent?: number; lastSyncAt?: string | null; lastStats?: CloudDbCompressionStats | null; error?: string }>;
-    pull: (workspaceId: string) => Promise<{ ok: boolean; data?: CloudDbData; error?: string }>;
+    /** needFullSales: the desktop has no record of earlier uploads; send every bill. */
+    push: (payload: CloudDbPayload) => Promise<{ ok: boolean; sent?: number; lastSyncAt?: string | null; lastStats?: CloudDbCompressionStats | null; error?: string; needFullSales?: boolean }>;
+    /** salesSince: only bills changed in the cloud after this time (other tables come whole). */
+    pull: (workspaceId: string, options?: { salesSince?: string }) => Promise<{ ok: boolean; data?: CloudDbData; error?: string }>;
   };
   /** Encrypted OS credential storage for desktop "Save password" option. */
   savedCredentials?: {

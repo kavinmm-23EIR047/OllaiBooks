@@ -1,4 +1,4 @@
-import { loadMobileVaultSnapshot, saveMobileVaultSnapshot } from './native-app';
+import { isAndroidApp, loadMobileVaultSnapshot, saveMobileVaultSnapshot } from './native-app';
 
 export type OfflinePosData = {
   products?: unknown[];
@@ -65,11 +65,12 @@ export function isOfflineVaultEncrypted(): boolean {
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
+  // 32 KB chunks: a byte-by-byte loop took ~0.8 s per save with 16k bills (same output).
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[]));
   }
-  return btoa(binary);
+  return btoa(parts.join(''));
 }
 
 function base64ToBytes(base64: string): Uint8Array {
@@ -82,8 +83,12 @@ function base64ToBytes(base64: string): Uint8Array {
 }
 
 async function sha256Hex(input: string): Promise<string> {
+  return sha256HexBytes(new TextEncoder().encode(input));
+}
+
+/** SHA-256 of bytes already encoded (saves re-encoding the whole workspace). */
+async function sha256HexBytes(data: BufferSource): Promise<string> {
   if (!isCryptoAvailable()) return '';
-  const data = new TextEncoder().encode(input);
   const digest = await window.crypto.subtle.digest('SHA-256', data);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -166,10 +171,11 @@ function isEncryptedEnvelope(value: unknown): value is EncryptedEnvelope {
   );
 }
 
-async function encryptPayload(keyId: string, data: OfflinePosData): Promise<OfflinePosData | EncryptedEnvelope> {
+async function encryptPayload(keyId: string, data: OfflinePosData, jsonOf?: () => string): Promise<OfflinePosData | EncryptedEnvelope> {
   const cryptoKey = await getOrCreateVaultKey(keyId);
   if (!cryptoKey) return data;
-  const json = JSON.stringify(data);
+  // The caller may already have the JSON text: building it twice cost ~0.1 s per save.
+  const json = jsonOf ? jsonOf() : JSON.stringify(data);
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
   const encoded = new TextEncoder().encode(json);
   const cipherBuffer = await window.crypto.subtle.encrypt(
@@ -177,7 +183,8 @@ async function encryptPayload(keyId: string, data: OfflinePosData): Promise<Offl
     cryptoKey,
     encoded,
   );
-  const integrityHash = await sha256Hex(json);
+  // Same bytes sha256Hex(json) would encode; WebCrypto copied them, so they are unchanged.
+  const integrityHash = await sha256HexBytes(encoded);
   return {
     encrypted: true,
     alg: 'AES-GCM-256',
@@ -238,8 +245,8 @@ async function readIndexedData(key: string): Promise<OfflinePosData | null> {
   return decryptPayload(key, rawRecord);
 }
 
-async function writeIndexedData(key: string, data: OfflinePosData) {
-  const payloadToStore = await encryptPayload(key, data);
+async function writeIndexedData(key: string, data: OfflinePosData, jsonOf?: () => string) {
+  const payloadToStore = await encryptPayload(key, data, jsonOf);
   const database = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -320,13 +327,20 @@ export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: stri
   const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
   const save = async (): Promise<OfflineStorageMode> => {
     if (blockedWorkspaceKeys.has(key)) throw new OfflineDataLockedError();
-    void saveMobileVaultSnapshot(tenantId, JSON.stringify(data));
+    // Build the JSON text of the whole workspace at most once per save. It was
+    // built for the Android-only file copy on every platform, and again to encrypt.
+    let json: string | undefined;
+    const jsonOf = () => {
+      if (json === undefined) json = JSON.stringify(data);
+      return json;
+    };
+    if (isAndroidApp()) void saveMobileVaultSnapshot(tenantId, jsonOf());
     try {
-      await writeIndexedData(key, data);
+      await writeIndexedData(key, data, jsonOf);
       return 'indexeddb';
     } catch {
       try {
-        localStorage.setItem(key, JSON.stringify(data));
+        localStorage.setItem(key, jsonOf());
         return 'localStorage';
       } catch {
         throw new Error('Could not save this bill to device storage. Export a backup and free device space.');
