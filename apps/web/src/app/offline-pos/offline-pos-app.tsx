@@ -3853,8 +3853,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
         const seen = new Set(current.map(item => item.id).filter(Boolean));
         return [...current, ...incoming.filter(item => !item.id || !seen.has(item.id))];
       };
-      const newBills = cloudSales.filter(sale => !sales.some(local => local.id === sale.id)).length;
-      const newProducts = visibleCloudProducts.filter(p => !products.some(local => local.id === p.id)).length;
+      // Sets, not nested .some(): with 16k bills on both sides a nested scan froze the app.
+      const localSaleIds = new Set(sales.map(s => s.id));
+      const localProductIds = new Set(products.map(p => p.id));
+      const newBills = cloudSales.filter(sale => !localSaleIds.has(sale.id)).length;
+      const newProducts = visibleCloudProducts.filter(p => !localProductIds.has(p.id)).length;
       setSales(current => mergeById(current, cloudSales).sort((a, b) => b.date.localeCompare(a.date)));
       setDeletedProductIds(mergedDeletedIds);
       setDeletedWebsiteOrderIds(mergedDeletedWebIds);
@@ -3887,8 +3890,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
       }
       if (deviceWasEmpty && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
       if (deviceWasEmpty && typeof data.taxRate === 'number') setTaxRate(data.taxRate);
+      // Background check on open / return: stay quiet when the other device added nothing.
+      if (automatic && !deviceWasEmpty && newBills === 0 && newProducts === 0) return;
       recordAudit('backup.restored', `${sourceLabel} merged: ${newBills} new bill(s), ${newProducts} new product(s)`);
-      notify('success', automatic ? 'Your data is back on this device' : `Restored from ${sourceLabel}`, `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
+      notify('success', automatic && !deviceWasEmpty ? `${newBills} new bill${newBills === 1 ? '' : 's'} from your other device` : automatic ? 'Your data is back on this device' : `Restored from ${sourceLabel}`, `${newBills} bill${newBills === 1 ? '' : 's'} and ${newProducts} product${newProducts === 1 ? '' : 's'} added. Nothing on this device was removed.`);
   }, [products, deletedProductIds, sales, notify, recordAudit]);
 
   const restoreFromCloud = React.useCallback(async (automatic = false) => {
@@ -4197,13 +4202,33 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     </div>
   );
 
-  // New or reset device: if Local + Cloud is enabled and this device is empty, bring Setting Cloud data back automatically.
+  // Local + Cloud: bring in bills uploaded from other devices when the app opens,
+  // and again when the window comes back into view (at most every 5 minutes).
+  // The merge only adds missing records, so nothing on this device is overwritten.
   const autoRestoreTried = React.useRef<string | null>(null);
+  const lastAutoPullAt = React.useRef(0);
+  const restoreFromCloudRef = React.useRef(restoreFromCloud);
+  restoreFromCloudRef.current = restoreFromCloud;
   React.useEffect(() => {
     if (!cloudActive || !online || !ready || loadedTenantId !== activeTenantId || autoRestoreTried.current === activeTenantId) return;
     autoRestoreTried.current = activeTenantId;
-    if (!products.length && !sales.length) void restoreFromCloud(true);
-  }, [cloudActive, online, ready, loadedTenantId, activeTenantId, products.length, sales.length, restoreFromCloud]);
+    lastAutoPullAt.current = Date.now();
+    void restoreFromCloud(true);
+  }, [cloudActive, online, ready, loadedTenantId, activeTenantId, restoreFromCloud]);
+  React.useEffect(() => {
+    if (!cloudActive || !online || !ready || loadedTenantId !== activeTenantId) return;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastAutoPullAt.current < 5 * 60 * 1000) return;
+      lastAutoPullAt.current = Date.now();
+      void restoreFromCloudRef.current(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [cloudActive, online, ready, loadedTenantId, activeTenantId]);
 
   const currentResetOnApril1 = shop.billSeries?.resetOnApril1 !== false;
   React.useEffect(() => {
