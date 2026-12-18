@@ -65,7 +65,7 @@ import { BusinessCalendar, type CalendarDelivery, type CalendarEventKind } from 
 import { IntegrationsPanel } from '@/components/pos/integrations-panel';
 import { WebsiteOrderImportModal } from '@/components/pos/website-order-import-modal';
 import { importWebsiteOrdersFromFile, shopImportKey, type ImportedWebsiteOrder } from '@/lib/website-order-import';
-import { DEFAULT_BILL_SERIES, financialYearLabel, financialYearStart, nextBillNumber, seriesFromLastBill, type BillSeries } from '@/lib/bill-series';
+import { DEFAULT_BILL_SERIES, billSequenceOf, financialYearLabel, financialYearStart, nextBillNumber, seriesFromLastBill, type BillSeries } from '@/lib/bill-series';
 import { applyPurchaseToInventory, reversePurchaseFromInventory, type InventoryItem } from '@/lib/inventory';
 import { AuditBillReport, type AuditBillRow } from '@/components/pos/audit-bill-report';
 import { createLocalBackupArchive, restoreJsonFromLocalArchive } from '@/lib/local-backup';
@@ -7657,7 +7657,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
                 return Array.from(byId.values());
               });
               recordAudit('settings.updated', `Imported ${converted.length} shop orders from ${orders[0]?.importFile || 'file'}`);
-              notify('success', `${converted.length} shop order${converted.length === 1 ? '' : 's'} imported`, 'They are now in Orders → Shop and included in your shop revenue.');
+              // Continue numbering after the last imported bill of this financial year. If the file
+              // uses another format (e.g. "S-2627-03109"), switch the bill series to that format.
+              let continueNote = '';
+              const fyNow = financialYearStart(new Date());
+              const lastImported = converted
+                .filter(b => b.status !== 'void' && financialYearStart(new Date(b.orderDate || b.date)) === fyNow)
+                .sort((a, b) => (Date.parse(a.orderDate || a.date) - Date.parse(b.orderDate || b.date)) || a.number.localeCompare(b.number, undefined, { numeric: true }))
+                .at(-1);
+              const activeSeries = shop.billSeries || DEFAULT_BILL_SERIES;
+              if (lastImported && billSequenceOf(activeSeries, fyNow, lastImported.number) === null) {
+                const continued = seriesFromLastBill(lastImported.number, new Date(), { resetOnApril1: activeSeries.resetOnApril1 !== false });
+                if (!('error' in continued)) {
+                  setShop(prev => ({ ...prev, billSeries: continued.series }));
+                  issuedBillNumbers.current = [];
+                  continueNote = ` Next bill number: ${continued.next}.`;
+                  recordAudit('settings.updated', `Bill series continued from imported bill ${lastImported.number}`);
+                }
+              }
+              notify('success', `${converted.length} shop order${converted.length === 1 ? '' : 's'} imported`, `They are now in Orders → Shop and included in your shop revenue.${continueNote}`);
               setOrderImportOpen(false);
               openOrderTab('shop-orders');
               return;
