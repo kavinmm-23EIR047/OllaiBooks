@@ -263,6 +263,22 @@ async function writeIndexedData(key: string, data: OfflinePosData, jsonOf?: () =
 
 let writeQueue = Promise.resolve();
 
+// Avoid a second full write when a completed sale is followed by the autosave.
+// POS state is updated immutably. Copy array containers to detect changed entries.
+const lastSaved = new Map<string, { data: OfflinePosData; mode: OfflineStorageMode }>();
+function snapshotData(data: OfflinePosData): OfflinePosData {
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, Array.isArray(value) ? value.slice() : value]));
+}
+function sameData(a: OfflinePosData, b: OfflinePosData): boolean {
+  const keys = Object.keys(a) as Array<keyof OfflinePosData>;
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => {
+    const left = a[key], right = b[key];
+    if (left === right) return true;
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => value === right[index]);
+  });
+}
+
 /**
  * Workspaces whose saved record exists but could not be opened this session.
  * Saving to them is refused, so an empty screen can never overwrite real data.
@@ -327,6 +343,9 @@ export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: stri
   const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
   const save = async (): Promise<OfflineStorageMode> => {
     if (blockedWorkspaceKeys.has(key)) throw new OfflineDataLockedError();
+    const previous = lastSaved.get(key);
+    if (previous && sameData(previous.data, data)) return previous.mode;
+    const savedSnapshot = snapshotData(data);
     // Build the JSON text of the whole workspace at most once per save. It was
     // built for the Android-only file copy on every platform, and again to encrypt.
     let json: string | undefined;
@@ -337,10 +356,12 @@ export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: stri
     if (isAndroidApp()) void saveMobileVaultSnapshot(tenantId, jsonOf());
     try {
       await writeIndexedData(key, data, jsonOf);
+      lastSaved.set(key, { data: savedSnapshot, mode: 'indexeddb' });
       return 'indexeddb';
     } catch {
       try {
         localStorage.setItem(key, jsonOf());
+        lastSaved.set(key, { data: savedSnapshot, mode: 'localStorage' });
         return 'localStorage';
       } catch {
         throw new Error('Could not save this bill to device storage. Export a backup and free device space.');

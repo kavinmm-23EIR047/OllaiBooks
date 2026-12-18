@@ -5,6 +5,8 @@ import { PageTabs } from '@/components/pos/page-tabs';
 import { lowestPrice, hasPriceOptions, formatChoiceGroup } from '../restaurant-tools';
 import { money, renderProductCardArt } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
+import { useMemo } from 'react';
+import { ListPagination, useListPage } from '@/components/pos/list-pagination';
 
 /** Products screen (Menu, Services or Collection for some businesses). */
 export function ProductsSection({ pos }: { pos: Pos }) {
@@ -13,6 +15,8 @@ export function ProductsSection({ pos }: { pos: Pos }) {
     setDeleteProductTarget, productsTab, setProductsTab, resetProductForm, openEditProduct,
     toggleArchiveProduct, exportProductsCatalog,
   } = pos;
+  const selectedProducts = useMemo(() => products.filter(p => productsTab === 'archived' ? p.isArchived : !p.isArchived), [products, productsTab]);
+  const pagination = useListPage(selectedProducts.length, productsTab, 48);
   if (tab !== 'products') return null;
   return (
     <section className="pos-section">
@@ -54,14 +58,14 @@ export function ProductsSection({ pos }: { pos: Pos }) {
         ]}
       />
 
-      {products.filter(p => productsTab === 'archived' ? p.isArchived : !p.isArchived).length === 0 && (
+      {selectedProducts.length === 0 && (
         <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
           {productsTab === 'archived' ? 'No archived items.' : 'No products yet. Use “Add Item” to add what you sell.'}
         </p>
       )}
 
       <div className="pos-product-admin-grid">
-        {products.filter(p => productsTab === 'archived' ? p.isArchived : !p.isArchived).map(p => (
+        {selectedProducts.slice(pagination.start, pagination.end).map(p => (
           <div className={`pos-stock-card ${p.isArchived ? 'opacity-60' : ''}`} key={p.id}>
             <span className="pos-product-art" style={{ background: p.color || '#f8fafc' }}>
               {renderProductCardArt(p)}
@@ -120,6 +124,7 @@ export function ProductsSection({ pos }: { pos: Pos }) {
           </div>
         ))}
       </div>
+      <ListPagination {...pagination} count={selectedProducts.length} />
     </section>
   );
 }

@@ -1,6 +1,6 @@
 // Run: npx tsx src/lib/__tests__/order-book.check.ts
 import assert from 'node:assert/strict';
-import { buildOrderBook, filterOrderBook } from '../order-book';
+import { buildOrderBook, filterOrderBook, getOrderDateBounds } from '../order-book';
 
 const shop = [
   { id: 's1', number: 'INV-261213-001', date: '2026-12-13T04:00:00.000Z', customer: 'A', total: 100, items: [] },
@@ -36,3 +36,12 @@ const janRef = new Date(2027, 0, 5, 12, 0, 0);
 const janRecent = filterOrderBook(multiBook, { tab: 'all', query: '', dateScope: 'last-and-current-month', referenceDate: janRef });
 assert.deepEqual(janRecent.map((e) => e.id), ['dec'], 'handles year rollover (Jan -> Dec & Jan)');
 console.log('ok  order book: single time-ordered S.No, no duplicates, stable under filters & recent-month window');
+
+// Financial years run from April 1 through March 31.
+const fy = getOrderDateBounds('current-financial-year', new Date(2026, 0, 5))!;
+assert.equal(fy.startMs, new Date(2025, 3, 1).getTime());
+assert.equal(fy.endMs, new Date(2026, 3, 1).getTime() - 1);
+const prev = getOrderDateBounds('previous-financial-year', new Date(2026, 3, 1))!;
+assert.equal(prev.startMs, new Date(2025, 3, 1).getTime());
+assert.equal(prev.endMs, new Date(2026, 3, 1).getTime() - 1);
+console.log('ok  financial-year boundaries');

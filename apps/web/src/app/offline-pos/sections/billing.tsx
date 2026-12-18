@@ -6,11 +6,13 @@ import { printKitchenOrderTicket } from '@/lib/print-documents';
 import { TablesBoard, BILLING_SHORTCUTS, lineKeyOf, lowestPrice, hasPriceOptions } from '../restaurant-tools';
 import { money, getCategoryIcon, renderProductCardArt } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
+import { useMemo } from 'react';
+import { ListPagination, useListPage } from '@/components/pos/list-pagination';
 
 /** New Bill screen (Appointments for salons). */
 export function BillingSection({ pos }: { pos: Pos }) {
   const {
-    shop, setShop, industry, features, products, heldOrders, cart, setCart, query, setQuery,
+    shop, setShop, industry, features, products, heldOrders, cart, setCart, query, setQuery, deferredProductQuery,
     category, setCategory, tab, setTab, customer, phone, orderType, setOrderType, tableNumber,
     setTableNumber, customerAddress, deliveryDate, customisationDescription, customisationImage,
     discount, setDiscount, discountMode, setDiscountMode, showTables, setShowTables, setDayEndOpen,
@@ -23,6 +25,8 @@ export function BillingSection({ pos }: { pos: Pos }) {
     holdCurrentBill, resumeHeldOrder, discardHeldOrder, setLineNote, runningTables, openTable,
     openCheckout, resetProductForm,
   } = pos;
+  const pagination = useListPage(filteredProducts.length, JSON.stringify([category, query]), 48);
+  const cartByProduct = useMemo(() => new Map([...cart].reverse().map(item => [item.productId, item])), [cart]);
   if (tab !== 'billing') return null;
   return (
     <>
@@ -146,7 +150,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
                     if (e.key !== 'Enter' || !query.trim()) return;
                     e.preventDefault();
                     const q = query.trim().toLowerCase();
-                    const exact = activeProducts.find(p => (p.hsn && p.hsn.toLowerCase() === q) || p.name.toLowerCase() === q) || (filteredProducts.length === 1 ? filteredProducts[0] : null);
+                    const exact = activeProducts.find(p => (p.hsn && p.hsn.toLowerCase() === q) || p.name.toLowerCase() === q) || (deferredProductQuery === query && filteredProducts.length === 1 ? filteredProducts[0] : null);
                     if (exact) {
                       addToCart(exact);
                       setQuery('');
@@ -193,8 +197,8 @@ export function BillingSection({ pos }: { pos: Pos }) {
           <div className="pos-catalog-items">
           {/* Product Grid with Icons & Petpooja inline qty controls */}
           <div className="pos-product-grid">
-            {filteredProducts.map(p => {
-              const inCart = cart.find(item => item.productId === p.id);
+            {filteredProducts.slice(pagination.start, pagination.end).map(p => {
+              const inCart = cartByProduct.get(p.id);
               return (
                 <div
                   className={`pos-product ${inCart ? 'in-cart' : ''}`}
@@ -229,6 +233,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
             })}
           </div>
 
+          <ListPagination {...pagination} count={filteredProducts.length} />
           {filteredProducts.length === 0 && activeProducts.length > 0 && (
             <div className="pos-empty">
               <Search size={24} />

@@ -15,14 +15,6 @@ import { Sidebar } from './sections/sidebar';
 import { TopBar } from './sections/top-bar';
 import { DashboardSection } from './sections/dashboard';
 import { BillingSection } from './sections/billing';
-import { OrdersSection } from './sections/orders';
-import { PurchasesSection } from './sections/purchases';
-import { StockSection } from './sections/stock';
-import { ReportsSection } from './sections/reports';
-import { ProductsSection } from './sections/products';
-import { BackupHelpSection } from './sections/backup-help';
-import { IntegrationsSection } from './sections/integrations';
-import { SettingsSection } from './sections/settings';
 import { CheckoutModal } from './modals/checkout';
 import { OrderImportModal } from './modals/order-import';
 import { CounterLockScreen } from './modals/counter-lock';
@@ -33,15 +25,75 @@ import { InstallAppModal } from './modals/install-app';
 import { ProductFormModal } from './modals/product-form';
 import { StockMovementModal } from './modals/stock-movement';
 import { DeleteProductModal } from './modals/delete-product';
-import { ImportProductsModal } from './modals/import-products';
 import { OrderDetailsModal } from './modals/order-details';
 import { CollectBalanceModal } from './modals/collect-balance';
+
+import * as React from 'react';
+import dynamic from 'next/dynamic';
+
+const PanelLoading = () => <div role="status" className="p-4 text-sm text-slate-600">Loading…</div>;
+
+const OrdersSection = dynamic(() => import('./sections/orders').then(module => module.OrdersSection), { loading: PanelLoading });
+const PurchasesSection = dynamic(() => import('./sections/purchases').then(module => module.PurchasesSection), { loading: PanelLoading });
+const StockSection = dynamic(() => import('./sections/stock').then(module => module.StockSection), { loading: PanelLoading });
+const ReportsSection = dynamic(() => import('./sections/reports').then(module => module.ReportsSection), { loading: PanelLoading });
+const ProductsSection = dynamic(() => import('./sections/products').then(module => module.ProductsSection), { loading: PanelLoading });
+const BackupHelpSection = dynamic(() => import('./sections/backup-help').then(module => module.BackupHelpSection), { loading: PanelLoading });
+const IntegrationsSection = dynamic(() => import('./sections/integrations').then(module => module.IntegrationsSection), { loading: PanelLoading });
+const SettingsSection = dynamic(() => import('./sections/settings').then(module => module.SettingsSection), { loading: PanelLoading });
+const ImportProductsModal = dynamic(() => import('./modals/import-products').then(module => module.ImportProductsModal), { loading: PanelLoading });
+
+// Warm split bundles after the first screen for offline use.
+const warmPanels = [
+  () => import('./sections/orders'),
+  () => import('./sections/purchases'),
+  () => import('./sections/stock'),
+  () => import('./sections/reports'),
+  () => import('./sections/products'),
+  () => import('./sections/backup-help'),
+  () => import('./sections/integrations'),
+  () => import('./sections/settings'),
+  () => import('./modals/import-products'),
+];
 
 export type { Product, LineItem, Sale, Shop, WorkspaceItem } from './pos-shared';
 export { APP_THEME_PRESETS } from './pos-shared';
 
 export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const pos = useOfflinePos({ webMode });
+
+  React.useEffect(() => {
+    if (!pos.ready) return;
+    let cancelled = false;
+    let running = false;
+    let timer: number | undefined;
+    let idle: number | undefined;
+    let next = 0;
+    const warmNext = () => {
+      if (cancelled || running || next >= warmPanels.length || (!navigator.onLine && !window.electronAPI)) return;
+      running = true;
+      void warmPanels[next]().then(() => {
+        next += 1;
+        running = false;
+        if (!cancelled) timer = window.setTimeout(warmNext, 250);
+      }).catch(() => { running = false; });
+    };
+    const schedule = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idle = window.requestIdleCallback(warmNext, { timeout: 5000 });
+      } else {
+        timer = window.setTimeout(warmNext, 1500);
+      }
+    };
+    schedule();
+    window.addEventListener('online', schedule);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', schedule);
+      if (timer !== undefined) window.clearTimeout(timer);
+      if (idle !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idle);
+    };
+  }, [pos.ready]);
   const {
     activeTenantId, shop, industry, features, sales, orderImportOpen, tab, setTab,
     collectBalanceSale, orderDetails, websiteOrderDetails, setWebsiteOrderDetails, checkoutOpen,

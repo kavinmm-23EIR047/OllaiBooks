@@ -50,7 +50,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
             <button
               type="button"
               className="pos-secondary-action"
-              onClick={() => { setOrderDateScope('last-and-current-month'); void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
+              onClick={() => { setOrderDateScope('current-financial-year'); void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
             >
               <RefreshCw size={15} /> Refresh Website
             </button>
@@ -100,7 +100,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
         <div className="pos-data-heading">
           <div>
             <h2>{tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
-            <span>{orderDateScope === 'last-and-current-month' ? `Showing ${recentMonthsLabel} (last & current month). ` : ''}Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
+            <span>{orderDateScope === 'current-financial-year' ? 'Showing the current financial year. ' : orderDateScope === 'last-and-current-month' ? `Showing ${recentMonthsLabel} (last & current month). ` : ''}Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {tab === 'website-orders' && selectedWebsiteOrderIds.length > 0 && (
@@ -160,6 +160,8 @@ export function OrdersSection({ pos }: { pos: Pos }) {
               onChange={e => setOrderDateScope(e.target.value as OrderBookDateScope)}
               className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
             >
+              <option value="current-financial-year">Current financial year</option>
+              <option value="previous-financial-year">Previous financial year</option>
               <option value="last-and-current-month">Last &amp; current month ({recentMonthsLabel})</option>
               <option value="current-month">Current month only</option>
               <option value="last-month">Last month only</option>

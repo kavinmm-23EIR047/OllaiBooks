@@ -300,13 +300,14 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   }, [remoteWebsiteOrders, importedWebsiteOrders, products, enrichWebsiteOrder]);
   const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
   const [orderSearch, setOrderSearch] = React.useState('');
-  const [orderDateScope, setOrderDateScope] = React.useState<OrderBookDateScope>('last-and-current-month');
+  const [orderDateScope, setOrderDateScope] = React.useState<OrderBookDateScope>('current-financial-year');
   const [reminders, setReminders] = React.useState<PosReminder[]>([]);
   const [reminderTitle, setReminderTitle] = React.useState('');
   const [reminderDate, setReminderDate] = React.useState('');
   const [reminderNote, setReminderNote] = React.useState('');
   const [cart, setCart] = React.useState<LineItem[]>([]);
   const [query, setQuery] = React.useState('');
+  const deferredProductQuery = React.useDeferredValue(query);
   const [category, setCategory] = React.useState('All items');
   const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'settings' | 'integrations' | 'help'>('dashboard');
   const [purchases, setPurchases] = React.useState<PurchaseRecord[]>([]);
@@ -1203,10 +1204,10 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       const catLower = String(p.category || '').trim().toLowerCase();
       if (hiddenCategorySet.has(catLower)) return false;
       const matchCat = category === 'All items' || catLower === category.toLowerCase();
-      const matchQuery = p.name.toLowerCase().includes(query.toLowerCase()) || (p.hsn && p.hsn.includes(query));
+      const matchQuery = p.name.toLowerCase().includes(deferredProductQuery.toLowerCase()) || (p.hsn && p.hsn.includes(deferredProductQuery));
       return matchCat && matchQuery;
     });
-  }, [activeProducts, category, query, hiddenCategorySet]);
+  }, [activeProducts, category, deferredProductQuery, hiddenCategorySet]);
 
   /** Items per category for the category sidebar badges ('all items' = every visible item). */
   const categoryCounts = React.useMemo(() => {
@@ -1514,29 +1515,6 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
 
   const orderBook = React.useMemo(() => buildOrderBook(sales, websiteOrders), [sales, websiteOrders]);
   const liveSalesCount = React.useMemo(() => sales.reduce((n, s) => (s.deletedAt ? n : n + 1), 0), [sales]);
-  const salesAuditRows = React.useMemo<AuditBillRow[]>(() => sales.map(sale => ({
-    date: sale.date,
-    number: sale.number,
-    party: sale.customer,
-    partyGstin: sale.customerGstin || undefined,
-    description: sale.items.map(item => `${item.name} × ${item.quantity}`).join(', '),
-    gst: sale.gst || 0,
-    taxable: Math.round(((sale.total || 0) - (sale.gst || 0)) * 100) / 100,
-    amount: sale.total,
-    paid: sale.paid,
-    method: sale.method,
-    status: sale.status === 'void' ? `VOID · ${sale.voidReason || 'Cancelled'}` : sale.balanceDue ? 'Balance due' : 'Completed',
-  })), [sales]);
-  const purchaseAuditRows = React.useMemo<AuditBillRow[]>(() => purchases.map(purchase => ({
-    date: purchase.purchaseDate,
-    number: purchase.billNumber || purchase.id,
-    party: purchase.shopName,
-    description: purchase.items.map(item => `${item.name} × ${item.qty}`).join(', '),
-    amount: purchase.totalAmount,
-    paid: purchase.paymentMethod === 'Credit' ? 0 : purchase.totalAmount,
-    method: purchase.paymentMethod,
-    status: purchase.paymentMethod === 'Credit' ? 'Credit' : 'Paid',
-  })), [purchases]);
   const printAuditReport = (opts: { title: string; kind: 'sales' | 'purchase'; rows: AuditBillRow[]; from: string; to: string; financialYear?: string }) => {
     const { css, html } = buildAuditReportHtml({ ...opts, shop: auditShop });
     try { printA4ReportDocument(opts.title, css, html); }
@@ -1564,8 +1542,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const pagedOrderBook = visibleOrderBook.slice(safeOrderPage * ORDERS_PAGE_SIZE, (safeOrderPage + 1) * ORDERS_PAGE_SIZE);
   /** Open "⋯" menu of the orders table: row key + screen position. */
   const [orderMenu, setOrderMenu] = React.useState<{ key: string; x: number; y: number; up: boolean } | null>(null);
-  const todayWebsiteOrders = websiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today);
-  const dashWebsiteOrders = websiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0));
+  const todayWebsiteOrders = React.useMemo(() => websiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today), [websiteOrders, today]);
+  const dashWebsiteOrders = React.useMemo(() => websiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0)), [websiteOrders, dashPeriod]); // eslint-disable-line react-hooks/exhaustive-deps
   const lowStockProducts = React.useMemo(() => inventory
     .filter(item => item.stock <= (item.lowStockAt ?? (item.unit?.toLowerCase() === 'kg' ? 2 : 5)))
     .map(item => ({ id: item.id, name: item.name, category: item.lastSupplier || 'Catalog & Stock', stock: item.stock, stockUnit: item.unit }))
@@ -3289,7 +3267,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
   }, [ready, loadedTenantId, activeTenantId]);
 
   const backupAgeDays = lastBackupAt ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 864e5) : null;
-  const billsSinceBackup = lastBackupAt ? sales.filter(s => s.date > lastBackupAt).length : sales.length;
+  const billsSinceBackup = React.useMemo(() => lastBackupAt ? sales.filter(s => s.date > lastBackupAt).length : sales.length, [sales, lastBackupAt]);
   const autoDeviceBackup = Boolean(getDesktopBridge());
   // With automatic device backups on, there is nothing to remind about.
   const backupOverdue = !autoDeviceBackup && (sales.length + products.length + purchases.length) > 0 && (backupAgeDays === null || backupAgeDays >= 7);
@@ -4101,7 +4079,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     setOrderImportOpen, enrichWebsiteOrder, websiteOrders, orderBookTab, setOrderBookTab,
     orderSearch, setOrderSearch, orderDateScope, setOrderDateScope, reminders, setReminders,
     reminderTitle, setReminderTitle, reminderDate, setReminderDate, reminderNote, setReminderNote,
-    cart, setCart, query, setQuery, category, setCategory, tab, setTab, purchases, setPurchases,
+    cart, setCart, query, setQuery, deferredProductQuery, category, setCategory, tab, setTab, purchases, setPurchases,
     inventory, setInventory, customer, setCustomer, phone, setPhone, note, setNote, pickup,
     setPickup, orderType, setOrderType, tableNumber, setTableNumber, customerState,
     setCustomerState, customerGstin, setCustomerGstin, customerAddress, setCustomerAddress,
@@ -4170,7 +4148,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     inDashPeriod, dashLabel, dashSales, dashRevenue, dashAverageBill, todayPaymentTotals,
     topSellingItems, storageChoice, syncMode, cloudActive, cloudAuto, pendingSales, pendingCount,
     pushToOwnDatabaseRef, syncPendingSales, requestSync, upgradeHandlers, orderBook, liveSalesCount,
-    salesAuditRows, purchaseAuditRows, printAuditReport, auditShop, recentMonthsLabel,
+    printAuditReport, auditShop, recentMonthsLabel,
     scopedOrderBook, scopedWebsiteCount, scopedShopCount, deferredOrderSearch, visibleOrderBook,
     ORDERS_PAGE_SIZE, orderPage, setOrderPage, orderPageCount, safeOrderPage, pagedOrderBook,
     orderMenu, setOrderMenu, todayWebsiteOrders, dashWebsiteOrders, lowStockProducts,

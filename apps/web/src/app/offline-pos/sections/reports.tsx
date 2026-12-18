@@ -1,3 +1,5 @@
+import * as React from 'react';
+import type { AuditBillRow } from '@/lib/audit-report';
 import { ShoppingBag, Receipt } from 'lucide-react';
 import { PageTabs } from '@/components/pos/page-tabs';
 import { AuditBillReport } from '@/components/pos/audit-bill-report';
@@ -7,8 +9,31 @@ import type { Pos } from '../use-offline-pos';
 /** Reports screen: sales report and purchase report. */
 export function ReportsSection({ pos }: { pos: Pos }) {
   const {
-    tab, setTab, salesAuditRows, purchaseAuditRows, printAuditReport, auditShop,
+    tab, setTab, sales, purchases, printAuditReport, auditShop,
   } = pos;
+  const salesAuditRows = React.useMemo<AuditBillRow[]>(() => tab === 'sales-report' ? sales.map(sale => ({
+    date: sale.date,
+    number: sale.number,
+    party: sale.customer,
+    partyGstin: sale.customerGstin || undefined,
+    description: sale.items.map(item => `${item.name} × ${item.quantity}`).join(', '),
+    gst: sale.gst || 0,
+    taxable: Math.round(((sale.total || 0) - (sale.gst || 0)) * 100) / 100,
+    amount: sale.total,
+    paid: sale.paid,
+    method: sale.method,
+    status: sale.status === 'void' ? `VOID · ${sale.voidReason || 'Cancelled'}` : sale.balanceDue ? 'Balance due' : 'Completed',
+  })) : [], [sales, tab]);
+  const purchaseAuditRows = React.useMemo<AuditBillRow[]>(() => tab === 'purchase-report' ? purchases.map(purchase => ({
+    date: purchase.purchaseDate,
+    number: purchase.billNumber || purchase.id,
+    party: purchase.shopName,
+    description: purchase.items.map(item => `${item.name} × ${item.qty}`).join(', '),
+    amount: purchase.totalAmount,
+    paid: purchase.paymentMethod === 'Credit' ? 0 : purchase.totalAmount,
+    method: purchase.paymentMethod,
+    status: purchase.paymentMethod === 'Credit' ? 'Credit' : 'Paid',
+  })) : [], [purchases, tab]);
   return (
     <>
       {(tab === 'sales-report' || tab === 'purchase-report') && (
@@ -18,8 +43,8 @@ export function ReportsSection({ pos }: { pos: Pos }) {
             value={tab as 'sales-report' | 'purchase-report'}
             onChange={setTab}
             tabs={[
-              { id: 'sales-report', label: 'Sales report', icon: Receipt, badge: salesAuditRows.length },
-              { id: 'purchase-report', label: 'Purchase report', icon: ShoppingBag, badge: purchaseAuditRows.length },
+              { id: 'sales-report', label: 'Sales report', icon: Receipt, badge: sales.length },
+              { id: 'purchase-report', label: 'Purchase report', icon: ShoppingBag, badge: purchases.length },
             ]}
           />
         </div>

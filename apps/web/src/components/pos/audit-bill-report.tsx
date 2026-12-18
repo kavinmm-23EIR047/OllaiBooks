@@ -4,7 +4,14 @@ import * as React from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { buildAuditXlsx, indianDate, isVoidRow, summariseAuditRows, type AuditBillRow, type AuditReportShop } from '@/lib/audit-report';
 
+import { ListPagination, useListPage } from './list-pagination';
+
 export type { AuditBillRow };
+
+function currentFinancialYear() {
+  const now = new Date();
+  return String(now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1);
+}
 
 export function AuditBillReport({ title, description, kind, shop, rows, money, onPrint }: {
   title: string;
@@ -21,12 +28,14 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
     const calendarYear = Number(match[1]);
     return String(Number(match[2]) >= 4 ? calendarYear : calendarYear - 1);
   };
-  const years = Array.from(new Set(rows.map(row => yearOf(row.date)).filter(Boolean))).sort().reverse();
-  const [year, setYear] = React.useState('all');
+  const [year, setYear] = React.useState(currentFinancialYear);
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
-  const filtered = rows.filter(row => (!from || row.date.slice(0, 10) >= from) && (!to || row.date.slice(0, 10) <= to) && (year === 'all' || yearOf(row.date) === year)).sort((a, b) => b.date.localeCompare(a.date));
-  const sum = summariseAuditRows(filtered);
+  const years = React.useMemo(() => Array.from(new Set([currentFinancialYear(), ...rows.map(row => yearOf(row.date))].filter(Boolean))).sort().reverse(), [rows]);
+  const filtered = React.useMemo(() => rows.filter(row => (!from || row.date.slice(0, 10) >= from) && (!to || row.date.slice(0, 10) <= to) && (year === 'all' || yearOf(row.date) === year)).sort((a, b) => b.date.localeCompare(a.date)), [rows, from, to, year]);
+  const sum = React.useMemo(() => summariseAuditRows(filtered), [filtered]);
+  const pagination = useListPage(filtered.length, JSON.stringify([year, from, to]));
+  const pageRows = filtered.slice(pagination.start, pagination.end);
   const fyLabel = year === 'all' ? undefined : `${year}-${String(Number(year) + 1).slice(-2)}`;
   const exportExcel = () => {
     const bytes = buildAuditXlsx({ title, kind, shop, rows: filtered, from, to, financialYear: fyLabel });
@@ -50,7 +59,7 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">Financial year<select className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" value={year} onChange={e => setYear(e.target.value)}><option value="all">All years</option>{years.map(value => <option key={value} value={value}>FY {value}–{String(Number(value) + 1).slice(-2)}</option>)}</select></label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">From date<input className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">To date<input className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-        {(year !== 'all' || from || to) && <button type="button" className="text-xs font-semibold text-[var(--brand-blue)] hover:underline" onClick={() => { setYear('all'); setFrom(''); setTo(''); }}>Clear filters</button>}
+        {(year !== currentFinancialYear() || from || to) && <button type="button" className="text-xs font-semibold text-[var(--brand-blue)] hover:underline" onClick={() => { setYear(currentFinancialYear()); setFrom(''); setTo(''); }}>Reset filters</button>}
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {([
@@ -74,12 +83,12 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
           <tr>{['S.No', 'Date', 'Bill no.', kind === 'sales' ? 'Customer' : 'Supplier', 'Items', 'Taxable (₹)', 'GST (₹)', 'Amount (₹)', `${paidLabel} (₹)`, 'Balance (₹)', 'Mode', 'Status'].map((label, i) => <th className={`whitespace-nowrap border-b border-slate-200 px-3 py-2.5 font-bold ${i >= 5 && i <= 9 ? 'text-right' : ''}`} key={label}>{label}</th>)}</tr>
         </thead>
         <tbody>
-          {filtered.map((row, index) => {
+          {pageRows.map((row, index) => {
             const voided = isVoidRow(row);
             const taxable = row.taxable ?? row.amount - (row.gst || 0);
             const balance = voided ? 0 : Math.max(0, row.amount - row.paid);
             return <tr className={`border-b border-slate-100 even:bg-slate-50/60 ${voided ? 'text-slate-400 line-through' : ''}`} key={`${row.number}-${index}`}>
-              <td className="px-3 py-2.5 text-slate-500">{index + 1}</td>
+              <td className="px-3 py-2.5 text-slate-500">{pagination.start + index + 1}</td>
               <td className="whitespace-nowrap px-3 py-2.5">{indianDate(row.date)}</td>
               <td className="whitespace-nowrap px-3 py-2.5 font-semibold">{row.number}</td>
               <td className="max-w-[160px] truncate whitespace-nowrap px-3 py-2.5" title={row.party}>{row.party || '—'}</td>
@@ -108,5 +117,6 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
         </tfoot>
       </table>
     </div>
+    <ListPagination {...pagination} count={filtered.length} />
   </section>;
 }

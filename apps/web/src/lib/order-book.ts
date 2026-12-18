@@ -1,6 +1,6 @@
 export type OrderBookSource = 'shop' | 'website';
 export type OrderBookTab = 'all' | OrderBookSource;
-export type OrderBookDateScope = 'last-and-current-month' | 'current-month' | 'last-month' | 'last-7-days' | 'all';
+export type OrderBookDateScope = 'current-financial-year' | 'previous-financial-year' | 'last-and-current-month' | 'current-month' | 'last-month' | 'last-7-days' | 'all';
 
 export type OrderBookEntry = {
   id: string;
@@ -107,6 +107,10 @@ export function getOrderDateBounds(scope: OrderBookDateScope, referenceDate = ne
   if (scope === 'all') return null;
   const year = referenceDate.getFullYear();
   const month = referenceDate.getMonth();
+  if (scope === 'current-financial-year' || scope === 'previous-financial-year') {
+    const startYear = year - (month < 3 ? 1 : 0) - (scope === 'previous-financial-year' ? 1 : 0);
+    return { startMs: new Date(startYear, 3, 1).getTime(), endMs: new Date(startYear + 1, 3, 1).getTime() - 1 };
+  }
   if (scope === 'last-and-current-month') {
     return {
       startMs: new Date(year, month - 1, 1, 0, 0, 0, 0).getTime(),
