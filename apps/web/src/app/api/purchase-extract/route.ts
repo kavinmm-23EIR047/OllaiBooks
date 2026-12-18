@@ -418,17 +418,43 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     }
 
     if (rawText) {
+      // Same checks as the image path: verify against the printed total, ask
+      // again once with the failed checks, keep the closest answer.
+      let bestText: { provider: string; data: ExtractedBillPayload; diff: number } | null = null;
       for (const textModel of nim.textModels) {
         if (remaining() < 8000) break;
-        const content = await callNimCompletion(nim.baseUrl, nim.apiKey, textModel, [
+        const messages = [
           { role: 'system', content: EXTRACTION_PROMPT },
           { role: 'user', content: `File: ${fileName || 'bill.pdf'}\n\nBill Text:\n${rawText}` },
-        ], Math.min(25000, remaining() - 2000)).catch(() => null);
+        ];
+        const content = await callNimCompletion(nim.baseUrl, nim.apiKey, textModel, messages, Math.min(25000, remaining() - 2000)).catch(() => null);
 
-        const parsed = content ? parseJsonResponse(content) : null;
-        if (parsed) {
-          return NextResponse.json({ extracted: true, provider: textModel, data: parsed });
+        let parsed = content ? parseJsonResponse(content) : null;
+        const errors = parsed ? validationErrors(parsed) : [];
+        if (parsed && errors.length && content && remaining() > 15000) {
+          const retry = await callNimCompletion(nim.baseUrl, nim.apiKey, textModel, [
+            ...messages,
+            { role: 'assistant', content },
+            {
+              role: 'user',
+              content: `Your extraction failed these checks:\n- ${errors.join('\n- ')}\nRead the bill text again, find the missing or misread lines and digits, and return the full corrected JSON only.`,
+            },
+          ], Math.min(25000, remaining() - 2000)).catch(() => null);
+          const second = retry ? parseJsonResponse(retry) : null;
+          if (second && second.items.length && validationErrors(second).length < errors.length) parsed = second;
         }
+        if (parsed) {
+          const check = scoreExtractionMatch(parsed);
+          if (!bestText || (parsed.items.length > 0 && check.diff < bestText.diff)) {
+            bestText = { provider: textModel, data: parsed, diff: check.diff };
+          }
+          if (check.matched && parsed.totalAmount > 0) {
+            return NextResponse.json({ extracted: true, provider: textModel, data: parsed });
+          }
+        }
+      }
+      if (bestText) {
+        return NextResponse.json({ extracted: true, provider: bestText.provider, data: bestText.data });
       }
     }
 
