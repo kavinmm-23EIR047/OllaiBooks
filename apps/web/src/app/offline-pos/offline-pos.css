@@ -4230,6 +4230,10 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
   overflow: visible !important;
   display: flex !important;
   flex-direction: column !important;
+  /* Old pill rule set wrap: in a height-capped column that pushed the list into a 2nd column beside the heading. */
+  flex-wrap: nowrap !important;
+  gap: 0 !important;
+  min-width: 0;
   padding: 0 !important;
   margin: 0 !important;
   background: transparent;
@@ -4237,6 +4241,8 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
   box-shadow: none;
 }
 .pos-categories-head { display: none; }
+/* Sidebar: the heading stays put and the list scrolls inside the box. */
+.pos-categories-list { flex: 1 1 auto; min-height: 0; min-width: 0; }
 .pos-categories-list {
   display: flex;
   flex-direction: row;
