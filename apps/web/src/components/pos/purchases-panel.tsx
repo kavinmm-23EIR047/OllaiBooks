@@ -680,8 +680,15 @@ export function PurchasesPanel({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {items.map((row, idx) => (
-                      <tr key={row.id} className="hover:bg-blue-50/30 transition-colors">
+                    {items.map((row, idx) => {
+                      const mathOff = row.name.trim() && Number(row.amount) > 0 && Number(row.rate) > 0
+                        && Math.abs(Number(row.qty) * Number(row.rate) - Number(row.amount)) > Math.max(0.05, Number(row.amount) * 0.005);
+                      return (
+                      <tr
+                        key={row.id}
+                        className={`transition-colors ${mathOff ? 'bg-rose-50 hover:bg-rose-100/70' : 'hover:bg-blue-50/30'}`}
+                        title={mathOff ? `Check this row: ${row.qty} × ${row.rate} = ${roundMoney(Number(row.qty) * Number(row.rate))}, not ${row.amount}` : undefined}
+                      >
                         <td className="px-2.5 py-1.5 text-center font-semibold text-slate-400 tabular-nums">
                           {idx + 1}
                         </td>
@@ -751,7 +758,8 @@ export function PurchasesPanel({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-slate-200 bg-slate-50/90 text-[11px] font-bold text-slate-700">
@@ -768,6 +776,23 @@ export function PurchasesPanel({
                       </td>
                       <td />
                     </tr>
+                    {referenceSummary && referenceSummary.total > 0 && (() => {
+                      const diff = roundMoney(referenceSummary.total - itemsSum);
+                      const ok = Math.abs(diff) < 0.01;
+                      return (
+                        <tr className={`text-[11px] font-bold ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                          <td colSpan={5} className="px-2 py-2 text-right uppercase tracking-wide">
+                            {ok
+                              ? 'Matches printed bill total'
+                              : diff > 0
+                                ? `Short of printed total ${money(referenceSummary.total)} — a row may be missing`
+                                : `More than printed total ${money(referenceSummary.total)} — check for an extra or misread row`}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-extrabold tabular-nums">{ok ? '₹0.00' : `${diff > 0 ? '−' : '+'}${money(Math.abs(diff))}`}</td>
+                          <td />
+                        </tr>
+                      );
+                    })()}
                   </tfoot>
                 </table>
               </div>

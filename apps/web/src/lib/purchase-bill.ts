@@ -1002,6 +1002,9 @@ interface AiExtractedPurchaseResponse {
   purchaseDate?: string;
   totalAmount?: number;
   items?: Array<{ name: string; qty: number; unit: string; rate: number; amount: number }>;
+  printedItemCount?: number;
+  printedQty?: number;
+  paymentMethod?: PurchasePaymentMethod;
   provider?: string;
 }
 
@@ -1145,8 +1148,22 @@ async function finalizeBillWithOptionalAi(input: {
       });
       // The OCR'd printed summary wins (it also has item count / qty); the
       // AI's reading of the printed total is the fallback.
+      const aiPrinted: PrintedBillSummary | null = ai.totalAmount && ai.totalAmount > 0
+        ? {
+          total: round2(ai.totalAmount),
+          ...(ai.printedItemCount ? { itemCount: ai.printedItemCount } : {}),
+          ...(ai.printedQty ? { qtyTotal: ai.printedQty } : {}),
+          source: 'ai',
+        }
+        : null;
       const printed: PrintedBillSummary | null = heuristic.printed
-        ?? (ai.totalAmount && ai.totalAmount > 0 ? { total: round2(ai.totalAmount), source: 'ai' } : null);
+        ? {
+          ...heuristic.printed,
+          ...(!heuristic.printed.itemCount && aiPrinted?.itemCount ? { itemCount: aiPrinted.itemCount } : {}),
+          ...(!heuristic.printed.qtyTotal && aiPrinted?.qtyTotal ? { qtyTotal: aiPrinted.qtyTotal } : {}),
+        }
+        : aiPrinted;
+      const paymentMethod = heuristic.paymentMethod || ai.paymentMethod;
       const items = reconcilePurchaseItems(aiItems.length ? aiItems : heuristic.items, printed?.total ?? 0).items;
       const check = verifyAgainstPrinted(items, printed);
       return {
@@ -1155,7 +1172,7 @@ async function finalizeBillWithOptionalAi(input: {
         purchaseDate: ai.purchaseDate ? normalizeBillDate(ai.purchaseDate) : heuristic.purchaseDate,
         totalAmount: printed?.total ?? 0,
         printed,
-        ...(heuristic.paymentMethod ? { paymentMethod: heuristic.paymentMethod } : {}),
+        ...(paymentMethod ? { paymentMethod } : {}),
         items,
         sourceLabel: `${input.aiLabelPrefix} (${ai.provider || 'NVIDIA NIM'})`,
         billFileName: input.fileName,

@@ -181,7 +181,7 @@ const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const ALIASES: Record<string, string[]> = {
   orderNumber: ['ordernumber', 'orderno', 'ordernum', 'orderid', 'order', 'invoiceno', 'invoicenumber', 'billno', 'number', 'id', 'externalorderid', 'billnumber', 'billnum', 'invno', 'vchno', 'voucherno', 'receiptno', 'billid'],
-  date: ['orderdate', 'date', 'createdat', 'created', 'datecreated', 'paidat', 'ordertime', 'placedat', 'billdate', 'invoicedate', 'vchdate', 'voucherdate', 'billdatetime'],
+  date: ['orderdate', 'date', 'dateiso', 'orderdateiso', 'createdat', 'created', 'datecreated', 'paidat', 'ordertime', 'placedat', 'billdate', 'invoicedate', 'vchdate', 'voucherdate', 'billdatetime'],
   deliveryDate: ['deliverydate', 'deliveryon', 'requireddate', 'pickupdate', 'eventdate'],
   customer: ['customername', 'customer', 'billingname', 'shippingname', 'fullname', 'buyer', 'buyername', 'clientname', 'name', 'partyname', 'party'],
   firstName: ['billingfirstname', 'firstname', 'shippingfirstname'],
@@ -191,11 +191,11 @@ const ALIASES: Record<string, string[]> = {
   address: ['address', 'deliveryaddress', 'shippingaddress', 'shippingaddress1', 'shippingstreet', 'billingaddress1', 'billingaddress', 'address1', 'street'],
   city: ['city', 'shippingcity', 'billingcity', 'town'],
   state: ['state', 'shippingprovince', 'shippingstate', 'billingstate', 'billingprovince', 'province', 'region'],
-  itemName: ['lineitemname', 'itemname', 'productname', 'item', 'product', 'title', 'items', 'products', 'description', 'particulars', 'itemdescription', 'productdescription'],
+  itemName: ['lineitemname', 'itemname', 'productname', 'item', 'product', 'title', 'items', 'products', 'description', 'particulars', 'itemdescription', 'productdescription', 'itemsbreakdown', 'itembreakdown', 'itemdetails', 'lineitems'],
   qty: ['lineitemquantity', 'quantity', 'qty', 'units', 'itemquantity', 'nos', 'pcs'],
   price: ['lineitemprice', 'unitprice', 'price', 'rate', 'itemprice', 'itemcost', 'salerate', 'sellingprice', 'salesrate'],
   sku: ['lineitemsku', 'sku', 'productcode', 'itemcode', 'code'],
-  total: ['total', 'ordertotal', 'grandtotal', 'totalamount', 'amount', 'amountpaid', 'nettotal', 'totalinr', 'billamount', 'netamount', 'invoiceamount', 'billtotal', 'netpayable'],
+  total: ['total', 'ordertotal', 'grandtotal', 'grandtotalinr', 'grandtotalrs', 'totalamountinr', 'amountinr', 'totalamount', 'amount', 'amountpaid', 'nettotal', 'totalinr', 'billamount', 'netamount', 'invoiceamount', 'billtotal', 'netpayable'],
   shipping: ['shipping', 'shippingcharge', 'deliverycharge', 'deliveryfee', 'shippingtotal'],
   paymentStatus: ['paymentstatus', 'financialstatus', 'paid', 'payment'],
   orderStatus: ['orderstatus', 'fulfillmentstatus', 'status', 'deliverystatus'],
@@ -268,7 +268,7 @@ function paymentStatusOf(value: string): ImportedWebsiteOrder['paymentStatus'] {
 }
 
 function orderStatusOf(value: string): ImportedWebsiteOrder['orderStatus'] {
-  if (/cancel|refund|fail/i.test(value)) return 'CANCELLED';
+  if (/cancel|refund|fail|void/i.test(value)) return 'CANCELLED';
   if (/deliver|fulfil|complete|picked/i.test(value)) return 'DELIVERED';
   if (/ship|dispatch|out for/i.test(value)) return 'SHIPPED';
   if (/process|prepar|baking|kitchen/i.test(value)) return 'PROCESSING';
@@ -284,8 +284,18 @@ function orderSourceOf(value: string): 'shop' | 'website' | undefined {
   return undefined;
 }
 
+/** OlaiBooks export: "BLACK FOREST (Qty 1 @ ₹475); BROWNIE (Qty 2 @ ₹75)" */
+const QTY_AT_PRICE = /^(.*?)\s*\(\s*qty\s*([\d.]+)\s*@\s*(?:₹|rs\.?|inr)?\s*([\d.,]+)\s*\)\s*$/i;
+
 /** "Truffle cake x2, Brownie × 1" → items */
-function splitItemList(value: string) {
+function splitItemList(value: string): Array<{ name: string; quantity: number; unitPrice?: number }> {
+  if (/\(\s*qty\s*[\d.]+\s*@/i.test(value)) {
+    // Names may contain commas, so split only on ; | and new lines
+    return value.split(/\s*[;\n|]\s*/).map((part) => part.trim()).filter(Boolean).map((part) => {
+      const m = part.match(QTY_AT_PRICE);
+      return m ? { name: m[1].trim(), quantity: Number(m[2]) || 1, unitPrice: money(m[3]) } : { name: part, quantity: 1 };
+    });
+  }
   return value.split(/\s*[,;\n|]\s*/).map((part) => part.trim()).filter(Boolean).map((part) => {
     const m = part.match(/^(.*?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*$/i) || part.match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(.*)$/i);
     if (!m) return { name: part, quantity: 1 };
@@ -381,7 +391,10 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
         items: [],
         total: 0,
         shipping: money(get(row, 'shipping')) || undefined,
-        paymentStatus: paymentStatusOf(text(get(row, 'paymentStatus'))),
+        // No payment column (e.g. OlaiBooks export): a completed / synced bill counts as paid
+        paymentStatus: columns.paymentStatus
+          ? paymentStatusOf(text(get(row, 'paymentStatus')))
+          : /^(synced|paid|completed?|closed|done)$/i.test(text(get(row, 'orderStatus'))) ? 'PAID' : 'PENDING',
         orderStatus: orderStatusOf(text(get(row, 'orderStatus'))),
         paymentMethod: text(get(row, 'paymentMethod')) || 'Online',
         notes: text(get(row, 'note')) || undefined,
@@ -397,9 +410,9 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
     if (itemText) {
       const qty = money(get(row, 'qty'));
       const price = money(get(row, 'price'));
-      const parsed = columns.qty ? [{ name: itemText, quantity: qty > 0 ? qty : 1 }] : splitItemList(itemText);
+      const parsed: Array<{ name: string; quantity: number; unitPrice?: number }> = columns.qty ? [{ name: itemText, quantity: qty > 0 ? qty : 1 }] : splitItemList(itemText);
       for (const item of parsed) {
-        order.items.push({ name: item.name, quantity: item.quantity, unitPrice: parsed.length === 1 ? price : 0, sku: text(get(row, 'sku')) || undefined });
+        order.items.push({ name: item.name, quantity: item.quantity, unitPrice: item.unitPrice ?? (parsed.length === 1 ? price : 0), sku: text(get(row, 'sku')) || undefined });
       }
     }
   }
