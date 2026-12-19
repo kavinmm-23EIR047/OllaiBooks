@@ -491,7 +491,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [completedSale, setCompletedSale] = React.useState<Sale | null>(null);
   const [invoiceTemplate, setInvoiceTemplate] = React.useState<InvoiceTemplateId>('thermal');
   const [paperWidth, setPaperWidth] = React.useState<ThermalPaperWidth>('80mm');
-  const [autoPrintOnComplete, setAutoPrintOnComplete] = React.useState<'none' | 'bill' | 'kot-and-bill'>('none');
+  const [autoPrintOnComplete, setAutoPrintOnComplete] = React.useState<'none' | 'bill' | 'kot-and-bill'>('bill');
   const [vaultEncrypted, setVaultEncrypted] = React.useState(false);
   const [hasCounterPin, setHasCounterPin] = React.useState(false);
   const [counterLocked, setCounterLocked] = React.useState(false);
@@ -577,9 +577,17 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       const savedTpl = (localStorage.getItem('olaibooks_invoice_template') ?? localStorage.getItem('ollaibooks_invoice_template')) as InvoiceTemplateId | null;
       const savedWidth = (localStorage.getItem('olaibooks_paper_width') ?? localStorage.getItem('ollaibooks_paper_width')) as ThermalPaperWidth | null;
       const savedAuto = (localStorage.getItem('olaibooks_auto_print') ?? localStorage.getItem('ollaibooks_auto_print')) as 'none' | 'bill' | 'kot-and-bill' | null;
+      const autoPrintDefaultVersion = localStorage.getItem('olaibooks_auto_print_default_version');
       if (savedTpl === 'thermal' || savedTpl === 'classic-gst' || savedTpl === 'modern-gst') setInvoiceTemplate(savedTpl);
       if (savedWidth === '80mm' || savedWidth === '58mm') setPaperWidth(savedWidth);
-      if (savedAuto === 'none' || savedAuto === 'bill' || savedAuto === 'kot-and-bill') setAutoPrintOnComplete(savedAuto);
+      if (!autoPrintDefaultVersion) {
+        // The old default was "none". Migrate that default to the requested
+        // one-click thermal bill flow while preserving an explicit KOT choice.
+        setAutoPrintOnComplete(savedAuto === 'kot-and-bill' ? 'kot-and-bill' : 'bill');
+        localStorage.setItem('olaibooks_auto_print_default_version', '2');
+      } else if (savedAuto === 'none' || savedAuto === 'bill' || savedAuto === 'kot-and-bill') {
+        setAutoPrintOnComplete(savedAuto);
+      }
     } catch { /* ignore storage errors */ }
   }, []);
 
@@ -1199,11 +1207,14 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   }, [category, categories]);
 
   const filteredProducts = React.useMemo(() => {
+    const searchTerm = deferredProductQuery.trim().toLowerCase();
+    const hasSearch = searchTerm.length > 0;
     return activeProducts.filter(p => {
       const catLower = String(p.category || '').trim().toLowerCase();
       if (hiddenCategorySet.has(catLower)) return false;
-      const matchCat = category === 'All items' || catLower === category.toLowerCase();
-      const matchQuery = p.name.toLowerCase().includes(deferredProductQuery.toLowerCase()) || (p.hsn && p.hsn.includes(deferredProductQuery));
+      // Product search is global: a selected category only controls the empty-search view.
+      const matchCat = hasSearch || category === 'All items' || catLower === category.toLowerCase();
+      const matchQuery = !hasSearch || p.name.toLowerCase().includes(searchTerm) || Boolean(p.hsn && p.hsn.toLowerCase().includes(searchTerm));
       return matchCat && matchQuery;
     });
   }, [activeProducts, category, deferredProductQuery, hiddenCategorySet]);
@@ -2314,12 +2325,14 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     if (autoPrintOnComplete === 'bill') {
       try {
         printInvoiceDocument(sale, shop, { template: 'thermal', paperWidth });
+        if (typeof window !== 'undefined' && window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
       } catch (err) {
         setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
       }
     } else if (autoPrintOnComplete === 'kot-and-bill') {
       try {
         printKotAndBill(sale, shop, { paperWidth });
+        if (typeof window !== 'undefined' && window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
       } catch (err) {
         setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print KOT & bill.');
       }

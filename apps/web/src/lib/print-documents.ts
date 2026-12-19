@@ -346,7 +346,7 @@ export function computeGstBreakup(sale: PrintableSale): GstBreakup {
 /* Shared fragments                                                    */
 /* ------------------------------------------------------------------ */
 
-const AUTO_PRINT_SCRIPT = '<script>window.onload=()=>{try{if(window.innerWidth>640&&!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())){window.focus();setTimeout(()=>window.print(),150);}}catch(e){}};</script>';
+const AUTO_PRINT_SCRIPT = '<script>window.onload=()=>{try{if(!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())){window.onafterprint=()=>setTimeout(()=>window.close(),150);window.focus();setTimeout(()=>window.print(),150);}}catch(e){}};</script>';
 const POPUP_TOOLBAR_CSS = '.ob-print-bar{position:sticky;top:0;z-index:99;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#0f172a;color:#fff;font:600 12px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;border-bottom:1px solid #1e293b}.ob-print-bar-actions{display:flex;flex-wrap:wrap;gap:8px}.ob-print-btn{appearance:none;border:1px solid rgba(255,255,255,.22);background:#1e293b;color:#fff;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}.ob-print-btn.primary{background:#0066ff;border-color:#0066ff}@media print{.ob-print-bar{display:none !important}}';
 
 function wrapDocument(title: string, css: string, body: string, autoPrint: boolean, showToolbar = false) {
