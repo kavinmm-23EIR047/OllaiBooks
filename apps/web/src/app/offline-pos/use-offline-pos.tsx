@@ -1207,17 +1207,18 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   }, [category, categories]);
 
   const filteredProducts = React.useMemo(() => {
-    const searchTerm = deferredProductQuery.trim().toLowerCase();
+    const searchTerm = query.trim().toLowerCase();
     const hasSearch = searchTerm.length > 0;
     return activeProducts.filter(p => {
       const catLower = String(p.category || '').trim().toLowerCase();
       if (hiddenCategorySet.has(catLower)) return false;
       // Product search is global: a selected category only controls the empty-search view.
       const matchCat = hasSearch || category === 'All items' || catLower === category.toLowerCase();
-      const matchQuery = !hasSearch || p.name.toLowerCase().includes(searchTerm) || Boolean(p.hsn && p.hsn.toLowerCase().includes(searchTerm));
+      const searchableText = [p.name, p.category, p.hsn].filter(Boolean).join(' ').toLowerCase();
+      const matchQuery = !hasSearch || searchableText.includes(searchTerm);
       return matchCat && matchQuery;
     });
-  }, [activeProducts, category, deferredProductQuery, hiddenCategorySet]);
+  }, [activeProducts, category, hiddenCategorySet, query]);
 
   /** Items per category for the category sidebar badges ('all items' = every visible item). */
   const categoryCounts = React.useMemo(() => {
