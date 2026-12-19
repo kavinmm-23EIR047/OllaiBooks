@@ -1,10 +1,9 @@
 import * as React from 'react';
 import {
   BadgeIndianRupee, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Download, Globe,
-  FileSpreadsheet, Printer, Search, ShoppingCart, Trash2, Upload, FileText, CheckCircle2, RefreshCw,
+  FileSpreadsheet, Printer, Search, ShoppingCart, Trash2, Upload, FileText, RefreshCw,
   Receipt, Eye, Ban, MoreHorizontal, Plug,
 } from 'lucide-react';
-import type { OrderBookDateScope } from '@/lib/order-book';
 import { printKitchenOrderTicket, websiteOrderToPrintableSale } from '@/lib/print-documents';
 import { type Sale, shortOrderNumber, webStatusClass, roundMoney, money, dateLabel } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
@@ -12,13 +11,13 @@ import type { Pos } from '../use-offline-pos';
 /** Orders screens: Website Orders, Shop Orders and All Orders. */
 export function OrdersSection({ pos }: { pos: Pos }) {
   const {
-    shop, features, sales, pendingWebsiteUpdates, remoteWebsiteOrders, setOrderImportOpen,
-    websiteOrders, orderBookTab, orderSearch, setOrderSearch, orderDateScope, setOrderDateScope,
+    shop, features, pendingWebsiteUpdates, remoteWebsiteOrders, setOrderImportOpen,
+    websiteOrders, orderBookTab, orderSearch, setOrderSearch,
     tab, setTab, setCollectBalanceSale, setWebsiteOrderDetails, openOrderDetails,
-    setCollectBalanceMethod, setCollectBalanceAmount, online, posSessionMode, notify, setToast,
-    syncingSales, exportingOrdersPdf, paperWidth, setInvoiceViewer, workingWebsiteOrderId,
+    setCollectBalanceMethod, setCollectBalanceAmount, online, notify, setToast,
+    exportingOrdersPdf, paperWidth, setInvoiceViewer, workingWebsiteOrderId,
     openOrderTab, websiteOrdersSavedAt, refreshWebsiteOrders, todaySales, todayRevenue,
-    pendingCount, requestSync, orderBook, liveSalesCount, recentMonthsLabel, scopedOrderBook,
+    scopedOrderBook,
     scopedWebsiteCount, scopedShopCount, visibleOrderBook, ORDERS_PAGE_SIZE, setOrderPage,
     orderPageCount, safeOrderPage, pagedOrderBook, orderMenu, setOrderMenu, todayWebsiteOrders,
     deleteSale, deleteWebsiteOrder, selectedWebsiteOrderIds, setSelectedWebsiteOrderIds,
@@ -50,7 +49,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
             <button
               type="button"
               className="pos-secondary-action"
-              onClick={() => { setOrderDateScope('current-financial-year'); void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
+              onClick={() => { void refreshWebsiteOrders(); notify('info', 'Refreshing website orders', 'Fetching latest orders from your connected website.'); }}
             >
               <RefreshCw size={15} /> Refresh Website
             </button>
@@ -77,22 +76,8 @@ export function OrdersSection({ pos }: { pos: Pos }) {
         </div>
         <div className="pos-metric-card">
           <span>Website orders</span>
-          <b>{websiteOrders.length}</b>
+          <b>{scopedWebsiteCount.toLocaleString('en-IN')}</b>
           <small>{pendingWebsiteUpdates.length ? `${pendingWebsiteUpdates.length} update queued offline` : online ? 'Connected live' : 'Offline cached copy'}</small>
-        </div>
-        <div className="pos-metric-card">
-          <span>Shop bills</span>
-          {/* Removed bills stay on the device (marked deletedAt) so the removal syncs; don't count them. */}
-          <b>{liveSalesCount.toLocaleString('en-IN')}</b>
-          <small>{pendingCount ? `${pendingCount} waiting to sync` : 'All synced'}</small>
-          <button type="button" className="mt-2 inline-flex items-center gap-1 self-start text-left text-xs font-bold text-[var(--brand-blue-hover)] hover:underline" onClick={requestSync}>
-            {syncingSales ? <><RefreshCw size={12} className="animate-spin" /> Syncing…</> : !online ? <><CloudOff size={12} /> Sync (offline)</> : posSessionMode === 'offline' ? 'Sign in online to sync' : pendingCount ? 'Sync now →' : <><CheckCircle2 size={12} /> All synced</>}
-          </button>
-        </div>
-        <div className="pos-metric-card">
-          <span>All-time shop revenue</span>
-          <b>{money(sales.reduce((s, v) => s + (v.status === 'void' ? 0 : v.total), 0))}</b>
-          <small>{orderBook.length} total combined orders</small>
         </div>
       </div>
 
@@ -100,7 +85,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
         <div className="pos-data-heading">
           <div>
             <h2>{tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
-            <span>{orderDateScope === 'current-financial-year' ? 'Showing the current financial year. ' : orderDateScope === 'last-and-current-month' ? `Showing ${recentMonthsLabel} (last & current month). ` : ''}Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
+            <span>Showing the current financial year. Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {tab === 'website-orders' && selectedWebsiteOrderIds.length > 0 && (
@@ -154,20 +139,6 @@ export function OrdersSection({ pos }: { pos: Pos }) {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Order period"
-              value={orderDateScope}
-              onChange={e => setOrderDateScope(e.target.value as OrderBookDateScope)}
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 focus:border-[var(--brand-blue)] focus:outline-none"
-            >
-              <option value="current-financial-year">Current financial year</option>
-              <option value="previous-financial-year">Previous financial year</option>
-              <option value="last-and-current-month">Last &amp; current month ({recentMonthsLabel})</option>
-              <option value="current-month">Current month only</option>
-              <option value="last-month">Last month only</option>
-              <option value="last-7-days">Last 7 days</option>
-              <option value="all">All time ({orderBook.length})</option>
-            </select>
             <label className="pos-search sm:w-64"><Search size={15} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order, customer, item…" /></label>
           </div>
         </div>

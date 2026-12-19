@@ -22,8 +22,7 @@ import {
   parseCatalogImportFile, type CatalogImportParseResult, type ParsedCatalogRow,
 } from '@/lib/catalog-import';
 import {
-  buildOrderBook, filterOrderBook, formatRecentMonthsRange, type OrderBookDateScope,
-  type OrderBookTab,
+  buildOrderBook, filterOrderBook, type OrderBookTab,
 } from '@/lib/order-book';
 import { buildOrdersCsv, exportOrdersPdfReport, scopeReportTitle } from '@/lib/order-export';
 import type { PurchaseRecord } from '@/lib/purchase-bill';
@@ -300,7 +299,6 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   }, [remoteWebsiteOrders, importedWebsiteOrders, products, enrichWebsiteOrder]);
   const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
   const [orderSearch, setOrderSearch] = React.useState('');
-  const [orderDateScope, setOrderDateScope] = React.useState<OrderBookDateScope>('current-financial-year');
   const [reminders, setReminders] = React.useState<PosReminder[]>([]);
   const [reminderTitle, setReminderTitle] = React.useState('');
   const [reminderDate, setReminderDate] = React.useState('');
@@ -1522,22 +1520,21 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     catch (error) { setToast(error instanceof Error ? error.message : 'Allow pop-ups to print the report.'); }
   };
   const auditShop = { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstin };
-  const recentMonthsLabel = React.useMemo(() => formatRecentMonthsRange(), []);
   const scopedOrderBook = React.useMemo(
-    () => filterOrderBook(orderBook, { tab: 'all', query: '', dateScope: orderDateScope }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
-    [orderBook, orderDateScope],
+    () => filterOrderBook(orderBook, { tab: 'all', query: '', dateScope: 'current-financial-year' }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
+    [orderBook],
   );
   const scopedWebsiteCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'website').length, [scopedOrderBook]);
   const scopedShopCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'shop').length, [scopedOrderBook]);
   // Typing stays instant: the 16k-order filter follows the search box in the background.
   const deferredOrderSearch = React.useDeferredValue(orderSearch);
   const visibleOrderBook = React.useMemo(
-    () => filterOrderBook(orderBook, { tab: orderBookTab, query: deferredOrderSearch, dateScope: orderDateScope }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
-    [orderBook, orderBookTab, deferredOrderSearch, orderDateScope],
+    () => filterOrderBook(orderBook, { tab: orderBookTab, query: deferredOrderSearch, dateScope: 'current-financial-year' }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
+    [orderBook, orderBookTab, deferredOrderSearch],
   );
   const ORDERS_PAGE_SIZE = 50;
   const [orderPage, setOrderPage] = React.useState(0);
-  React.useEffect(() => { setOrderPage(0); }, [orderBookTab, orderSearch, orderDateScope]);
+  React.useEffect(() => { setOrderPage(0); }, [orderBookTab, orderSearch]);
   const orderPageCount = Math.max(1, Math.ceil(visibleOrderBook.length / ORDERS_PAGE_SIZE));
   const safeOrderPage = Math.min(orderPage, orderPageCount - 1);
   const pagedOrderBook = visibleOrderBook.slice(safeOrderPage * ORDERS_PAGE_SIZE, (safeOrderPage + 1) * ORDERS_PAGE_SIZE);
@@ -4172,7 +4169,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     importedWebsiteOrders, setImportedWebsiteOrders, importedLoadedFor, setImportedLoadedFor,
     remoteWebsiteOrdersRef, importedWebsiteOrdersRef, deletedWebsiteOrderIdsRef, orderImportOpen,
     setOrderImportOpen, enrichWebsiteOrder, websiteOrders, orderBookTab, setOrderBookTab,
-    orderSearch, setOrderSearch, orderDateScope, setOrderDateScope, reminders, setReminders,
+    orderSearch, setOrderSearch, reminders, setReminders,
     reminderTitle, setReminderTitle, reminderDate, setReminderDate, reminderNote, setReminderNote,
     cart, setCart, query, setQuery, deferredProductQuery, category, setCategory, tab, setTab, purchases, setPurchases,
     inventory, setInventory, customer, setCustomer, phone, setPhone, note, setNote, pickup,
@@ -4243,7 +4240,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
     inDashPeriod, dashLabel, dashSales, dashRevenue, dashAverageBill, todayPaymentTotals,
     topSellingItems, storageChoice, syncMode, cloudActive, cloudAuto, pendingSales, pendingCount,
     pushToOwnDatabaseRef, syncPendingSales, requestSync, upgradeHandlers, orderBook, liveSalesCount,
-    printAuditReport, auditShop, recentMonthsLabel,
+    printAuditReport, auditShop,
     scopedOrderBook, scopedWebsiteCount, scopedShopCount, deferredOrderSearch, visibleOrderBook,
     ORDERS_PAGE_SIZE, orderPage, setOrderPage, orderPageCount, safeOrderPage, pagedOrderBook,
     orderMenu, setOrderMenu, todayWebsiteOrders, dashWebsiteOrders, lowStockProducts,
