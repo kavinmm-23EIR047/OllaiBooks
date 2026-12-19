@@ -4159,6 +4159,25 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard
 
   const isOrderTab = tab === 'website-orders' || tab === 'shop-orders' || tab === 'all-orders';
 
+  // Keep an update from closing the app while a bill or a form is being edited.
+  const canRestartForUpdate = ready && loadedTenantId === activeTenantId && !storageLocked
+    && ((tab === 'dashboard' && (dashTab === 'overview' || dashTab === 'orders')) || tab === 'billing' || isOrderTab)
+    && !cart.length && !checkoutOpen && !savingSale && !syncingSales
+    && !customer && !phone && !note && !pickup && !customerAddress && !customerGstin && !customerState
+    && !tableNumber && !advanceAmount && !discount && !cashTendered && !splitParts.length
+    && !customisationDescription && !customisationImage && !customisationCharge && !deliveryDate
+    && !billingWebsiteOrderId && !orderDetails && !websiteOrderDetails && !collectBalanceSale
+    && !completedSale && !invoiceViewer && !optionsProduct && !dayEndOpen
+    && !orderImportOpen && !addProductModalOpen && !importExcelModalOpen && !nativeModalOpen
+    && !workspaceMenuOpen && !calculatorOpen && !stockModalProduct
+    && cloudBusy === 'idle' && cloudDbBusy === 'idle';
+  React.useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.setUpdateRestartReady) return;
+    bridge.setUpdateRestartReady(canRestartForUpdate);
+    return () => bridge.setUpdateRestartReady?.(false);
+  }, [canRestartForUpdate]);
+
   return {
     webMode, router, currentRoute, encodedRoute, workspaces, setWorkspaces, activeTenantId,
     setActiveTenantId, workspaceMenuOpen, setWorkspaceMenuOpen, shop, setShop, activeWorkspace,

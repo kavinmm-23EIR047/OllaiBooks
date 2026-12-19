@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, shell, utilityProcess, ipcMain, dialog, session, systemPreferences, safeStorage } = require('electron');
 const { createCloudDb } = require('./cloud-db');
+const { createUpdateRestartScheduler } = require('./update-restart');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -447,24 +448,56 @@ function showUpdateReadyDialog(nextVersion, manualDownloadUrl) {
     if (isManual && manualDownloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
       void shell.openExternal(manualDownloadUrl);
     } else {
-      void installDownloadedUpdate();
+      void requestUpdateRestart();
     }
   }).catch(() => {});
 }
 
 /** Stops the bundled POS server (it runs from the install folder) and waits for it to exit. */
-function stopPosServer(timeoutMs = 5000) {
+function stopPosServer(timeoutMs = 3000) {
   const child = posServer;
-  posServer = null;
-  if (!child || child.pid === undefined) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-    try { child.kill(); } catch { clearTimeout(timer); resolve(); }
+  if (!child || child.pid === undefined) {
+    posServer = null;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const onExit = () => {
+      clearTimeout(timer);
+      if (posServer === child) posServer = null;
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      child.removeListener('exit', onExit);
+      reject(new Error('The POS server did not stop in time.'));
+    }, timeoutMs);
+    child.once('exit', onExit);
+    try {
+      if (!child.kill()) {
+        if (child.pid === undefined) {
+          child.removeListener('exit', onExit);
+          onExit();
+        } else {
+          clearTimeout(timer);
+          child.removeListener('exit', onExit);
+          reject(new Error('The POS server could not be stopped.'));
+        }
+      }
+    } catch (error) {
+      clearTimeout(timer);
+      child.removeListener('exit', onExit);
+      reject(error);
+    }
   });
 }
 
 let installingUpdate = false;
+let updateRestartReady = false;
+const updateRestartScheduler = createUpdateRestartScheduler({
+  restart: () => { void installDownloadedUpdate(); },
+  onSchedule: (restartAt) => {
+    if (updateState.status === 'downloaded') setUpdateState({ ...updateState, restartAt });
+  },
+});
 /**
  * Closes every part of the app before the installer replaces its files, then
  * installs silently and reopens the new version. A file still in use made the
@@ -473,9 +506,35 @@ let installingUpdate = false;
 async function installDownloadedUpdate() {
   if (installingUpdate || !autoUpdater) return;
   installingUpdate = true;
+  updateRestartScheduler.stop();
   if (updateCheckTimer) clearInterval(updateCheckTimer);
-  await stopPosServer();
-  autoUpdater.quitAndInstall(true, true);
+  updateCheckTimer = null;
+  try {
+    await stopPosServer();
+    autoUpdater.quitAndInstall(true, true);
+  } catch (error) {
+    await recoverUpdateInstall(error);
+  }
+}
+
+async function recoverUpdateInstall(error) {
+  if (!installingUpdate) return;
+  installingUpdate = false;
+  if (!updateCheckTimer) {
+    updateCheckTimer = setInterval(() => { void checkForDesktopUpdates({ manual: false }); }, UPDATE_CHECK_INTERVAL_MS);
+  }
+  const message = error instanceof Error ? error.message : 'The update could not be installed.';
+  setUpdateState({ status: 'error', message });
+  if (app.isPackaged && !posServer) {
+    posUrlPromise = undefined;
+    try { await getPosUrl(); } catch (startError) { console.error('Could not restart POS server:', startError); }
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    void dialog.showMessageBox(mainWindow, {
+      type: 'warning', title: 'Update could not start',
+      message: 'OlaiBooks could not restart for the update. Please try again.', detail: message,
+    }).catch(() => {});
+  }
 }
 
 function configureAutoUpdater() {
@@ -507,10 +566,8 @@ function configureAutoUpdater() {
   autoUpdater.on('update-downloaded', (info) => {
     const nextVersion = String(info?.version || updateState.nextVersion || '');
     setUpdateState({ status: 'downloaded', nextVersion, percent: 100 });
-    if (manualUpdateCheckPending) {
-      manualUpdateCheckPending = false;
-      showUpdateReadyDialog(nextVersion);
-    }
+    manualUpdateCheckPending = false;
+    updateRestartScheduler.setDownloaded(true);
   });
 
   autoUpdater.on('update-not-available', () => {
@@ -527,6 +584,11 @@ function configureAutoUpdater() {
   });
 
   autoUpdater.on('error', async (err) => {
+    if (installingUpdate) {
+      await recoverUpdateInstall(err);
+      return;
+    }
+    updateRestartScheduler.stop();
     const wasManual = manualUpdateCheckPending;
     manualUpdateCheckPending = false;
     try {
@@ -566,7 +628,7 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
     return devState;
   }
 
-  if (updateState.status === 'checking' || updateState.status === 'downloading') {
+  if (updateState.status === 'checking' || updateState.status === 'downloading' || updateState.status === 'downloaded') {
     return updateState;
   }
 
@@ -606,11 +668,19 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
 }
 
 function registerUpdateHandlers() {
+  ipcMain.on('ob:update-restart-ready', (_event, ready) => {
+    updateRestartReady = ready === true;
+    updateRestartScheduler.setReady(updateRestartReady);
+  });
+  ipcMain.handle('ob:defer-update-restart', () => {
+    updateRestartScheduler.defer();
+    return { ok: true };
+  });
   ipcMain.handle('ob:get-update-status', () => updateState);
   ipcMain.handle('ob:check-for-updates', () => checkForDesktopUpdates({ manual: false }));
   ipcMain.handle('ob:install-update', () => {
     if (updateState.status === 'downloaded' && autoUpdater) {
-      setImmediate(() => { void installDownloadedUpdate(); });
+      setImmediate(() => { void requestUpdateRestart(); });
       return { ok: true };
     }
     if (updateState.status === 'manual-download' && updateState.downloadUrl && updateState.downloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
@@ -619,6 +689,22 @@ function registerUpdateHandlers() {
     }
     return { ok: false };
   });
+}
+
+async function requestUpdateRestart() {
+  if (!updateRestartReady && mainWindow && !mainWindow.isDestroyed()) {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'Restart OlaiBooks',
+      message: 'Restart before the POS is idle?',
+      detail: 'Any unsaved bill or form changes may be lost.',
+      buttons: ['Restart anyway', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+  }
+  await installDownloadedUpdate();
 }
 
 function verifyPortAvailable(port) {
@@ -689,7 +775,9 @@ async function getPosUrl() {
       serverStderr = (serverStderr + text).slice(-2000);
       console.error(`[pos-server] ${text.trimEnd()}`);
     });
-    posServer.on('exit', (code) => {
+    const server = posServer;
+    server.on('exit', (code) => {
+      if (posServer === server) posServer = null;
       if (code && app.isReady()) console.error(`Offline POS server exited with code ${code}.`);
     });
 
@@ -829,6 +917,8 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    updateRestartReady = false;
+    updateRestartScheduler.setReady(false);
   });
 }
 
@@ -888,6 +978,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  updateRestartScheduler.stop();
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (posServer) {
     try { posServer.kill(); } catch { /* already stopped */ }

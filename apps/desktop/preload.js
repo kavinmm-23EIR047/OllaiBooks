@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUpdateStatus: () => ipcRenderer.invoke('ob:get-update-status'),
   checkForUpdates: () => ipcRenderer.invoke('ob:check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('ob:install-update'),
+  setUpdateRestartReady: (ready) => ipcRenderer.send('ob:update-restart-ready', ready === true),
+  deferUpdateRestart: () => ipcRenderer.invoke('ob:defer-update-restart'),
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, state) => callback(state);

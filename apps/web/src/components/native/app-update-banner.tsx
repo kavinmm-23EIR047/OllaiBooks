@@ -6,7 +6,7 @@ import { DesktopUpdateState, getDesktopBridge, isAndroidApp } from '@/lib/native
 
 type BannerState =
   | { kind: 'desktop-downloading'; version?: string; percent?: number }
-  | { kind: 'desktop-ready'; version?: string }
+  | { kind: 'desktop-ready'; version?: string; restartAt?: number }
   | { kind: 'desktop-manual'; version?: string }
   | { kind: 'apk-downloading'; version: string; percent?: number; downloadUrl: string }
   | { kind: 'apk-ready'; version: string; downloadUrl: string }
@@ -59,7 +59,7 @@ function mapDesktopState(state: DesktopUpdateState): BannerState | null {
     return { kind: 'desktop-downloading', version: state.nextVersion, percent: state.percent };
   }
   if (state.status === 'downloaded') {
-    return { kind: 'desktop-ready', version: state.nextVersion };
+    return { kind: 'desktop-ready', version: state.nextVersion, restartAt: state.restartAt };
   }
   if (state.status === 'manual-download') {
     if (alreadyHandled('desktop', state.nextVersion)) return null;
@@ -79,8 +79,16 @@ export function AppUpdateBanner() {
   const [banner, setBanner] = React.useState<BannerState | null>(null);
   const [dismissedKey, setDismissedKey] = React.useState<string | null>(null);
   const [autoPaused, setAutoPaused] = React.useState(false);
+  const [now, setNow] = React.useState(Date.now);
   const autoStartedApkRef = React.useRef<string | null>(null);
   const lastApkCheckRef = React.useRef<number>(0);
+  const restartAt = banner?.kind === 'desktop-ready' ? banner.restartAt : undefined;
+  React.useEffect(() => {
+    if (!restartAt) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [restartAt]);
 
   // Desktop (Windows / macOS Electron) live update events
   React.useEffect(() => {
@@ -254,7 +262,9 @@ export function AppUpdateBanner() {
 
   const subtitle =
     banner.kind === 'desktop-ready'
-      ? 'Downloaded automatically — restart now or close app to apply silently.'
+      ? banner.restartAt
+        ? `Restarting in ${Math.max(1, Math.ceil((banner.restartAt - now) / 1000))}s. Close this notice to postpone.`
+        : 'Update downloaded. Restart when billing is idle.'
       : banner.kind === 'apk-permission'
         ? 'Enable "Install unknown apps", then tap Install Update.'
         : banner.kind === 'sw-ready'
@@ -341,6 +351,7 @@ export function AppUpdateBanner() {
         onClick={() => {
           setAutoPaused(true);
           setDismissedKey(key);
+          if (banner.kind === 'desktop-ready') void getDesktopBridge()?.deferUpdateRestart?.();
           if (banner.kind.startsWith('apk-') && 'version' in banner) markHandled('apk', banner.version);
           if (banner.kind === 'desktop-manual') markHandled('desktop', banner.version);
         }}

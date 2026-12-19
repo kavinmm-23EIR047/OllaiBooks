@@ -68,6 +68,7 @@ export interface DesktopUpdateState {
   percent?: number;
   downloadUrl?: string;
   message?: string;
+  restartAt?: number;
 }
 
 export interface DesktopBridge {
@@ -98,6 +99,8 @@ export interface DesktopBridge {
   getUpdateStatus?: () => Promise<DesktopUpdateState>;
   checkForUpdates?: () => Promise<DesktopUpdateState>;
   installUpdate?: () => Promise<{ ok: boolean }>;
+  setUpdateRestartReady?: (ready: boolean) => void;
+  deferUpdateRestart?: () => Promise<{ ok: boolean }>;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => () => void;
 }
 
