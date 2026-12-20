@@ -16,7 +16,7 @@ export class AuthService {
     password: string;
     firstName?: string;
     lastName?: string;
-    phone?: string;
+    phone: string;
   }) {
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase() },
@@ -41,7 +41,7 @@ export class AuthService {
           passwordHash,
           firstName: dto.firstName?.trim() || dto.businessName.trim(),
           lastName: dto.lastName?.trim() || '',
-          phone: dto.phone,
+          phone: dto.phone.trim(),
         },
       });
 
@@ -60,7 +60,7 @@ export class AuthService {
           legalName: dto.businessName,
           tradeName: dto.businessName,
           email: dto.email,
-          phone: dto.phone || '',
+          phone: dto.phone.trim(),
           streetAddress: '',
           city: '',
           state: '',

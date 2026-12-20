@@ -313,6 +313,22 @@ function LoginFormContent() {
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
               />
             </label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Mobile Number
+              <input
+                name="phone"
+                type="tel"
+                required
+                minLength={7}
+                maxLength={20}
+                pattern="[0-9+()\-\s]{7,20}"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="e.g. +91 98765 43210"
+                title="Enter a valid mobile number"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
+              />
+            </label>
           </>
         )}
 
