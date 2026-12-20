@@ -424,7 +424,7 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
       )}
     >
       {list.length ? (
-        <Table head={['Member', 'Business & role', 'Status', 'Last online sign-in', 'Offline app', 'Subscription', '']}>
+        <Table head={['Member', 'Business & role', 'Status', 'Terms', 'Last online sign-in', 'Offline app', 'Subscription', '']}>
           {list.map((m) => {
             const t = m.tenants?.[0];
             const sub = t?.subscription;
@@ -433,6 +433,7 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
                 <td className="px-4 py-2.5"><div className="flex items-center gap-2.5"><Avatar name={`${m.firstName} ${m.lastName}`} /><div className="min-w-0"><div className="font-semibold">{m.firstName} {m.lastName} {m.isPlatformAdmin && <Pill tone="indigo">Platform admin</Pill>}</div><div className="text-[12px] text-silver-600">{m.email}</div></div></div></td>
                 <td className="px-4 py-2.5">{t ? <><div className="font-medium">{t.name}</div><div className="text-[12px] text-silver-600">{t.role}{m.tenants.length > 1 ? ` · +${m.tenants.length - 1} more` : ''}</div></> : <span className="text-silver-400">—</span>}</td>
                 <td className="px-4 py-2.5">{m.isActive ? <Pill tone="green">Active</Pill> : <Pill tone="red">Disabled</Pill>}</td>
+                <td className="px-4 py-2.5 text-[12px]">{m.termsAcceptedAt ? <span className="inline-flex flex-col"><Pill tone="green">Accepted</Pill><span className="mt-0.5 text-silver-500">{m.termsVersion || 'v1'} · {new Date(m.termsAcceptedAt).toLocaleDateString('en-IN')}</span></span> : <Pill tone="amber">Not recorded</Pill>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{m.lastLoginAt ? <span className="inline-flex items-center gap-1"><Wifi className="h-3.5 w-3.5 text-emerald-600" />{relativeTime(m.lastLoginAt)}</span> : <span className="text-silver-400">Never</span>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{m.usesOfflineApp ? <span className="inline-flex flex-col"><span className="inline-flex items-center gap-1 font-semibold text-amber-700"><CloudOff className="h-3.5 w-3.5" />{t?.offline?.bills || 0} bills synced</span><span className="text-silver-500">last {relativeTime(m.lastOfflineSyncAt)}</span></span> : <span className="text-silver-400">Not used</span>}</td>
                 <td className="px-4 py-2.5 text-[12px]">{sub ? <><Pill tone={sub.status === 'ACTIVE' ? 'blue' : 'amber'}>{sub.plan?.name} · {sub.status}</Pill><div className="mt-0.5 text-silver-500">till {new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN')}</div></> : '—'}</td>
@@ -464,6 +465,10 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
             <span><b className="block text-[13px]">Allow sign-in</b><span className="text-[12px] text-silver-600">Turn off to block this member online. Their offline app stops working when its 7-day pass ends.</span></span>
             <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} className="h-5 w-5 accent-blue-600" />
           </label>
+          <div className="rounded-lg border border-silver-200 bg-silver-50 px-3 py-2.5 text-[12px]">
+            <b className="block text-[13px]">Terms &amp; Conditions</b>
+            <span className="text-silver-600">{editing?.termsAcceptedAt ? `Accepted ${editing.termsVersion || 'v1'} on ${new Date(editing.termsAcceptedAt).toLocaleString('en-IN')}` : 'Not recorded for this member.'}</span>
+          </div>
         </div>
       </SidePanel>
     </SectionCard>

@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../database/prisma.service';
 import * as bcrypt from 'bcrypt';
 
+const TERMS_VERSION = 'v1';
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -17,7 +19,12 @@ export class AuthService {
     firstName?: string;
     lastName?: string;
     phone: string;
+    termsAccepted: boolean;
   }) {
+    if (!dto.termsAccepted) {
+      throw new BadRequestException('You must accept the terms and conditions to create an account');
+    }
+
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase() },
     });
@@ -33,6 +40,8 @@ export class AuthService {
       .replace(/-+/g, '-')
       .replace(/^-|-$/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
 
+    const now = new Date();
+
     // Atomic transaction creating Tenant, Business Profile, User, Owner Membership, and Free Plan
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -42,6 +51,8 @@ export class AuthService {
           firstName: dto.firstName?.trim() || dto.businessName.trim(),
           lastName: dto.lastName?.trim() || '',
           phone: dto.phone.trim(),
+          termsAcceptedAt: now,
+          termsVersion: TERMS_VERSION,
         },
       });
 
@@ -99,7 +110,6 @@ export class AuthService {
         });
       }
 
-      const now = new Date();
       const trialEnd = new Date();
       trialEnd.setDate(now.getDate() + 15);
 

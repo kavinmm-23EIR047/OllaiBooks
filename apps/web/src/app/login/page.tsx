@@ -128,7 +128,8 @@ function LoginFormContent() {
       }
 
       const form = new FormData(event.currentTarget);
-      const payload = Object.fromEntries(form.entries());
+      const payload = Object.fromEntries(form.entries()) as Record<string, unknown>;
+      if (mode === 'register') payload.termsAccepted = form.get('termsAccepted') === 'true';
       let response: Response;
       try {
         const apiBase = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
@@ -395,6 +396,26 @@ function LoginFormContent() {
             )}
           </div>
         </div>
+
+        {mode === 'register' && (
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+            <label className="flex cursor-pointer items-start gap-2 font-medium text-slate-700 dark:text-slate-200">
+              <input
+                name="termsAccepted"
+                value="true"
+                type="checkbox"
+                required
+                className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-slate-300 accent-blue-600"
+              />
+              <span>I agree to the OlaiBooks Terms &amp; Conditions and understand the trial, pricing, access, billing, and support terms below.</span>
+            </label>
+            <div className="space-y-1 leading-relaxed">
+              <p><b>15-day trial:</b> Your full account access is free for the first 15 days. After the trial, access will be blocked unless payment activates a subscription.</p>
+              <p><b>Pricing:</b> ₹8,000 one-time Offline POS setup/license, plus ₹1,200 per month maintenance after the trial.</p>
+              <p><b>Maintenance support:</b> While maintenance is paid, billing access, software updates, cloud backup, and support remain active.</p>
+            </div>
+          </div>
+        )}
 
         {mode === 'login' && (
           <div className="flex items-center justify-between gap-2 pt-0.5">

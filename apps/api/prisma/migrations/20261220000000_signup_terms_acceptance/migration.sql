@@ -1,0 +1,3 @@
+-- Store the terms version and acceptance time captured during public signup.
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "termsAcceptedAt" TIMESTAMP(3);
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "termsVersion" TEXT;

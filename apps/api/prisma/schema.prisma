@@ -146,6 +146,8 @@ model User {
   firstName       String
   lastName        String
   phone           String?
+  termsAcceptedAt DateTime?
+  termsVersion    String?
   avatarUrl       String?
   isPlatformAdmin Boolean   @default(false)
   lastLoginAt     DateTime?

@@ -508,7 +508,7 @@ export class AdminBridgeController {
       orderBy: { createdAt: 'desc' },
       take: 500,
       select: {
-        id: true, email: true, firstName: true, lastName: true, phone: true, isActive: true, isPlatformAdmin: true,
+        id: true, email: true, firstName: true, lastName: true, phone: true, termsAcceptedAt: true, termsVersion: true, isActive: true, isPlatformAdmin: true,
         lastLoginAt: true, lastLoginMode: true, createdAt: true,
         tenantMemberships: {
           select: {
