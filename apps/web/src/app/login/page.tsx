@@ -25,6 +25,11 @@ function LoginFormContent() {
   const [emailInput, setEmailInput] = React.useState('');
   const [passwordInput, setPasswordInput] = React.useState('');
   const [showPassword, setShowPassword] = React.useState(false);
+  const [termsOpen, setTermsOpen] = React.useState(false);
+  const [termsReviewed, setTermsReviewed] = React.useState(false);
+  const [termsAccepted, setTermsAccepted] = React.useState(false);
+  const [termsCanAccept, setTermsCanAccept] = React.useState(false);
+  const termsScrollRef = React.useRef<HTMLDivElement>(null);
   const [savePassword, setSavePassword] = React.useState(true);
   const [savedLogins, setSavedLogins] = React.useState<SavedLoginAccount[]>([]);
   const [nativeApp, setNativeApp] = React.useState(false);
@@ -398,22 +403,89 @@ function LoginFormContent() {
         </div>
 
         {mode === 'register' && (
-          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-            <label className="flex cursor-pointer items-start gap-2 font-medium text-slate-700 dark:text-slate-200">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+            <div className="flex items-start gap-2">
               <input
+                id="ob-terms"
                 name="termsAccepted"
                 value="true"
                 type="checkbox"
                 required
+                checked={termsAccepted}
+                disabled={!termsReviewed}
+                onChange={(event) => setTermsAccepted(event.target.checked)}
+                aria-describedby="terms-help"
                 className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-slate-300 accent-blue-600"
               />
-              <span>I agree to the OlaiBooks Terms &amp; Conditions and understand the trial, pricing, access, billing, and support terms below.</span>
-            </label>
-            <div className="space-y-1 leading-relaxed">
-              <p><b>15-day trial:</b> Your full account access is free for the first 15 days. After the trial, access will be blocked unless payment activates a subscription.</p>
-              <p><b>Pricing:</b> ₹8,000 one-time Offline POS setup/license, plus ₹1,200 per month maintenance after the trial.</p>
-              <p><b>Maintenance support:</b> While maintenance is paid, billing access, software updates, cloud backup, and support remain active.</p>
+              <div className="min-w-0 flex-1">
+                <label htmlFor="ob-terms" className="font-medium text-slate-700 dark:text-slate-200">I agree to the OlaiBooks Terms &amp; Conditions.</label>
+                <p id="terms-help" className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {termsReviewed ? 'Terms reviewed. You can submit your signup.' : 'Please read the full terms before accepting.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setTermsCanAccept(false); setTermsOpen(true); }}
+                className="flex-shrink-0 font-semibold text-blue-600 underline underline-offset-2 hover:text-blue-700"
+              >
+                View full terms
+              </button>
             </div>
+
+            {termsOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+                <div className="flex max-h-[min(720px,90vh)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900" role="dialog" aria-modal="true" aria-labelledby="terms-title">
+                  <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+                    <div>
+                      <h2 id="terms-title" className="text-base font-bold text-slate-900 dark:text-white">OlaiBooks Terms &amp; Conditions</h2>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Please scroll to the end to continue.</p>
+                    </div>
+                    <button type="button" onClick={() => setTermsOpen(false)} className="rounded-md px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close terms">×</button>
+                  </div>
+                  <div
+                    ref={termsScrollRef}
+                    onScroll={(event) => {
+                      const element = event.currentTarget;
+                      if (element.scrollTop + element.clientHeight >= element.scrollHeight - 8) setTermsCanAccept(true);
+                    }}
+                    className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300"
+                  >
+                    <section>
+                      <h3 className="font-bold text-slate-900 dark:text-white">1. Free trial and access</h3>
+                      <p className="mt-1">OlaiBooks provides a full-featured 15-day free trial for your business account. At the end of the trial, access will be blocked unless a paid subscription is active. Your saved billing data remains yours, subject to the applicable backup and retention policies.</p>
+                    </section>
+                    <section>
+                      <h3 className="font-bold text-slate-900 dark:text-white">2. Pricing and maintenance</h3>
+                      <p className="mt-1">After the trial, pricing is ₹8,000 as a one-time Offline POS setup/license fee, plus ₹1,200 per month for maintenance. The maintenance period keeps your billing access, software updates, cloud backup, and support active.</p>
+                    </section>
+                    <section>
+                      <h3 className="font-bold text-slate-900 dark:text-white">3. Billing and support</h3>
+                      <p className="mt-1">A paid and active subscription is required for continued access to OlaiBooks billing features. Support is provided for account access, billing use, updates, and the included cloud backup service while maintenance is active.</p>
+                    </section>
+                    <section>
+                      <h3 className="font-bold text-slate-900 dark:text-white">4. Account responsibility</h3>
+                      <p className="mt-1">You are responsible for providing accurate business information, protecting your sign-in details, and ensuring that people using your workspace follow these terms.</p>
+                    </section>
+                    <section>
+                      <h3 className="font-bold text-slate-900 dark:text-white">5. Acceptance</h3>
+                      <p className="mt-1">By selecting “I have read and agree”, you confirm that you understand the trial period, pricing, payment requirement, billing access, maintenance, and support terms.</p>
+                    </section>
+                    <p className="border-t border-slate-200 pt-3 text-[11px] text-slate-500 dark:border-slate-700 dark:text-slate-400">Terms version: v1</p>
+                  </div>
+                  <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-5 py-4 sm:flex-row sm:justify-end dark:border-slate-700">
+                    <button type="button" onClick={() => setTermsOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Cancel</button>
+                    <button
+                      type="button"
+                      disabled={!termsCanAccept}
+                      onClick={() => { setTermsReviewed(true); setTermsAccepted(true); setTermsOpen(false); }}
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {termsCanAccept ? 'I have read and agree' : 'Scroll to read all terms'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
