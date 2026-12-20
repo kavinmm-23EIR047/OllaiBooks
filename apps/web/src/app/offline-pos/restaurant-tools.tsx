@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Banknote, Clock, CreditCard, Minus, Plus, Printer, QrCode, Utensils, X } from 'lucide-react';
+import { displayName as formatDisplayName } from '@/lib/display-name';
 
 /* ------------------------------------------------------------------ */
 /* Shared types                                                        */
@@ -126,14 +127,6 @@ export function formatOptions(options?: ItemOption[]) {
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
-
-/** Adds a single-size weight to the bill name ("Choco Fudge 130g") unless the name already has it. */
-export function billItemName(name: string, weight?: string) {
-  const w = (weight || '').trim();
-  if (!w || w.length > 12) return name;
-  const squash = (v: string) => v.toLowerCase().replace(/\s+/g, '');
-  return squash(name).includes(squash(w)) ? name : `${name} ${w}`;
-}
 
 /* ------------------------------------------------------------------ */
 /* Option rows editor (product form): Weight / Flavour / Size / Colour */
@@ -554,7 +547,7 @@ export function ItemOptionsModal({
   const chosenChoices = groups.map((group, gi) => (choiceIndex[gi] === null ? null : group.options[choiceIndex[gi] as number])).filter(Boolean) as ChoiceOption[];
 
   // e.g. "Simple square (1kg, Black Forest, Blue)": the bill and kitchen ticket show exactly what was sold.
-  const baseName = billItemName(product.name, product.variantLabel === 'Weight' ? undefined : product.weight);
+  const baseName = formatDisplayName({ name: product.name, weight: product.variantLabel === 'Weight' ? undefined : product.weight });
   const picksText = [variant?.name, ...chosenChoices.map((choice) => choice.name)].filter(Boolean).join(', ');
   const displayName = [
     picksText ? `${baseName} (${picksText})` : baseName,
@@ -829,7 +822,7 @@ interface ReportSale {
   orderType?: string;
   status?: 'void';
   voidReason?: string;
-  items: Array<{ name: string; quantity: number; price: number }>;
+  items: Array<{ name: string; quantity: number; price: number; variantName?: string; variant?: string; weight?: string }>;
 }
 
 export function summariseDay(sales: ReportSale[], day: string) {
@@ -853,8 +846,9 @@ export function summariseDay(sales: ReportSale[], day: string) {
   const items = new Map<string, { quantity: number; amount: number }>();
   for (const sale of live) {
     for (const item of sale.items) {
-      const entry = items.get(item.name) || { quantity: 0, amount: 0 };
-      items.set(item.name, { quantity: round2(entry.quantity + item.quantity), amount: round2(entry.amount + item.quantity * item.price) });
+      const name = formatDisplayName(item);
+      const entry = items.get(name) || { quantity: 0, amount: 0 };
+      items.set(name, { quantity: round2(entry.quantity + item.quantity), amount: round2(entry.amount + item.quantity * item.price) });
     }
   }
   return {

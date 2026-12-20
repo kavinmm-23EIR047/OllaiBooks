@@ -4,6 +4,7 @@ import { ShoppingBag, Receipt } from 'lucide-react';
 import { PageTabs } from '@/components/pos/page-tabs';
 import { AuditBillReport } from '@/components/pos/audit-bill-report';
 import { money } from '../pos-shared';
+import { displayName } from '@/lib/display-name';
 import type { Pos } from '../use-offline-pos';
 
 /** Reports screen: sales report and purchase report. */
@@ -16,7 +17,7 @@ export function ReportsSection({ pos }: { pos: Pos }) {
     number: sale.number,
     party: sale.customer,
     partyGstin: sale.customerGstin || undefined,
-    description: sale.items.map(item => `${item.name} × ${item.quantity}`).join(', '),
+    description: sale.items.map(item => `${displayName(item)} × ${item.quantity}`).join(', '),
     gst: sale.gst || 0,
     taxable: Math.round(((sale.total || 0) - (sale.gst || 0)) * 100) / 100,
     amount: sale.total,

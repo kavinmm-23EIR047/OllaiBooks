@@ -42,6 +42,7 @@ import {
   type ThermalPaperWidth, buildInvoiceHtml,
 } from '@/lib/print-documents';
 import { buildAuditReportHtml } from '@/lib/audit-report';
+import { displayName } from '@/lib/display-name';
 import { detectGstState, isInterstateGst } from '@/lib/gst-utils';
 import { appendAudit, type AuditEntry, type AuditAction } from '@/lib/audit-trail';
 import { useToasts } from '@/components/ui/pos-toast';
@@ -52,7 +53,7 @@ import {
 import { useCurrentAppVersion } from '@/lib/app-version';
 import { fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
-  useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments, billItemName,
+  useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments,
   playNewOrderChime, optionRowsFrom, optionsFromRows, choiceDraftsFrom, choicesFromDrafts,
   choiceDraftProblems, formatChoiceGroup, type ChoiceDraft, type ConfiguredItem, type ItemOption,
   type OptionRow, type PaymentPart, type RunningTable,
@@ -172,7 +173,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       const itemName = String(item?.name || rawItem?.productName || rawItem?.name || rawItem?.title || '').trim();
       const skuVal = String(item?.sku || rawItem?.sku || '').trim();
       const resolvedName = product && (!itemName || (skuVal && itemName.toLowerCase() === skuVal.toLowerCase()))
-        ? (item?.variant || rawItem?.weight ? `${product.name} (${item?.variant || rawItem?.weight})` : product.name)
+        ? displayName({ name: product.name, variantName: item?.variantName || item?.variant, weight: item?.weight || rawItem?.weight })
         : (itemName || product?.name || 'Item');
       const existingTotal = Number(item?.total ?? item?.amount ?? rawItem?.total ?? rawItem?.amount ?? 0);
       const total = existingTotal > 0 ? existingTotal : Math.round((unitPrice * qty + Number(item?.taxAmount ?? 0)) * 100) / 100;
@@ -841,11 +842,23 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         .then(mode => setStorageMode(mode))
         .catch(error => notify('error', 'Device storage is full', error instanceof Error ? error.message : 'Free up space or export a backup so no bill is lost.'));
     };
-    const timer = window.setTimeout(flushSave, 250);
-    const onHide = () => { if (document.visibilityState === 'hidden') flushSave(); };
+    let timer: number | undefined;
+    let idle: number | undefined;
+    if (typeof window.requestIdleCallback === 'function') {
+      idle = window.requestIdleCallback(flushSave, { timeout: 1000 });
+    } else {
+      timer = window.setTimeout(flushSave, 500);
+    }
+    const onHide = () => {
+      if (document.visibilityState !== 'hidden') return;
+      if (idle !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idle);
+      if (timer !== undefined) window.clearTimeout(timer);
+      flushSave();
+    };
     document.addEventListener('visibilitychange', onHide);
     return () => {
-      window.clearTimeout(timer);
+      if (idle !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idle);
+      if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onHide);
     };
   }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
@@ -1214,7 +1227,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       if (hiddenCategorySet.has(catLower)) return false;
       // Product search is global: a selected category only controls the empty-search view.
       const matchCat = hasSearch || category === 'All items' || catLower === category.toLowerCase();
-      const searchableText = [p.name, p.category, p.hsn].filter(Boolean).join(' ').toLowerCase();
+      const searchableText = [p.name, p.category, p.hsn, p.weight, ...(p.variants || []).map(v => v.name)].filter(Boolean).join(' ').toLowerCase();
       const matchQuery = !hasSearch || searchableText.includes(searchTerm);
       return matchCat && matchQuery;
     });
@@ -1356,7 +1369,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const topSellingItems = React.useMemo(() => {
     const totals = new Map<string, { name: string; quantity: number; revenue: number }>();
     dashSales.forEach(sale => sale.items.forEach(item => {
-      const existing = totals.get(item.productId) || { name: item.name, quantity: 0, revenue: 0 };
+      const existing = totals.get(item.productId) || { name: displayName(item), quantity: 0, revenue: 0 };
       existing.quantity += item.quantity;
       existing.revenue += item.quantity * item.price;
       totals.set(item.productId, existing);
@@ -1566,7 +1579,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         id: `shop:${sale.id}`,
         date: String(sale.deliveryDate).slice(0, 10),
         title: `${sale.number} · ${sale.customer}`,
-        subtitle: sale.customisationDescription || sale.items.map(item => `${item.name} × ${item.quantity}`).join(', ') || undefined,
+        subtitle: sale.customisationDescription || sale.items.map(item => `${displayName(item)} × ${item.quantity}`).join(', ') || undefined,
         balanceDue: sale.balanceDue || 0,
         total: sale.total,
         itemCount: sale.items.reduce((n, item) => n + item.quantity, 0),
@@ -1578,7 +1591,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         id: `web:${order.id}`,
         date: String(order.deliveryDate).slice(0, 10),
         title: `#${order.orderNumber || order.id} · ${order.customer?.name || 'Website customer'}`,
-        subtitle: Array.isArray(order.items) ? order.items.map((item: any) => `${item.name} × ${item.quantity}`).join(', ') : undefined,
+        subtitle: Array.isArray(order.items) ? order.items.map((item: any) => `${displayName(item)} × ${item.quantity}`).join(', ') : undefined,
         balanceDue: String(order.paymentStatus || '').toUpperCase() === 'PAID' ? 0 : Number(order.total) || 0,
         total: Number(order.total) || 0,
         itemCount: Array.isArray(order.items) ? order.items.reduce((n: number, item: any) => n + (Number(item.quantity) || 0), 0) : 0,
@@ -1710,7 +1723,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       if (existing) {
         return prev.map(item => item === existing ? { ...item, quantity: item.quantity + step } : item);
       }
-      return [...prev, { productId: p.id, name: billItemName(p.name, p.weight), quantity: step, price: p.price, hsn: p.hsn, unit: p.stockUnit || 'pcs' }];
+      return [...prev, { productId: p.id, name: p.name, ...(p.weight ? { weight: p.weight, variant: p.weight } : {}), quantity: step, price: p.price, hsn: p.hsn, unit: p.stockUnit || 'pcs' }];
     });
   };
 
@@ -2147,9 +2160,10 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       );
       return {
         productId: matched?.id || String(item.productId || item.id || makeId()),
-        name: String(item.name || matched?.name || 'Website item'),
+        name: displayName({ name: item.name || matched?.name || 'Website item', variantName: item.variantName || item.variant, weight: item.weight || matched?.weight }),
         quantity: Number(item.quantity || 1),
         price: Number(item.unitPrice ?? item.price ?? matched?.price ?? 0),
+        ...(item.variantName || item.variant || item.weight || matched?.weight ? { variant: item.variantName || item.variant || item.weight || matched?.weight } : {}),
         hsn: item.sku || matched?.hsn || '',
         unit: matched?.stockUnit || 'pcs',
       };
@@ -2257,15 +2271,15 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     // Products have no stock: a sale doesn't change the product list.
     const nextProducts = products;
 
-    try {
-      const mode = await saveOfflinePosData({ products: nextProducts, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
-      setStorageMode(mode);
-    } catch (error) {
-      notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.');
-      releaseBillNumber(number);
-      saleInProgress.current = false;
-      setSavingSale(false);
-      return;
+    const persistSale = () => {
+      void saveOfflinePosData({ products: nextProducts, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
+        .then(mode => setStorageMode(mode))
+        .catch(error => notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.'));
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(persistSale, { timeout: 1000 });
+    } else {
+      window.setTimeout(persistSale, 250);
     }
 
     // Functional update: keeps any bill saved meanwhile (e.g. a website order).
@@ -2296,7 +2310,12 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setBillingWebsiteOrderNumber(null);
     setMobileCartOpen(false);
     setCompletedSale(sale);
-    void saveInvoiceToLaptop(sale);
+    const saveInvoiceInBackground = () => { void saveInvoiceToLaptop(sale); };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(saveInvoiceInBackground, { timeout: 3000 });
+    } else {
+      window.setTimeout(saveInvoiceInBackground, 1000);
+    }
 
     if (linkedWebsiteId && isImportedOrderId(linkedWebsiteId)) {
       patchImportedOrder(linkedWebsiteId, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' });
@@ -2323,23 +2342,29 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
           ? `${money(total)} received via ${effectiveMethodLabel}. Syncing to the cloud in the background.`
           : `${money(total)} received via ${effectiveMethodLabel}. Saved securely on this device — it will sync when you’re back online.`,
     );
-    if (autoPrintOnComplete === 'bill') {
-      try {
-        printInvoiceDocument(sale, shop, { template: 'thermal', paperWidth });
-        if (typeof window !== 'undefined' && window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
+    const printAfterBilling = () => {
+      if (autoPrintOnComplete === 'bill') {
+        try {
+          printInvoiceDocument(sale, shop, { template: 'thermal', paperWidth });
+          if (window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
+        } catch (err) {
+          setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
+        }
+      } else if (autoPrintOnComplete === 'kot-and-bill') {
+        try {
+          printKotAndBill(sale, shop, { paperWidth });
+          if (window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
+        } catch (err) {
+          setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print KOT & bill.');
+        }
       }
-    } else if (autoPrintOnComplete === 'kot-and-bill') {
-      try {
-        printKotAndBill(sale, shop, { paperWidth });
-        if (typeof window !== 'undefined' && window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print KOT & bill.');
-      }
-    }
+    };
     saleInProgress.current = false;
     setSavingSale(false);
+    // Release the billing lock before opening the print window. Printing must
+    // stay in the click call stack so browsers/Electron keep the user gesture,
+    // while persistence and PDF generation remain off the critical path.
+    if (autoPrintOnComplete !== 'none') printAfterBilling();
   };
 
   const settlePreorderBalance = async (event: React.FormEvent) => {
@@ -2638,7 +2663,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     const rows = sales.map(s => [
       s.number, s.date, s.orderDate || s.date.slice(0, 10), s.deliveryDate || '', s.customer, s.phone,
       s.deliveryAddress || s.customerAddress || '', s.customisationDescription || '',
-      s.items.map(i => `${i.name} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
+      s.items.map(i => `${displayName(i)} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
       s.subtotal, s.discount, s.taxRate, s.gst, s.total, s.paid,
       s.balanceDue ?? Math.max(0, roundMoney(s.total - s.paid)),
       s.method, s.orderType || '', s.tableNumber || '', s.pickup || '', s.note, s.sync
@@ -2710,7 +2735,7 @@ Premium Basmati Rice,Grocery,680,40,bag,2026-11-22,510,5 kg,Aged Long Grain,1006
 Cold Pressed Groundnut Oil,Grocery,240,55,ltr,2026-11-22,185,1 L,Wood Pressed,150890
 Stainless Steel Water Bottle,Home & Kitchen,549,30,pcs,2026-11-19,310,1 L,Double Wall Insulated,732393
 A4 Printing Paper Ream (500 Sheets),Stationery,320,75,pack,2026-11-21,235,2.5 kg,75 GSM Bright White,480256
-Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,Standard,Tempered Glass + Fit,998719`;
+Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempered Glass + Fit,998719`;
     download('olaibooks-products-sample.csv', `\uFEFF${sampleCsv}`, 'text/csv;charset=utf-8');
     setToast('Sample multi-tenant CSV template downloaded');
   };

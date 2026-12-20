@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { displayName } from '@/lib/display-name';
 import {
   Printer,
   Download,
@@ -444,7 +445,7 @@ export function GstTaxInvoiceView({
                       <tr key={idx} className="hover:bg-slate-50/50">
                         <td className="border-r border-slate-800 p-1.5 text-center font-mono">{idx + 1}</td>
                         <td className="border-r border-slate-800 p-1.5">
-                          <p className="font-semibold text-slate-900">{it.name}</p>
+                          <p className="font-semibold text-slate-900">{displayName(it)}</p>
                           <p className="text-[9px] text-slate-500 font-mono">SKU: {it.sku || 'SRV-001'}</p>
                         </td>
                         <td className="border-r border-slate-800 p-1.5 text-center font-mono">{it.hsnCode || '998314'}</td>

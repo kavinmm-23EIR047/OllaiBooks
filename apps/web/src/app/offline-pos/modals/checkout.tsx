@@ -5,6 +5,7 @@ import {
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { SplitPaymentEditor, lineKeyOf, splitRemaining } from '../restaurant-tools';
+import { displayName } from '@/lib/display-name';
 import { sanitizeIntDigits, blockNonIntKeyDown, roundMoney, money, GSTIN_PATTERN } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
@@ -409,7 +410,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
             <div className="pos-checkout-lines">
               {cart.map(item => (
                 <div key={lineKeyOf(item)}>
-                  <span className="min-w-0 truncate"><b>{item.name}</b> <small>× {item.quantity}</small></span>
+                  <span className="min-w-0 truncate"><b>{displayName(item)}</b> <small>× {item.quantity}</small></span>
                   <b className="tabular-nums">{money(item.price * item.quantity)}</b>
                 </div>
               ))}

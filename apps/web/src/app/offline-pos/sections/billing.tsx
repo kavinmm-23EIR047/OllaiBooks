@@ -3,6 +3,7 @@ import {
   ShoppingBag, ShoppingCart, Trash2, X, Upload, RefreshCw, Pencil, Calendar, LayoutGrid,
 } from 'lucide-react';
 import { printKitchenOrderTicket } from '@/lib/print-documents';
+import { displayName } from '@/lib/display-name';
 import { TablesBoard, BILLING_SHORTCUTS, lineKeyOf, lowestPrice, hasPriceOptions } from '../restaurant-tools';
 import { money, getCategoryIcon, renderProductCardArt } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
@@ -216,7 +217,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
                       <i><Plus size={14} /></i>
                     )}
                   </span>
-                  <span className="pos-product-name">{p.name}</span>
+                  <span className="pos-product-name">{displayName(p)}</span>
                   <span className="pos-product-meta">
                     <b>{hasPriceOptions(p) ? `from ${money(lowestPrice(p))}` : money(p.price)}</b>
                     <small>{p.choices?.length ? [p.variants?.length ? `${p.variants.length} ${(p.variantLabel || 'option').toLowerCase()}s` : '', ...p.choices.map(g => `${g.options.length} ${g.name.toLowerCase()}`)].filter(Boolean).join(' · ') : p.variants?.length ? `${p.variants.length} ${(p.variantLabel || 'option').toLowerCase()}${p.variants.length === 1 ? '' : 's'}` : (p.category || `per ${p.stockUnit || 'pcs'}`)}</small>
@@ -336,12 +337,12 @@ export function BillingSection({ pos }: { pos: Pos }) {
               cart.map(item => (
                 <div className="pos-cart-line" key={lineKeyOf(item)}>
                   <div className="pos-cart-line-name">
-                    <b>{item.name}</b>
+                    <b>{displayName(item)}</b>
                     {item.note && <small className="pos-line-note">Note: {item.note}</small>}
                     <button
                       type="button"
                       className="pos-line-note-btn"
-                      onClick={() => { const value = window.prompt(`Kitchen note for ${item.name}`, item.note || ''); if (value !== null) setLineNote(lineKeyOf(item), value); }}
+                      onClick={() => { const value = window.prompt(`Kitchen note for ${displayName(item)}`, item.note || ''); if (value !== null) setLineNote(lineKeyOf(item), value); }}
                     >
                       {item.note ? 'Edit note' : '+ Note'}
                     </button>

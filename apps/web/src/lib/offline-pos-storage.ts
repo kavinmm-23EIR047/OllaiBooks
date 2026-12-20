@@ -263,6 +263,20 @@ async function writeIndexedData(key: string, data: OfflinePosData, jsonOf?: () =
 
 let writeQueue = Promise.resolve();
 
+type PendingSave = {
+  data: OfflinePosData;
+  waiters: Array<{
+    resolve: (mode: OfflineStorageMode) => void;
+    reject: (error: unknown) => void;
+  }>;
+};
+
+// State changes can produce several saves before the browser gets an idle
+// moment (explicit bill save, autosave, and invoice filePath update). Only the
+// newest complete workspace is useful, so keep one pending snapshot per tenant.
+const pendingSaves = new Map<string, PendingSave>();
+const scheduledSaveKeys = new Set<string>();
+
 // Avoid a second full write when a completed sale is followed by the autosave.
 // POS state is updated immutably. Copy array containers to detect changed entries.
 const lastSaved = new Map<string, { data: OfflinePosData; mode: OfflineStorageMode }>();
@@ -338,39 +352,71 @@ export async function loadOfflinePosData(explicitTenantId?: string): Promise<{ d
   }
 }
 
-export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: string): Promise<OfflineStorageMode> {
+async function saveOfflinePosDataNow(data: OfflinePosData, explicitTenantId?: string): Promise<OfflineStorageMode> {
   const key = workspaceKey(explicitTenantId);
   const tenantId = explicitTenantId || (typeof window !== 'undefined' ? sessionStorage.getItem('billpilot_active_tenant_id') || 'default' : 'default');
-  const save = async (): Promise<OfflineStorageMode> => {
-    if (blockedWorkspaceKeys.has(key)) throw new OfflineDataLockedError();
-    const previous = lastSaved.get(key);
-    if (previous && sameData(previous.data, data)) return previous.mode;
-    const savedSnapshot = snapshotData(data);
-    // Build the JSON text of the whole workspace at most once per save. It was
-    // built for the Android-only file copy on every platform, and again to encrypt.
-    let json: string | undefined;
-    const jsonOf = () => {
-      if (json === undefined) json = JSON.stringify(data);
-      return json;
-    };
-    if (isAndroidApp()) void saveMobileVaultSnapshot(tenantId, jsonOf());
-    try {
-      await writeIndexedData(key, data, jsonOf);
-      lastSaved.set(key, { data: savedSnapshot, mode: 'indexeddb' });
-      return 'indexeddb';
-    } catch {
-      try {
-        localStorage.setItem(key, jsonOf());
-        lastSaved.set(key, { data: savedSnapshot, mode: 'localStorage' });
-        return 'localStorage';
-      } catch {
-        throw new Error('Could not save this bill to device storage. Export a backup and free device space.');
-      }
-    }
+  if (blockedWorkspaceKeys.has(key)) throw new OfflineDataLockedError();
+  const previous = lastSaved.get(key);
+  if (previous && sameData(previous.data, data)) return previous.mode;
+  const savedSnapshot = snapshotData(data);
+  // Build the JSON text of the whole workspace at most once per save. It was
+  // built for the Android-only file copy on every platform, and again to encrypt.
+  let json: string | undefined;
+  const jsonOf = () => {
+    if (json === undefined) json = JSON.stringify(data);
+    return json;
   };
-  const next = writeQueue.then(save, save);
-  writeQueue = next.then(() => undefined, () => undefined);
-  return next;
+  if (isAndroidApp()) void saveMobileVaultSnapshot(tenantId, jsonOf());
+  try {
+    await writeIndexedData(key, data, jsonOf);
+    lastSaved.set(key, { data: savedSnapshot, mode: 'indexeddb' });
+    return 'indexeddb';
+  } catch {
+    try {
+      localStorage.setItem(key, jsonOf());
+      lastSaved.set(key, { data: savedSnapshot, mode: 'localStorage' });
+      return 'localStorage';
+    } catch {
+      throw new Error('Could not save this bill to device storage. Export a backup and free device space.');
+    }
+  }
+}
+
+export function saveOfflinePosData(data: OfflinePosData, explicitTenantId?: string): Promise<OfflineStorageMode> {
+  const key = workspaceKey(explicitTenantId);
+  return new Promise<OfflineStorageMode>((resolve, reject) => {
+    const existing = pendingSaves.get(key);
+    if (existing) {
+      existing.data = data;
+      existing.waiters.push({ resolve, reject });
+      return;
+    }
+
+    pendingSaves.set(key, { data, waiters: [{ resolve, reject }] });
+    if (scheduledSaveKeys.has(key)) return;
+    scheduledSaveKeys.add(key);
+
+    const run = async () => {
+      try {
+        while (true) {
+          const pending = pendingSaves.get(key);
+          if (!pending) break;
+          pendingSaves.delete(key);
+          try {
+            const mode = await saveOfflinePosDataNow(pending.data, explicitTenantId);
+            pending.waiters.forEach(waiter => waiter.resolve(mode));
+          } catch (error) {
+            pending.waiters.forEach(waiter => waiter.reject(error));
+          }
+        }
+      } finally {
+        scheduledSaveKeys.delete(key);
+      }
+    };
+
+    const next = writeQueue.then(run, run);
+    writeQueue = next.then(() => undefined, () => undefined);
+  });
 }
 
 // Offline Counter PIN Lock Helpers (Salted SHA-256)

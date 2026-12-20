@@ -6,6 +6,7 @@ import {
 import { PageTabs } from '@/components/pos/page-tabs';
 import { BusinessCalendar } from '@/components/pos/business-calendar';
 import { websiteOrderToPrintableSale } from '@/lib/print-documents';
+import { displayName } from '@/lib/display-name';
 import { SyncCloudIllustration } from '@/components/illustrations/pos-illustrations';
 import { type Sale, shortOrderNumber, money, makeId } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
@@ -167,7 +168,7 @@ export function DashboardSection({ pos }: { pos: Pos }) {
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span className="flex h-6 w-6 flex-none items-center justify-center rounded-md bg-[var(--brand-blue-soft)] text-[11px] font-bold text-[var(--brand-blue-hover)]">#{index + 1}</span>
                       <span className="min-w-0">
-                        <b className="block truncate text-slate-900">{item.name}</b>
+                        <b className="block truncate text-slate-900">{displayName(item)}</b>
                         <small className="block text-slate-500">{item.quantity} sold</small>
                       </span>
                     </span>

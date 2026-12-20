@@ -4,6 +4,7 @@ import {
 import { PageTabs } from '@/components/pos/page-tabs';
 import { lowestPrice, hasPriceOptions, formatChoiceGroup } from '../restaurant-tools';
 import { money, renderProductCardArt } from '../pos-shared';
+import { displayName } from '@/lib/display-name';
 import type { Pos } from '../use-offline-pos';
 import { useMemo } from 'react';
 import { ListPagination, useListPage } from '@/components/pos/list-pagination';
@@ -72,7 +73,7 @@ export function ProductsSection({ pos }: { pos: Pos }) {
             </span>
             <div className="pos-stock-info">
               <span>{p.category} {p.hsn ? `· HSN: ${p.hsn}` : ''}</span>
-              <b>{p.name} {p.isArchived && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Archived</span>}</b>
+              <b>{displayName(p)} {p.isArchived && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Archived</span>}</b>
             <strong>{hasPriceOptions(p) ? `from ${money(lowestPrice(p))}` : `${money(p.price)} / ${p.stockUnit || 'pcs'}`}</strong>
               {p.variants?.length ? (
                 <div className="pos-opt-summary" title={p.variants.map(v => `${v.name} ${money(v.price)}`).join(', ')}>

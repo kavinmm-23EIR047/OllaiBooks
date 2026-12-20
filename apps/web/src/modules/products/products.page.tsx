@@ -5,6 +5,7 @@ import { ApiClient } from '@/lib/api-client';
 import { WorkspaceHeader } from '@/components/workspace/header';
 import { WorkspaceTablePanel } from '@/components/workspace/table';
 import { formatMoney } from '@/lib/utils';
+import { displayName } from '@/lib/display-name';
 import {
   Plus,
   Search,
@@ -823,7 +824,7 @@ Sea Salt Caramel Praline Box,CHOC-004,520,18,1806,60`;
                   <tbody className="divide-y divide-[#E2E8F0]">
                     {csvPreview.map((item, idx) => (
                       <tr key={idx} className="hover:bg-blue-50/20">
-                        <td className="px-3 py-1.5 font-medium text-[#0F172A]">{item.name}</td>
+                        <td className="px-3 py-1.5 font-medium text-[#0F172A]">{displayName(item)}</td>
                         <td className="px-3 py-1.5 font-mono text-[#64748B]">{item.sku}</td>
                         <td className="px-3 py-1.5 font-semibold text-[#0F172A]">₹{item.unitPrice}</td>
                         <td className="px-3 py-1.5 font-bold text-[#16A34A]">{item.taxRate}%</td>

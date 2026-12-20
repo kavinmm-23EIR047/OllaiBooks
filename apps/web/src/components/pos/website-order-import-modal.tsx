@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { AlertCircle, Download, FileSpreadsheet, FileJson, Globe, Store, Trash2, Upload, X } from 'lucide-react';
 import { importWebsiteOrdersFromFile, relabelForTarget, shopImportKey, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
+import { displayName } from '@/lib/display-name';
 
 const TEMPLATE_CSV = [
   'Order No,Order Date,Delivery Date,Customer Name,Phone,Address,City,State,Item,Qty,Price,Total,Payment Status,Payment Method,Order Status,Notes',
@@ -187,7 +188,7 @@ export function WebsiteOrderImportModal({
                           <td className="font-semibold">#{o.orderNumber}</td>
                           <td>{new Date(o.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                           <td>{o.customer.name}{o.customer.phone ? <small> · {o.customer.phone}</small> : null}</td>
-                          <td className="items" title={o.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}>{o.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}</td>
+                          <td className="items" title={o.items.map((i) => `${displayName(i)} × ${i.quantity}`).join(', ')}>{o.items.map((i) => `${displayName(i)} × ${i.quantity}`).join(', ')}</td>
                           <td className="r font-semibold">{money(o.total)}</td>
                           <td>{o.paymentStatus === 'PAID' ? 'Paid' : o.paymentStatus === 'REFUNDED' ? 'Refunded' : 'Pending'}</td>
                           <td>{isExisting(o) ? <span className="pos-import-tag dup">Exists</span> : <span className="pos-import-tag new">New</span>}</td>

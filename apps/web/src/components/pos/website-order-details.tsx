@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { AlertCircle, Globe, Trash2, X } from 'lucide-react';
+import { displayName } from '@/lib/display-name';
 
 /** Fields shown in their own sections; anything else the website sent goes under "More details". */
 const KNOWN_KEYS = new Set([
@@ -101,7 +102,7 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
               {items.map((item, i) => (
                 <tr key={item.id || i}>
                   <td className="px-3 py-1.5">
-                    <b className="text-slate-900">{item.name}</b>
+                    <b className="text-slate-900">{displayName(item)}</b>
                     {item.sku && <small className="block text-slate-500">SKU {item.sku}</small>}
                     {(unmatched.has(item.name) || !item.productId) && <small className="block font-bold text-amber-700">Not in products</small>}
                   </td>

@@ -1,5 +1,6 @@
 import { Download, Printer, X, Eye } from 'lucide-react';
 import { printKitchenOrderTicket } from '@/lib/print-documents';
+import { displayName } from '@/lib/display-name';
 import { money } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
@@ -46,7 +47,7 @@ export function OrderDetailsModal({ pos }: { pos: Pos }) {
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             {o.items.map((item, idx) => (
               <div key={`${item.productId}:${idx}`} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
-                <span className="min-w-0"><b className="block truncate text-slate-900">{item.name}</b><small className="text-xs text-slate-500">{item.quantity} × {money(item.price)}</small></span>
+                <span className="min-w-0"><b className="block truncate text-slate-900">{displayName(item)}</b><small className="text-xs text-slate-500">{item.quantity} × {money(item.price)}</small></span>
                 <b className="tabular-nums text-slate-900">{money(item.quantity * item.price)}</b>
               </div>
             ))}

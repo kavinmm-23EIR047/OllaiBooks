@@ -13,7 +13,7 @@ export type OrderBookEntry = {
   total: number;
   paymentStatus: string;
   paymentMethod: string;
-  items: Array<{ name: string; quantity: number; price?: number; sku?: string }>;
+  items: Array<{ name: string; quantity: number; price?: number; sku?: string; variantName?: string; variant?: string; weight?: string }>;
   raw: any;
   /** One running number across shop and website orders, oldest = 1. Stays the same when filtering. */
   serialNo: number;
@@ -166,7 +166,7 @@ export function filterOrderBook(
     if (!query) return true;
     let haystack = SEARCH_TEXT.get(entry);
     if (haystack === undefined) {
-      haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => item.name).join(' ')}`.toLocaleLowerCase();
+      haystack = `${entry.orderNumber} ${entry.customerName} ${entry.customerPhone} ${entry.sourceLabel} ${entry.raw?.orderType || ''} ${entry.raw?.deliveryDate || ''} ${entry.raw?.deliveryAddress || ''} ${entry.raw?.customisationDescription || ''} ${entry.items.map(item => `${item.name} ${item.variantName || item.variant || item.weight || ''}`).join(' ')}`.toLocaleLowerCase();
       SEARCH_TEXT.set(entry, haystack);
     }
     return haystack.includes(query);

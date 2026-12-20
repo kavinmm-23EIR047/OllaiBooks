@@ -1,4 +1,5 @@
 import type { OrderBookEntry, OrderBookTab } from './order-book';
+import { displayName } from './display-name';
 
 export interface OrderPdfExportOptions {
   scope: OrderBookTab;
@@ -54,7 +55,7 @@ function isVoidEntry(entry: OrderBookEntry): boolean {
 function formatItemsBreakdown(entry: OrderBookEntry, currencyPrefix: string): string {
   const parts = (entry.items || []).map(item => {
     const unitPrice = Number((item as any).price ?? (item as any).unitPrice ?? 0);
-    return `${item.name} (Qty ${item.quantity}${unitPrice > 0 ? ` @ ${currencyPrefix}${unitPrice}` : ''})`;
+    return `${displayName(item)} (Qty ${item.quantity}${unitPrice > 0 ? ` @ ${currencyPrefix}${unitPrice}` : ''})`;
   });
   const customCharge = Math.max(0, Math.round(Number(entry.raw?.customisationCharge || 0)));
   if (customCharge > 0) parts.push(`Customisation Charge (${currencyPrefix}${customCharge})`);

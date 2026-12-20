@@ -1,5 +1,6 @@
 import { detectGstState, numberToIndianWords } from './gst-utils';
 import { capitalizeFirst } from './text-case';
+import { displayName } from './display-name';
 
 /**
  * OlaiBooks print engine — Indian GST invoices (Rule 46, CGST Rules 2017),
@@ -49,7 +50,7 @@ export interface PrintableSale {
   customisationDescription?: string;
   customisationCharge?: number;
   customisationImage?: string;
-  items: Array<{ productId?: string; name: string; quantity: number; price: number; hsn?: string; unit?: string; note?: string; variant?: string; addons?: Array<{ name: string; price?: number }> }>;
+  items: Array<{ productId?: string; name: string; quantity: number; price: number; hsn?: string; unit?: string; note?: string; variant?: string; variantName?: string; weight?: string; addons?: Array<{ name: string; price?: number }> }>;
   subtotal: number;
   discount: number;
   taxRate: number;
@@ -206,8 +207,8 @@ function documentKind(sale: PrintableSale, shop: PrintableShop) {
  *   + Candles
  * Names start with a capital letter. A line without picks prints as saved.
  */
-export function splitItemName(item: { name?: string; variant?: string; addons?: Array<{ name?: string }> }): { title: string; details: string[] } {
-  const name = String(item.name || '').trim();
+export function splitItemName(item: { name?: string; variant?: string; variantName?: string; weight?: string; addons?: Array<{ name?: string }> }): { title: string; details: string[] } {
+  const name = displayName(item);
   const endsWith = (text: string, tail: string) => text.toLowerCase().endsWith(tail.toLowerCase());
   let title = name;
   const details: string[] = [];
@@ -215,11 +216,8 @@ export function splitItemName(item: { name?: string; variant?: string; addons?: 
   const addonText = addonNames.map((n) => `+ ${n}`).join(' ');
   const addonsInName = Boolean(addonText) && endsWith(title, ` ${addonText}`);
   if (addonsInName) title = title.slice(0, title.length - addonText.length - 1).trim();
-  const variant = String(item.variant || '').trim();
-  if (variant && endsWith(title, ` (${variant})`)) {
-    title = title.slice(0, title.length - variant.length - 3).trim();
-    details.push(`(${variant.split(', ').map(capitalizeFirst).join(', ')})`);
-  }
+  // The shared formatter keeps a selected variant/weight in the item title.
+  // Add-ons remain a separate detail line when they are stored in the name.
   if (addonsInName) details.push(addonNames.map((n) => `+ ${capitalizeFirst(n)}`).join(' '));
   return { title: capitalizeFirst(title || name), details };
 }
@@ -1044,6 +1042,8 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
           hsn: item.hsn || item.hsnCode || item.product?.hsnCode || rawPayloadItems[idx]?.hsnCode || '',
           unit: item.unit || 'pcs',
           note: item.note,
+          variantName: item.variantName || item.variant,
+          weight: item.weight,
         };
       })
     : [];
@@ -1107,7 +1107,7 @@ export function websiteOrderToPrintableSale(order: any): PrintableSale {
 
 /** Formats a clean WhatsApp / Share bill summary string for mobile & desktop sharing. */
 export function buildInvoiceShareText(sale: PrintableSale, shop: PrintableShop): string {
-  const lines = (sale.items || []).map((item) => `• ${item.name} × ${item.quantity} = ${formatInr(item.quantity * item.price)}`);
+  const lines = (sale.items || []).map((item) => `• ${displayName(item)} × ${item.quantity} = ${formatInr(item.quantity * item.price)}`);
   const address = sale.deliveryAddress || sale.customerAddress;
   const balance = saleBalanceDue(sale);
   const preorder = isPreorderSale(sale);

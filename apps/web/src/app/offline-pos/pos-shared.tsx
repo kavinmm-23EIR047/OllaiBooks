@@ -50,6 +50,8 @@ export interface LineItem {
   hsn?: string;
   unit?: string;
   variant?: string;
+  variantName?: string;
+  weight?: string;
   addons?: ItemOption[];
   /** Kitchen note, printed on the KOT. */
   note?: string;
