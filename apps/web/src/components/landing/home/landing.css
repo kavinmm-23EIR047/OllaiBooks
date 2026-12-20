@@ -31,8 +31,6 @@
   --f7: #8fd6ff;
   --f8: #d3f0ff;
   --lp-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  /* Hairline used for the page "ledger rails" and section dividers; mixes with ink so it suits both themes. */
-  --lp-rail: color-mix(in srgb, var(--lp-ink) 9%, transparent);
   color: var(--lp-ink);
   background: var(--lp-bg);
   overflow-x: clip;
@@ -82,13 +80,14 @@
 /* Empty review stars (pricing keeps its own text-slate-200 on the deep card, so match the SVG only). */
 .lp.dark svg.fill-slate-200 { fill: #2a3446; color: #2a3446; }
 
+/* Wide layout: content uses the screen, with side margins that grow gently on big monitors. */
 .lp-container {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1600px;
   margin-inline: auto;
   padding-inline: 20px;
 }
-@media (min-width: 768px) { .lp-container { padding-inline: 32px; } }
+@media (min-width: 768px) { .lp-container { padding-inline: clamp(32px, 4.5vw, 72px); } }
 
 /* Sections below the fold skip rendering work until they come near the screen. */
 /* Sections render normally: deferred painting showed blank boxes and made the page height jump on phones. */
@@ -182,16 +181,6 @@
 }
 .lp-panel-dark .lp-fuse { color: #7fb0ff; }
 
-/* Ledger rails: two hairlines down the page at the content edges, on wide screens only. */
-@media (min-width: 1320px) {
-  :where(.lp main > section) {
-    background-image: linear-gradient(
-      90deg,
-      transparent calc(50% - 620.5px), var(--lp-rail) calc(50% - 620.5px), var(--lp-rail) calc(50% - 619.5px), transparent calc(50% - 619.5px),
-      transparent calc(50% + 619.5px), var(--lp-rail) calc(50% + 619.5px), var(--lp-rail) calc(50% + 620.5px), transparent calc(50% + 620.5px)
-    );
-  }
-}
 
 /* ---------- Buttons ---------- */
 .lp-btn {
@@ -383,34 +372,120 @@
   overflow: hidden;
 }
 
-.lp-phone {
+/* ---------- Device frames (see device-frames.tsx) ----------
+   The outer element is a size container; everything inside is sized in container units (cqw) through --u,
+   so the bezel, status bar and buttons keep their proportions at any width. */
+.lp-phone, .lp-tablet { container-type: inline-size; position: relative; }
+.lp-phone { --u: 1cqw; }
+.lp-tablet { --u: 0.46cqw; }
+
+.lp-phone-body, .lp-tablet-body {
   position: relative;
-  border-radius: 34px;
-  padding: 8px;
-  background: linear-gradient(145deg, #1c2540, #070b18);
-  box-shadow: 0 40px 70px -24px rgba(0, 30, 90, 0.6), inset 0 0 0 1.5px rgba(255, 255, 255, 0.12);
+  background: #05070b;
+  box-shadow:
+    0 0 0 calc(var(--u) * 0.9) #474f60,
+    0 0 0 calc(var(--u) * 1.3) #171b23,
+    0 40px 70px -26px rgba(0, 30, 90, 0.55);
 }
-.lp-phone img { border-radius: 27px; display: block; width: 100%; height: auto; }
-.lp-phone::before {
+.lp-phone-body { padding: 3.3cqw; border-radius: 15cqw; }
+.lp-tablet-body { padding: 2.4cqw; border-radius: 5.4cqw; }
+/* Side buttons on the phone: volume on the left, power on the right. */
+.lp-phone-body::before,
+.lp-phone-body::after {
   content: '';
   position: absolute;
-  top: 14px;
+  width: 1cqw;
+  background: #474f60;
+}
+.lp-phone-body::before { left: -2.1cqw; top: 22%; height: 9%; border-radius: 1cqw 0 0 1cqw; box-shadow: 0 13cqw 0 #474f60; }
+.lp-phone-body::after { right: -2.1cqw; top: 28%; height: 14%; border-radius: 0 1cqw 1cqw 0; }
+/* Front camera on the tablet bezel. */
+.lp-tablet-body::before {
+  content: '';
+  position: absolute;
+  top: 0.85cqw;
   left: 50%;
-  width: 30%;
-  height: 16px;
+  width: 0.8cqw;
+  height: 0.8cqw;
   transform: translateX(-50%);
-  border-radius: 999px;
-  background: #070b18;
-  z-index: 2;
+  border-radius: 50%;
+  background: #1c2330;
+  box-shadow: inset 0 0 0 0.15cqw #33405a;
 }
 
-.lp-tablet {
-  border-radius: 26px;
-  padding: 10px;
-  background: linear-gradient(145deg, #1c2540, #070b18);
-  box-shadow: 0 40px 70px -24px rgba(0, 30, 90, 0.5), inset 0 0 0 1.5px rgba(255, 255, 255, 0.1);
+.lp-phone-screen, .lp-tablet-screen { position: relative; overflow: hidden; background: #eff4fb; }
+.lp-phone-screen { border-radius: 11.8cqw; }
+.lp-tablet-screen { border-radius: 3.2cqw; }
+.lp-phone-screen img, .lp-tablet-screen img { display: block; width: 100%; height: auto; }
+/* Home indicator */
+.lp-phone-screen::after, .lp-tablet-screen::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 2);
+  width: calc(var(--u) * 34);
+  height: calc(var(--u) * 1.3);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(11, 21, 48, 0.6);
 }
-.lp-tablet img { border-radius: 17px; display: block; width: 100%; height: auto; }
+
+/* Status bar above the app, so the camera cut-out never covers the app's header. */
+.lp-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(var(--u) * 11);
+  padding: 0 calc(var(--u) * 7) 0 calc(var(--u) * 9);
+  font-family: var(--font-geist), -apple-system, 'Segoe UI', sans-serif;
+  font-size: calc(var(--u) * 4.2);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: pre;
+  color: #0b1530;
+  background: #eff4fb;
+}
+.lp-tablet .lp-status {
+  height: calc(var(--u) * 8);
+  padding: 0 calc(var(--u) * 6);
+  /* Continues the app's white sidebar and its divider into the status bar. */
+  background: linear-gradient(90deg, #fff 21.7%, #e8eaee 21.7%, #e8eaee 21.9%, #eff4fb 21.9%);
+}
+.lp-island {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 2.4);
+  width: calc(var(--u) * 29);
+  height: calc(var(--u) * 8.4);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #000;
+}
+.lp-status-icons { display: flex; align-items: center; gap: calc(var(--u) * 1.5); }
+.lp-status-icons svg { width: calc(var(--u) * 4.4); height: auto; }
+.lp-battery {
+  position: relative;
+  display: flex;
+  width: calc(var(--u) * 6.8);
+  height: calc(var(--u) * 3.3);
+  padding: calc(var(--u) * 0.45);
+  border-radius: calc(var(--u) * 1.1);
+  border: calc(var(--u) * 0.35) solid rgba(11, 21, 48, 0.4);
+}
+.lp-battery i { width: 80%; border-radius: calc(var(--u) * 0.5); background: #0b1530; }
+.lp-battery::after {
+  content: '';
+  position: absolute;
+  right: calc(var(--u) * -1.1);
+  top: 50%;
+  width: calc(var(--u) * 0.6);
+  height: calc(var(--u) * 1.4);
+  transform: translateY(-50%);
+  border-radius: 0 calc(var(--u) * 0.4) calc(var(--u) * 0.4) 0;
+  background: rgba(11, 21, 48, 0.4);
+}
 
 .lp-z-front { transform: translateZ(90px); }
 .lp-z-mid { transform: translateZ(50px); }
@@ -465,25 +540,18 @@
   box-shadow: 0 50px 90px -30px rgba(0, 60, 170, 0.65), inset 0 2px 0 rgba(255, 255, 255, 0.25);
 }
 .lp-emblem-edge { position: absolute; inset: 0; border-radius: 22%; background: #00309a; transform: translateZ(-22px); }
-.lp-emblem-layer {
+/* The real logo mark (same artwork as the app icon), raised slightly off the tile as one piece. */
+.lp-emblem-mark {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 8%;
+  top: 50%;
+  width: 84%;
+  height: auto;
   pointer-events: none;
+  transform: translate3d(0, -50%, 14px);
   transition: transform 1.1s var(--lp-ease), opacity 1.1s var(--lp-ease);
-  transition-delay: var(--d, 0ms);
 }
-.lp-l-ring { transform: translateZ(20px); }
-.lp-l-invoice { transform: translateZ(45px); }
-.lp-l-figure { transform: translateZ(75px); }
-.lp-l-book { transform: translateZ(100px); }
-.lp-l-checks { transform: translateZ(120px); }
-.lp-motion .lp-emblem:not(.is-in) .lp-l-ring { opacity: 0; transform: translateZ(20px) rotate(-90deg) scale(0.8); }
-.lp-motion .lp-emblem:not(.is-in) .lp-l-invoice { opacity: 0; transform: translate3d(18%, 8%, 45px) rotate(8deg); }
-.lp-motion .lp-emblem:not(.is-in) .lp-l-figure { opacity: 0; transform: translate3d(-14%, 4%, 75px); }
-.lp-motion .lp-emblem:not(.is-in) .lp-l-book { opacity: 0; transform: translate3d(0, 20%, 100px); }
-.lp-motion .lp-emblem:not(.is-in) .lp-l-checks { opacity: 0; transform: translateZ(160px) scale(0.6); }
+.lp-motion .lp-emblem:not(.is-in) .lp-emblem-mark { opacity: 0; transform: translate3d(0, -42%, 60px) scale(0.94); }
 .lp-emblem-shadow {
   position: absolute;
   left: 12%;
@@ -583,11 +651,13 @@
 .lp.dark .lp-kural figcaption { color: #cdb27a; }
 
 .lp-wordmark {
-  font-size: clamp(64px, 17vw, 260px);
-  line-height: 0.8;
+  font-size: clamp(72px, 19vw, 360px);
+  line-height: 0.74;
   font-weight: 600;
   letter-spacing: -0.065em;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(143, 214, 255, 0.25) 90%);
+  margin-bottom: -0.06em;
+  /* Brand blue light fading down into the footer: a watermark, not a headline. */
+  background: linear-gradient(180deg, rgba(127, 176, 255, 0.34) 0%, rgba(127, 176, 255, 0.1) 55%, rgba(127, 176, 255, 0) 92%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

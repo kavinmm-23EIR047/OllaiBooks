@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { BarChart3, Check, LayoutDashboard, ReceiptText, ShoppingCart } from 'lucide-react';
+import { ArrowRight, BarChart3, Check, LayoutDashboard, ReceiptText, ShoppingCart, WifiOff } from 'lucide-react';
+import { PhoneFrame } from './device-frames';
 
 type Shot = { src: string; srcSet?: string; width: number; height: number; tall?: boolean; phone?: string };
 
@@ -78,8 +79,10 @@ export function ProductTour() {
           </p>
         </div>
 
-        <div className="mt-14 grid items-start gap-8 lg:grid-cols-12 lg:gap-10">
-          <div role="tablist" aria-label="OlaiBooks screens" aria-orientation="vertical" className="grid grid-cols-2 gap-2 lg:col-span-4 lg:flex lg:flex-col" onKeyDown={onKeyDown} data-reveal="left">
+        <div className="mt-14 grid items-start gap-8 lg:grid-cols-12 lg:items-stretch lg:gap-10">
+          {/* Left column stretches to the screenshot's height: tabs at the top, the offline note pinned to the bottom */}
+          <div className="lg:col-span-4 lg:flex lg:flex-col">
+          <div role="tablist" aria-label="OlaiBooks screens" aria-orientation="vertical" className="grid grid-cols-2 gap-2 lg:flex lg:flex-col" onKeyDown={onKeyDown} data-reveal="left">
             {TABS.map((tab, i) => {
               const selected = i === active;
               return (
@@ -116,24 +119,48 @@ export function ProductTour() {
               );
             })}
           </div>
+          <div className="mt-6 hidden items-center gap-3 rounded-2xl border border-[color:var(--lp-line)] bg-[color:var(--lp-card)] p-4 lg:mt-auto lg:flex" data-reveal="left">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--lp-tint)] text-[color:var(--lp-blue)]">
+              <WifiOff className="h-[18px] w-[18px]" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold text-[color:var(--lp-ink)]">Recorded with the internet off</span>
+              <span className="block text-[13px] leading-5 text-[color:var(--lp-muted)]">Same screens on every counter.</span>
+            </span>
+            <a href="/web-offline" className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-[color:var(--lp-blue)] hover:underline">
+              Try it <ArrowRight className="h-3.5 w-3.5" />
+            </a>
+          </div>
+          </div>
 
           <div className="lg:col-span-8" data-reveal="tilt">
             <p className="mb-5 text-center text-[14px] leading-6 text-[color:var(--lp-muted)] lg:hidden">{TABS[active].summary}</p>
 
             {/* Phones: the real phone screen, readable at this size */}
             <div className="mx-auto w-[min(78vw,300px)] sm:hidden">
-              <div className={TABS[active].shot.phone ? 'lp-phone' : 'overflow-hidden rounded-xl border border-[color:var(--lp-line)] bg-white p-3 shadow-xl'}>
-                <img
+              {TABS[active].shot.phone ? (
+                <PhoneFrame
                   key={TABS[active].id}
-                  src={TABS[active].shot.phone ?? (TABS[active].shot.tall ? TABS[active].shot.src : TABS[active].shot.src.replace('-1600', '-900'))}
-                  width={TABS[active].shot.phone ? 520 : TABS[active].shot.tall ? TABS[active].shot.width : 900}
-                  height={TABS[active].shot.phone ? 1125 : TABS[active].shot.tall ? TABS[active].shot.height : 563}
+                  src={TABS[active].shot.phone}
+                  width={520}
+                  height={1125}
                   alt={`${TABS[active].title} in OlaiBooks on a phone`}
-                  loading="lazy"
-                  decoding="async"
-                  className="lp-fade-in block h-auto w-full"
+                  imgClassName="lp-fade-in"
                 />
-              </div>
+              ) : (
+                <div className="overflow-hidden rounded-xl border border-[color:var(--lp-line)] bg-white p-3 shadow-xl">
+                  <img
+                    key={TABS[active].id}
+                    src={TABS[active].shot.tall ? TABS[active].shot.src : TABS[active].shot.src.replace('-1600', '-900')}
+                    width={TABS[active].shot.tall ? TABS[active].shot.width : 900}
+                    height={TABS[active].shot.tall ? TABS[active].shot.height : 563}
+                    alt={`${TABS[active].title} in OlaiBooks on a phone`}
+                    loading="lazy"
+                    decoding="async"
+                    className="lp-fade-in block h-auto w-full"
+                  />
+                </div>
+              )}
             </div>
 
           <div className="lp-stage hidden sm:block" data-tilt="4">

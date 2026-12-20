@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { ArrowRight, MessageCircle } from 'lucide-react';
-import { PalmLeaf } from './palm-leaf';
 import { Horizon } from './horizon';
 
 export function FinalCta() {
@@ -12,8 +11,6 @@ export function FinalCta() {
           style={{ background: 'radial-gradient(60% 70% at 50% 0%, rgba(51,64,217,0.45), transparent 70%), linear-gradient(180deg, #0b1530 0%, #0a1024 100%)' }}
           data-reveal="tilt"
         >
-          <PalmLeaf className="pointer-events-none absolute -left-10 top-6 w-56 rotate-[-18deg] opacity-25" lines={3} tone="pale" />
-          <PalmLeaf className="pointer-events-none absolute -right-12 bottom-6 w-64 rotate-[14deg] opacity-20" lines={4} tone="pale" />
           <Horizon variant="rise" />
           <img src="/olaibooks-icon-192.png" alt="" width={64} height={64} loading="lazy" className="relative mx-auto h-16 w-16 rounded-2xl ring-4 ring-white/20" />
           <h2 className="relative mx-auto mt-6 max-w-2xl text-[30px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[42px]">

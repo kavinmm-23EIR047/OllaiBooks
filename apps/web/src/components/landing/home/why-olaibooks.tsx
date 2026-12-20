@@ -1,14 +1,6 @@
 import { BookOpenText, Feather, HeartHandshake, Landmark, MonitorSmartphone, NotebookPen, ShieldCheck, WifiOff } from 'lucide-react';
 import { PalmLeaf } from './palm-leaf';
 
-const EMBLEM_LAYERS = [
-  { src: '/splash/ring.png', cls: 'lp-l-ring', d: 0 },
-  { src: '/splash/invoice.png', cls: 'lp-l-invoice', d: 180 },
-  { src: '/splash/figure.png', cls: 'lp-l-figure', d: 320 },
-  { src: '/splash/book.png', cls: 'lp-l-book', d: 460 },
-  { src: '/splash/checks.png', cls: 'lp-l-checks', d: 620 },
-];
-
 const JOURNEY = [
   {
     icon: Feather,
@@ -45,25 +37,21 @@ export function WhyOlaiBooks() {
     <section id="why" className="lp-defer relative scroll-mt-20 overflow-hidden bg-white py-14 sm:py-24">
       <div className="lp-container">
         <div className="grid items-center gap-14 lg:grid-cols-2 lg:gap-20">
-          {/* Thiruvalluvar emblem in layered 3D */}
-          <div className="relative mx-auto w-full max-w-[250px] sm:max-w-[400px] lg:max-w-[460px]" data-tilt="10">
+          {/* Thiruvalluvar emblem: the real OlaiBooks mark on a 3D tile, moving as one piece */}
+          <div className="relative mx-auto w-full max-w-[250px] sm:max-w-[330px] lg:max-w-[460px]" data-tilt="10">
             <div className="lp-emblem px-6 sm:px-10" data-tilt-target>
               <div className="lp-emblem-3d">
                 <div className="lp-emblem-edge" />
                 <div className="lp-emblem-tile" />
-                {EMBLEM_LAYERS.map((layer) => (
-                  <img
-                    key={layer.src}
-                    src={layer.src}
-                    alt=""
-                    width={768}
-                    height={768}
-                    loading="lazy"
-                    decoding="async"
-                    className={`lp-emblem-layer ${layer.cls}`}
-                    style={{ ['--d' as string]: `${layer.d}ms` }}
-                  />
-                ))}
+                <img
+                  src="/landing/olaibooks-mark.webp"
+                  alt="OlaiBooks emblem: Thiruvalluvar writing on a palm leaf that becomes a GST bill"
+                  width={758}
+                  height={664}
+                  loading="lazy"
+                  decoding="async"
+                  className="lp-emblem-mark"
+                />
               </div>
               <div className="lp-emblem-shadow" />
             </div>

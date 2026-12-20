@@ -48,7 +48,7 @@ const THEME_SCRIPT = "try{if(localStorage.getItem('olaibooks:landing-theme')==='
 
 export default function RootLandingPage() {
   return (
-    <div className={`lp ${geist.variable} ${geistMono.variable} min-h-screen`} suppressHydrationWarning>
+    <div id="top" className={`lp ${geist.variable} ${geistMono.variable} min-h-screen`} suppressHydrationWarning>
       {/* Applies the saved theme before first paint, so dark mode never flashes white. */}
       <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       <LandingNav />

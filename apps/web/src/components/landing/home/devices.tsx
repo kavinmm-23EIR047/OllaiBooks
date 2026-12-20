@@ -1,4 +1,5 @@
 import { ArrowDown, Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';
+import { PhoneFrame, TabletFrame } from './device-frames';
 
 const PLATFORMS = [
   { icon: Monitor, name: 'Windows', note: 'Desktop app (.exe) for the main counter' },
@@ -43,12 +44,8 @@ export function Devices() {
         <div className="lp-devices relative lg:col-span-7" data-tilt="6">
           {/* Phones: tablet and phone side by side, both readable */}
           <div className="mx-auto grid max-w-[420px] grid-cols-[1.4fr_1fr] items-end gap-4 sm:hidden" data-reveal>
-            <div className="lp-tablet">
-              <img src="/landing/pos-tablet.webp" width={820} height={1094} alt="OlaiBooks billing on a tablet" loading="lazy" decoding="async" />
-            </div>
-            <div className="lp-phone">
-              <img src="/landing/pos-mobile-dashboard.webp" width={520} height={1125} alt="OlaiBooks dashboard on a phone" loading="lazy" decoding="async" />
-            </div>
+            <TabletFrame src="/landing/pos-tablet.webp" width={820} height={1094} alt="OlaiBooks billing on a tablet" />
+            <PhoneFrame src="/landing/pos-mobile-dashboard.webp" width={520} height={1125} alt="OlaiBooks dashboard on a phone" />
           </div>
 
           <div className="lp-devices-3d mx-auto hidden max-w-[680px] pb-[14%] sm:block" data-tilt-target>
@@ -74,18 +71,14 @@ export function Devices() {
             <div className="absolute -bottom-[10%] right-[12%] hidden w-[30%] [transform:translateZ(60px)] sm:block">
               <div data-reveal style={{ ['--d' as string]: '200ms' }}>
               <div className="lp-float-slow">
-                <div className="lp-tablet">
-                  <img src="/landing/pos-tablet.webp" width={820} height={1094} alt="OlaiBooks billing on a tablet" loading="lazy" decoding="async" />
-                </div>
+                <TabletFrame src="/landing/pos-tablet.webp" width={820} height={1094} alt="OlaiBooks billing on a tablet" />
               </div>
               </div>
             </div>
             <div className="absolute -bottom-[16%] right-0 hidden w-[17%] [transform:translateZ(110px)] sm:block">
               <div data-reveal style={{ ['--d' as string]: '340ms' }}>
               <div className="lp-float">
-                <div className="lp-phone">
-                  <img src="/landing/pos-mobile-dashboard.webp" width={520} height={1125} alt="OlaiBooks dashboard on a phone" loading="lazy" decoding="async" />
-                </div>
+                <PhoneFrame src="/landing/pos-mobile-dashboard.webp" width={520} height={1125} alt="OlaiBooks dashboard on a phone" />
               </div>
               </div>
             </div>

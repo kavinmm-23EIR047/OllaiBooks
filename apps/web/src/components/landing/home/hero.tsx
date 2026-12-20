@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, Check, PlayCircle, ShieldCheck, WifiOff } from 'lucide-react';
+import { PhoneFrame } from './device-frames';
 
 const POINTS = ['15-day free trial, no card', 'Bills even without internet', 'GST-ready invoices'];
 
@@ -50,9 +51,7 @@ export function Hero() {
         <div className="relative mx-auto mt-14 max-w-[1080px] sm:mt-16">
           {/* Phones: the real phone billing screen */}
           <div className="lp-enter mx-auto w-[min(72vw,290px)] sm:hidden" style={{ ['--d' as string]: '300ms' }}>
-            <div className="lp-phone">
-              <img src="/landing/pos-mobile.webp" width={520} height={1125} alt="OlaiBooks billing on an Android phone, working offline" fetchPriority="high" decoding="async" />
-            </div>
+            <PhoneFrame src="/landing/pos-mobile.webp" width={520} height={1125} alt="OlaiBooks billing on an Android phone, working offline" priority />
           </div>
 
           <div className="lp-stage lp-stage-center relative hidden sm:block" data-tilt="3">
@@ -76,11 +75,9 @@ export function Hero() {
               </div>
 
               {/* Phone on the sidebar corner, so it never covers the bill */}
-              <div className="lp-z-front absolute -bottom-[7%] -left-[3%] w-[16%]">
+              <div className="lp-z-front absolute -bottom-[7%] left-[1%] w-[16%] xl:-left-[3%]">
                 <div className="lp-float">
-                  <div className="lp-phone">
-                    <img src="/landing/pos-mobile.webp" width={520} height={1125} alt="OlaiBooks billing on an Android phone" decoding="async" />
-                  </div>
+                  <PhoneFrame src="/landing/pos-mobile.webp" width={520} height={1125} alt="OlaiBooks billing on an Android phone" priority />
                 </div>
               </div>
             </div>

@@ -34,18 +34,25 @@ export function AiSection() {
   return (
     <section id="ai" className="lp-defer relative scroll-mt-20 overflow-hidden bg-[color:var(--lp-bg)] py-10 sm:py-16">
       <div className="lp-container relative">
-      <div className="lp-panel-dark grid items-center gap-14 rounded-[28px] px-5 py-12 sm:px-10 sm:py-16 lg:grid-cols-12 lg:gap-12 lg:px-14">
-        <div className="lg:col-span-6">
-          <span className="lp-eyebrow" data-reveal>
-            <Sparkles className="h-3.5 w-3.5" /> OLAIBOOKS AI
-          </span>
-          <h2 className="lp-h2 mt-4" data-reveal style={{ ['--d' as string]: '60ms' }}>
-            AI that works the counter <span className="lp-fuse">with you.</span>
-          </h2>
-          <p className="lp-lead mt-4 max-w-xl" data-reveal style={{ ['--d' as string]: '120ms' }}>
+      <div className="lp-panel-dark rounded-[28px] px-5 py-12 sm:px-10 sm:py-16 lg:px-14">
+        {/* Heading across the top, so the two columns below start and end together */}
+        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+          <div className="lg:col-span-7">
+            <span className="lp-eyebrow" data-reveal>
+              <Sparkles className="h-3.5 w-3.5" /> OLAIBOOKS AI
+            </span>
+            <h2 className="lp-h2 mt-4" data-reveal style={{ ['--d' as string]: '60ms' }}>
+              AI that works the counter <span className="lp-fuse">with you.</span>
+            </h2>
+          </div>
+          <p className="lp-lead lg:col-span-5" data-reveal style={{ ['--d' as string]: '120ms' }}>
             Talk to your billing software, let it read supplier bills, and let it follow up on payments, so you can look after customers.
           </p>
-          <ul className="mt-8 space-y-3">
+        </div>
+
+      <div className="mt-12 grid gap-10 lg:grid-cols-12 lg:gap-12">
+        <div className="lg:col-span-6">
+          <ul className="space-y-3">
             {AI_FEATURES.map((feature, i) => (
               <li key={feature.title} className="lp-card flex gap-4 p-4" data-reveal style={{ ['--d' as string]: `${160 + i * 70}ms` }}>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--lp-tint)] text-[color:var(--lp-blue)]">
@@ -61,8 +68,8 @@ export function AiSection() {
           <p className="mt-4 text-[13px] text-[color:var(--lp-faint)]" data-reveal>AI tools need an internet connection. Billing itself always works offline.</p>
         </div>
 
-        {/* Animated scene: voice request → GST bill */}
-        <div className="relative lg:col-span-6" data-reveal="tilt">
+        {/* Animated scene: voice request → GST bill → reminder call → supplier bill, filling the column to the list's height */}
+        <div className="relative flex flex-col gap-4 lg:col-span-6 lg:justify-between" data-reveal="tilt">
           <div className="lp-card relative overflow-hidden p-5 sm:p-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -108,7 +115,29 @@ export function AiSection() {
             </div>
           </div>
 
-          <div className="lp-card relative mt-4 flex items-center gap-3 p-4">
+          {/* AI payment-reminder call (sample) */}
+          <div className="lp-card relative p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+                  <PhoneCall className="h-[18px] w-[18px]" />
+                </span>
+                <div>
+                  <p className="text-[13px] font-semibold text-[color:var(--lp-ink)]">AI reminder call · Demo Customer</p>
+                  <p className="text-[12px] text-[color:var(--lp-muted)]">INV/26-27/2 · ₹1,180 overdue</p>
+                </div>
+              </div>
+              <span className="lp-mono rounded-full border border-[color:var(--lp-line)] px-2.5 py-1 !text-[10px] text-emerald-400">On call</span>
+            </div>
+            <p className="mt-3 rounded-xl bg-[color:var(--lp-soft)] px-3.5 py-2.5 text-[13px] leading-5 text-[color:var(--lp-body)]">
+              “Hello, I’m an AI assistant calling about your bill. When would you like to pay? I can send a UPI link on WhatsApp.”
+            </p>
+            <p className="mt-2.5 flex items-center gap-2 text-[12px] text-[color:var(--lp-muted)]">
+              <span className="lp-pulse-dot shrink-0" /> Payment date noted: Friday · UPI link sent on WhatsApp
+            </p>
+          </div>
+
+          <div className="lp-card relative flex items-center gap-3 p-4">
             <span className="relative flex h-12 w-10 shrink-0 overflow-hidden rounded-md border border-[color:var(--lp-line)] bg-white lp-keep">
               <span className="absolute inset-x-1.5 top-2 h-[3px] rounded bg-slate-300" />
               <span className="absolute inset-x-1.5 top-4 h-[3px] rounded bg-slate-300" />
@@ -122,6 +151,7 @@ export function AiSection() {
             </div>
           </div>
         </div>
+      </div>
       </div>
       </div>
     </section>

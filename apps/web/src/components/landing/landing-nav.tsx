@@ -72,25 +72,25 @@ export function LandingNav() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-[color:var(--lp-line)] bg-[color:var(--lp-bg)]">
-      <div className="mx-auto flex h-16 w-full max-w-[1240px] items-center justify-between gap-4 px-5 md:px-8">
+      <div className="lp-container flex h-16 items-center justify-between gap-4">
         <Link href="/" className="flex shrink-0 items-center gap-2.5">
           <img src="/olaibooks-icon-192.png" alt="" width={36} height={36} className="h-9 w-9 rounded-[10px]" />
           <span className="text-[18px] font-semibold tracking-[-0.03em] text-[color:var(--lp-ink)]">OlaiBooks</span>
         </Link>
 
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
+        <nav className="hidden items-center gap-1 xl:flex" aria-label="Main">
           {NAV_LINKS.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="rounded-full px-3.5 py-2 text-[14px] font-medium text-[color:var(--lp-muted)] transition-colors hover:bg-[color:var(--lp-soft)] hover:text-[color:var(--lp-ink)]"
+              className="whitespace-nowrap rounded-full px-3.5 py-2 text-[14px] font-medium text-[color:var(--lp-muted)] transition-colors hover:bg-[color:var(--lp-soft)] hover:text-[color:var(--lp-ink)]"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="hidden items-center gap-2 xl:flex">
           <ThemeToggle />
           {isLoggedIn ? (
             <>
@@ -111,7 +111,7 @@ export function LandingNav() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex items-center gap-2 xl:hidden">
           <ThemeToggle />
           <button
             type="button"
@@ -126,7 +126,7 @@ export function LandingNav() {
       </div>
 
       {open && (
-        <div className="border-t border-[color:var(--lp-line)] bg-[color:var(--lp-bg)] px-5 pb-5 pt-3 lg:hidden">
+        <div className="border-t border-[color:var(--lp-line)] bg-[color:var(--lp-bg)] px-5 pb-5 pt-3 xl:hidden">
           <nav className="flex flex-col" aria-label="Mobile">
             {NAV_LINKS.map((item) => (
               <a
