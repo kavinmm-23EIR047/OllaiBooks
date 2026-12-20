@@ -1,57 +1,74 @@
 import type { Metadata } from 'next';
+import localFont from 'next/font/local';
 import { LandingNav } from '@/components/landing/landing-nav';
-import { ProductSubnav } from '@/components/landing/product-subnav';
-import { HeroSection } from '@/components/landing/hero-section';
-import { InvoiceTemplatesSlider } from '@/components/landing/invoice-templates-slider';
-import { VelocitySection } from '@/components/landing/velocity-section';
-import { FeaturesShowcase } from '@/components/landing/features-showcase';
-import { InteractiveTour } from '@/components/landing/interactive-tour';
-import { PricingSection } from '@/components/landing/pricing-section';
-import { FaqSection } from '@/components/landing/faq-section';
-import { CtaBanner } from '@/components/landing/cta-banner';
 import { LandingFooter } from '@/components/landing/landing-footer';
 import { DownloadAppSection } from '@/components/landing/download-app-section';
+import { LandingMotion } from '@/components/landing/home/landing-motion';
+import { Hero } from '@/components/landing/home/hero';
+import { ProofStrip } from '@/components/landing/home/proof-strip';
+import { WhyOlaiBooks } from '@/components/landing/home/why-olaibooks';
+import { ProductTour } from '@/components/landing/home/product-tour';
+import { Features } from '@/components/landing/home/features';
+import { DashboardScene } from '@/components/landing/home/dashboard-scene';
+import { AiSection } from '@/components/landing/home/ai-section';
+import { Devices } from '@/components/landing/home/devices';
+import { Reviews } from '@/components/landing/home/reviews';
+import { Pricing } from '@/components/landing/home/pricing';
+import { Faq } from '@/components/landing/home/faq';
+import { FinalCta } from '@/components/landing/home/final-cta';
+import '@/components/landing/home/landing.css';
 
 export const metadata: Metadata = {
-  title: 'OlaiBooks — From Palm Leaves to Digital Accounting | GST Billing & Offline POS',
+  title: 'OlaiBooks: From Palm Leaves to Digital Accounting | Offline GST Billing POS',
   description:
-    'Olaiyil irundhu digital kanaku vari — From palm leaves to digital accounting. Smart GST invoicing and offline counter POS for Windows, Android, and Web with a 15-day free trial.',
+    'Offline-first GST billing and POS for Indian shops, inspired by Thiruvalluvar and the olai palm-leaf tradition. Bill on Windows, Android, Mac and web, even without internet. 15-day free trial.',
+  openGraph: {
+    title: 'OlaiBooks: From Palm Leaves to Digital Accounting',
+    description: 'Offline-first GST billing and POS for Indian shops. 15-day free trial, no card needed.',
+  },
 };
+
+// Homepage-only fonts (bundled locally like the app's other fonts): Geist for text and headings,
+// Geist Mono for small labels. The serif accent (Instrument Serif) comes from the root layout.
+const geist = localFont({
+  src: './fonts/geist-latin-wght-normal.woff2',
+  weight: '100 900',
+  variable: '--font-geist',
+  display: 'swap',
+});
+
+const geistMono = localFont({
+  src: './fonts/geist-mono-latin-500-normal.woff2',
+  weight: '500',
+  variable: '--font-geist-mono',
+  display: 'swap',
+});
+
+const THEME_SCRIPT = "try{if(localStorage.getItem('olaibooks:landing-theme')==='dark')document.currentScript.parentElement.classList.add('dark')}catch(e){}";
 
 export default function RootLandingPage() {
   return (
-    <div className="min-h-screen overflow-x-hidden bg-white text-slate-900 selection:bg-blue-600 selection:text-white dark:bg-slate-950 dark:text-slate-100">
-      {/* 1. Clean Top SaaS Navigation */}
+    <div className={`lp ${geist.variable} ${geistMono.variable} min-h-screen`} suppressHydrationWarning>
+      {/* Applies the saved theme before first paint, so dark mode never flashes white. */}
+      <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       <LandingNav />
-
-      {/* 2. Above-the-Fold Split Editorial Hero + 3D Studio Visual Showcase */}
-      <HeroSection />
-
-      {/* Sticky Section Anchor Pill Bar */}
-      <ProductSubnav />
-
-      {/* 3. Signature Tabbed Split Product Tour */}
-      <InteractiveTour />
-
-      {/* 4. Core Platform Capabilities */}
-      <FeaturesShowcase />
-
-      {/* 5. Interactive GST Rule 46 Invoice Templates & Dynamic UPI QR */}
-      <InvoiceTemplatesSlider />
-
-      {/* 6. Business Velocity & Setting Cloud Calculator */}
-      <VelocitySection />
-
-      {/* 7. Offline POS Desktop / Mobile Apps */}
-      <DownloadAppSection />
-
-      {/* 8. Pricing & FAQ */}
-      <PricingSection />
-      <FaqSection />
-
-      {/* 9. Final Conversion CTA & Footer */}
-      <CtaBanner />
+      <main>
+        <Hero />
+        <ProofStrip />
+        <WhyOlaiBooks />
+        <ProductTour />
+        <DashboardScene />
+        <AiSection />
+        <Features />
+        <Devices />
+        <DownloadAppSection />
+        <Reviews />
+        <Pricing />
+        <Faq />
+        <FinalCta />
+      </main>
       <LandingFooter />
+      <LandingMotion />
     </div>
   );
 }
