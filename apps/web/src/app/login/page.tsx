@@ -309,7 +309,7 @@ function LoginFormContent() {
                 required
                 minLength={2}
                 maxLength={160}
-                placeholder="e.g. Apex Global Traders Ltd"
+                placeholder="Enter your business legal name"
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
               />
             </label>
@@ -324,7 +324,7 @@ function LoginFormContent() {
                 pattern="[0-9+()\-\s]{7,20}"
                 inputMode="tel"
                 autoComplete="tel"
-                placeholder="e.g. +91 98765 43210"
+                placeholder="Enter your mobile number"
                 title="Enter a valid mobile number"
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
               />
@@ -349,7 +349,7 @@ function LoginFormContent() {
               }
             }}
             autoComplete="email"
-            placeholder="you@business.in"
+            placeholder="Enter your business email"
             className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
           />
         </label>
@@ -366,7 +366,7 @@ function LoginFormContent() {
               onChange={(e) => setPasswordInput(e.target.value)}
               minLength={PASSWORD_MIN}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="At least 8 characters"
+              placeholder="Enter your password"
               aria-describedby="ob-password-help"
               className="w-full rounded-lg border border-slate-300 bg-transparent py-2 pl-3 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
             />
