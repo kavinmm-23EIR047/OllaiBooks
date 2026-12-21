@@ -1,12 +1,11 @@
-import { BrandLogo } from '@/components/ui/brand-logo';
 import { Check, ChevronDown, ChevronLeft, LogOut, ShieldCheck } from 'lucide-react';
 import { signOutPosSession } from '@/lib/offline-auth';
 import type { Pos } from '../use-offline-pos';
 
-/** Left sidebar: brand, workspace switcher, section links and the bottom account area. */
+/** Left sidebar: workspace switcher, section links and the bottom account area. */
 export function Sidebar({ pos }: { pos: Pos }) {
   const {
-    router, currentRoute, workspaces, activeTenantId, workspaceMenuOpen, setWorkspaceMenuOpen, shop,
+    router, workspaces, activeTenantId, workspaceMenuOpen, setWorkspaceMenuOpen, shop,
     tab, setTab, online, mobileMenu, setMobileMenu, sidebarCollapsed, setSidebarCollapsed,
     lastSyncedAt, vaultEncrypted, openOrderTab, handleSwitchWorkspace, resolvedShopState,
     pendingCount, navGroups, navIdFor,
@@ -14,15 +13,6 @@ export function Sidebar({ pos }: { pos: Pos }) {
   return (
     <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
       <div className="pos-sidebar-header">
-        <a className="pos-brand" href={currentRoute}>
-          <BrandLogo className="pos-brand-logo" />
-          <span>
-            <b>OlaiBooks</b>
-            <small style={{ display: 'block', fontSize: 10, fontWeight: 600, letterSpacing: 0, opacity: 0.78, lineHeight: 1.25 }}>
-              From palm leaves to digital accounting
-            </small>
-          </span>
-        </a>
         <button
           type="button"
           className="pos-icon-button pos-sidebar-toggle"
