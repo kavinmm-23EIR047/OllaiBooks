@@ -1,6 +1,6 @@
 import { MessageCircle, Phone, Plus } from 'lucide-react';
 
-const FAQS = [
+export const FAQS = [
   {
     q: 'Does OlaiBooks really work without internet?',
     a: 'Yes. The Windows, Mac and Android apps bill fully offline. Each bill is saved in an encrypted vault on the device. When the internet comes back, pending bills sync on their own. Sign in online once on a device to turn on offline access.',

@@ -3,6 +3,7 @@ import localFont from 'next/font/local';
 import { ServiceWorkerRegister } from '@/components/layout/service-worker-register';
 import { AppSplash } from '@/components/layout/app-splash';
 import { splashBootScript } from '@/lib/app-splash-boot';
+import { SITE_NAME, SITE_URL } from '@/lib/site';
 import './globals.css';
 
 // Fonts are bundled locally (variable + static woff2 files) so builds never depend
@@ -31,10 +32,27 @@ const instrumentSerif = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'OlaiBooks',
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
+  title: {
+    default: 'OlaiBooks | Offline GST Billing & POS for Indian Businesses',
+    template: '%s | OlaiBooks',
+  },
   description: 'Offline billing, online orders, and AI tools for small businesses.',
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: 'OlaiBooks', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+      'max-video-preview': -1,
+    },
+  },
 };
 
 export default function RootLayout({
