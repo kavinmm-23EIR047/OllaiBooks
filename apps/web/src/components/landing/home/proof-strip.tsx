@@ -22,14 +22,14 @@ const SHOPS = [
 export function ProofStrip() {
   return (
     <section className="border-y border-[color:var(--lp-line)] bg-white">
-      <div className="lp-container grid grid-cols-2 gap-px overflow-hidden lg:grid-cols-4">
+      <div className="lp-container grid grid-cols-2 divide-y divide-[color:var(--lp-line)] overflow-hidden lg:grid-cols-4 lg:divide-y-0 lg:divide-x">
         {STATS.map((stat, i) => (
-          <div key={stat.unit} data-reveal style={{ ['--d' as string]: `${i * 80}ms` }} className="px-2 py-6 sm:px-6 sm:py-8">
+          <div key={stat.unit} data-reveal style={{ ['--d' as string]: `${i * 80}ms` }} className="px-3 py-6 sm:px-6 sm:py-7">
             <p className="flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
-              <span className="whitespace-nowrap text-[28px] font-extrabold leading-none tracking-tight text-[color:var(--lp-ink)] sm:text-[36px]">{stat.value}</span>
-              <span className="text-[14px] font-bold text-[color:var(--lp-blue)]">{stat.unit}</span>
+              <span className="whitespace-nowrap text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[color:var(--lp-ink)] sm:text-[34px]">{stat.value}</span>
+              <span className="text-[13px] font-semibold text-[color:var(--lp-blue)]">{stat.unit}</span>
             </p>
-            <p className="mt-1 text-[13px] leading-5 text-slate-500">{stat.label}</p>
+            <p className="mt-1.5 text-[13px] leading-5 text-slate-500">{stat.label}</p>
           </div>
         ))}
       </div>

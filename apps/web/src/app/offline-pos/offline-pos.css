@@ -3375,8 +3375,8 @@
 
 /* Topbar: compact, quiet action buttons */
 .pos-topbar { gap: 10px; }
-.pos-topbar > button:not(.pos-icon-button),
-.pos-topbar > div > button:not(.pos-icon-button) {
+.pos-topbar > button:not(.pos-icon-button):not(.pos-help),
+.pos-topbar > div > button:not(.pos-icon-button):not(.pos-help) {
   min-height: 34px !important;
   height: 34px;
   padding: 0 12px !important;
@@ -4020,8 +4020,8 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
   padding: 8px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line-soft) 65%, transparent);
 }
-.pos-topbar > button:not(.pos-icon-button),
-.pos-topbar > div > button:not(.pos-icon-button) {
+.pos-topbar > button:not(.pos-icon-button):not(.pos-help),
+.pos-topbar > div > button:not(.pos-icon-button):not(.pos-help) {
   border-radius: 999px !important;
   border: 1px solid var(--line-soft);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
@@ -4055,6 +4055,8 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
 .pos-help {
   width: 34px;
   height: 34px;
+  padding: 0;
+  flex: none;
   border-radius: 999px;
   background: #ffffff;
   border: 1px solid var(--line-soft);

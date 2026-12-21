@@ -54,9 +54,9 @@ export function Pricing() {
               key={plan.name}
               data-reveal="tilt"
               style={{ ['--d' as string]: `${i * 120}ms` }}
-              className={`relative flex flex-col rounded-3xl p-7 sm:p-8 ${
+              className={`relative flex flex-col rounded-2xl p-7 sm:p-8 ${
                 plan.highlight
-                  ? 'bg-[color:var(--lp-deep)] text-white ring-1 ring-white/10 shadow-[0_40px_80px_-40px_rgba(0,50,140,0.8)]'
+                  ? 'bg-[color:var(--lp-deep)] text-white ring-1 ring-white/10 shadow-[0_32px_64px_-32px_rgba(0,50,140,0.65)]'
                   : 'lp-card'
               }`}
             >

@@ -7,7 +7,7 @@ export function FinalCta() {
     <section className="lp-defer bg-[color:var(--lp-bg)] py-20 sm:py-24">
       <div className="lp-container">
         <div
-          className="lp-on-dark relative overflow-hidden rounded-[20px] px-6 pb-28 pt-14 text-center text-white sm:px-12 sm:pb-36 sm:pt-16"
+          className="lp-on-dark relative overflow-hidden rounded-2xl border border-white/10 px-6 pb-24 pt-12 text-center text-white sm:px-12 sm:pb-28 sm:pt-14"
           style={{ background: 'radial-gradient(60% 70% at 50% 0%, rgba(51,64,217,0.45), transparent 70%), linear-gradient(180deg, #0b1530 0%, #0a1024 100%)' }}
           data-reveal="tilt"
         >

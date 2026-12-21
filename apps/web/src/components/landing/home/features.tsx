@@ -79,15 +79,15 @@ export function Features() {
                 <h3 className="mt-3 text-[22px] leading-tight tracking-[-0.025em] text-[color:var(--lp-ink)]">{group.name}</h3>
                 <p className="mt-2 max-w-xs text-[15px] leading-6 text-[color:var(--lp-muted)]">{group.blurb}</p>
               </div>
-              <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:col-span-8">
+              <div className="grid gap-4 sm:grid-cols-2 lg:col-span-8">
                 {group.features.map((feature, i) => (
-                  <article key={feature.title} className="flex gap-4" data-reveal style={{ ['--d' as string]: `${i * 70}ms` }}>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[color:var(--lp-line)] text-[color:var(--lp-blue)]">
-                      <feature.icon className="h-[18px] w-[18px]" />
+                  <article key={feature.title} className="lp-card flex gap-3.5 p-5" data-reveal style={{ ['--d' as string]: `${i * 70}ms` }}>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[color:var(--lp-line)] bg-[color:var(--lp-soft)] text-[color:var(--lp-blue)]">
+                      <feature.icon className="h-[17px] w-[17px]" />
                     </span>
                     <div>
-                      <h4 className="pt-1.5 text-[16px] tracking-[-0.01em] text-[color:var(--lp-ink)]">{feature.title}</h4>
-                      <p className="mt-1.5 text-[14.5px] leading-6 text-[color:var(--lp-muted)]">{feature.body}</p>
+                      <h4 className="text-[15px] font-semibold tracking-[-0.01em] text-[color:var(--lp-ink)]">{feature.title}</h4>
+                      <p className="mt-1 text-[13.5px] leading-6 text-[color:var(--lp-muted)]">{feature.body}</p>
                     </div>
                   </article>
                 ))}
