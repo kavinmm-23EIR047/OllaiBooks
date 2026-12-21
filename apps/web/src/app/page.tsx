@@ -44,7 +44,7 @@ const geistMono = localFont({
   display: 'swap',
 });
 
-const THEME_SCRIPT = "try{if(localStorage.getItem('olaibooks:landing-theme')==='dark')document.currentScript.parentElement.classList.add('dark')}catch(e){}";
+const THEME_SCRIPT = "try{if(window.matchMedia('(prefers-color-scheme: dark)').matches)document.currentScript.parentElement.classList.add('dark')}catch(e){}";
 
 export default function RootLandingPage() {
   return (

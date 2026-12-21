@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, LayoutDashboard, Menu, Moon, Sun, X } from 'lucide-react';
+import { ArrowRight, LayoutDashboard, Menu, X } from 'lucide-react';
 
 const NAV_LINKS = [
   { label: 'Why OlaiBooks', href: '#why' },
@@ -14,46 +14,19 @@ const NAV_LINKS = [
   { label: 'FAQ', href: '#faq' },
 ];
 
-export const LANDING_THEME_KEY = 'olaibooks:landing-theme';
-
-function ThemeToggle() {
-  const [dark, setDark] = React.useState(false);
-  React.useEffect(() => {
-    const root = document.querySelector('.lp');
-    if (!root) return;
-    // The inline script in page.tsx only runs on a full page load, so apply the saved theme
-    // here too for client-side navigation (e.g. the logo link on /login).
-    try { if (localStorage.getItem(LANDING_THEME_KEY) === 'dark') root.classList.add('dark'); } catch { /* private mode */ }
-    const sync = () => setDark(root.classList.contains('dark'));
-    sync();
-    // Keeps the desktop and mobile toggle icons in step with each other.
-    const observer = new MutationObserver(sync);
-    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, []);
-  const toggle = () => {
-    const root = document.querySelector('.lp');
-    if (!root) return;
-    const next = !root.classList.contains('dark');
-    root.classList.toggle('dark', next);
-    try { localStorage.setItem(LANDING_THEME_KEY, next ? 'dark' : 'light'); } catch { /* private mode */ }
-  };
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
-      title={dark ? 'Light theme' : 'Dark theme'}
-      className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--lp-line)] text-[color:var(--lp-muted)] transition-colors hover:border-[color:var(--lp-blue)] hover:text-[color:var(--lp-blue)]"
-    >
-      {dark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
-    </button>
-  );
-}
-
 export function LandingNav() {
   const [open, setOpen] = React.useState(false);
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
+
+  React.useEffect(() => {
+    const root = document.querySelector('.lp');
+    if (!root || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => root.classList.toggle('dark', media.matches);
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, []);
 
   React.useEffect(() => {
     try {
@@ -91,7 +64,6 @@ export function LandingNav() {
         </nav>
 
         <div className="hidden items-center gap-2 xl:flex">
-          <ThemeToggle />
           {isLoggedIn ? (
             <>
               <Link href="/web-offline" className="lp-btn lp-btn-primary !min-h-[40px] !text-[14px]">
@@ -112,7 +84,6 @@ export function LandingNav() {
         </div>
 
         <div className="flex items-center gap-2 xl:hidden">
-          <ThemeToggle />
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}

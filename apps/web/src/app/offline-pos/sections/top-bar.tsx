@@ -1,12 +1,12 @@
 import {
-  ChevronRight, CircleHelp, Cloud, Download, Menu, ShoppingCart, Wifi, WifiOff, RefreshCw,
+  ChevronRight, CircleHelp, Cloud, Download, Menu, ShoppingCart, Sparkles, Wifi, WifiOff, RefreshCw,
   ShieldCheck, Calculator, Lock,
 } from 'lucide-react';
 import { money } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
 /** Top bar shown above every screen. */
-export function TopBar({ pos }: { pos: Pos }) {
+export function TopBar({ pos, onOpenAiChat }: { pos: Pos; onOpenAiChat?: () => void }) {
   const {
     shop, features, cart, tab, setTab, online, notify, mobileMenu, setMobileMenu, sidebarCollapsed,
     setSidebarCollapsed, setMobileCartOpen, setCalculatorOpen, syncingSales, cloudDb, cloudDbBusy,
@@ -52,6 +52,18 @@ export function TopBar({ pos }: { pos: Pos }) {
       {features.calculator && (
         <button type="button" onClick={() => setCalculatorOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 whitespace-nowrap" aria-label="Open calculator">
           <Calculator size={15} /> <span className="pos-btn-label">Calculator</span>
+        </button>
+      )}
+
+      {onOpenAiChat && (
+        <button
+          type="button"
+          onClick={onOpenAiChat}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--brand-blue-hover)] shadow-sm hover:bg-[var(--brand-blue)] hover:text-white transition-all whitespace-nowrap"
+          title="Open OlaiBooks AI Chatbot"
+          aria-label="Open AI Chatbot"
+        >
+          <Sparkles size={15} /> <span className="pos-btn-label">Ask AI</span>
         </button>
       )}
 

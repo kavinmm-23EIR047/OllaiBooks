@@ -4,7 +4,7 @@ import * as React from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, WifiOff } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, ShieldCheck, Sparkles, WifiOff } from 'lucide-react';
 import { forgetOfflineLogins, hasOfflineIdentity, loginOffline, pickDeviceWorkspace, rememberOfflineIdentity, setPosOnlineSession } from '@/lib/offline-auth';
 import { clearSavedLogin, loadSavedLogins, saveDeviceLogin, type SavedLoginAccount } from '@/lib/saved-credentials';
 import { isNativeApp } from '@/lib/native-app';
@@ -231,346 +231,439 @@ function LoginFormContent() {
   if (webOffline) return <DownloadAppGate reason="offline-login" />;
 
   return (
-    <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-      {/* Top Back Link */}
-      <div className="flex items-center justify-between mb-6">
-        {nativeApp ? <span /> : (
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Homepage</span>
-          </Link>
-        )}
-        {isOnline ? (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Online
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            Offline · sign in with your saved login
-          </span>
-        )}
-      </div>
-
-      {lockReason && LOCK_MESSAGES[lockReason] && (
-        <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">
-          {LOCK_MESSAGES[lockReason]}
-        </div>
-      )}
-
-      {/* Brand Header */}
-      <div className="mb-6">
-        <div className="flex items-center gap-2">
-          <BrandLogo className="h-9 w-9" />
-          <span className="text-lg font-extrabold tracking-tight text-blue-600">
-            OlaiBooks
-          </span>
-        </div>
-        <h1 className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'login' ? 'Sign in to OlaiBooks' : 'Start your 15-day free trial'}
-        </h1>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {mode === 'login'
-            ? 'Billing works with or without internet. Your bills sync when you’re online.'
-            : 'Create your business account for a 15-day free trial of OlaiBooks Offline POS. Your administrator manages subscription access.'}
-        </p>
-      </div>
-
-      {/* Auth Form */}
-      <form onSubmit={submit} autoComplete="on" className="space-y-4">
-        {mode === 'login' && savedLogins.length > 1 && (
-          <div className="space-y-1">
-            <span className="block text-[11px] font-semibold text-slate-500">Saved logins on this device</span>
-            <div className="flex flex-wrap gap-1.5">
-              {savedLogins.map((item) => {
-                const selected = item.email === emailInput.trim().toLowerCase();
-                return (
-                  <button
-                    key={item.email}
-                    type="button"
-                    onClick={() => { setEmailInput(item.email); setPasswordInput(item.password); setSavePassword(true); setError(''); }}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition ${
-                      selected
-                        ? 'border-blue-600 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-300'
-                    }`}
-                  >
-                    {item.email}
-                  </button>
-                );
-              })}
+    <div className="grid min-h-screen w-full lg:grid-cols-2">
+      {/* Left: Clean Auth Form Panel */}
+      <section className="flex flex-col justify-between bg-white px-5 py-6 sm:px-10 sm:py-8 dark:bg-slate-950">
+        {/* Top Bar */}
+        <div className="mx-auto flex w-full max-w-[420px] items-center justify-between">
+          {nativeApp ? (
+            <div className="flex items-center gap-2">
+              <BrandLogo className="h-8 w-8" />
+              <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">OlaiBooks</span>
             </div>
-          </div>
-        )}
-        {mode === 'register' && (
-          <>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Business Legal Name
-              <input
-                name="businessName"
-                required
-                minLength={2}
-                maxLength={160}
-                placeholder="Enter your business legal name"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Mobile Number
-              <input
-                name="phone"
-                type="tel"
-                required
-                minLength={7}
-                maxLength={20}
-                pattern="[0-9+()\-\s]{7,20}"
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="Enter your mobile number"
-                title="Enter a valid mobile number"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
-              />
-            </label>
-          </>
-        )}
-
-        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-          Email Address
-          <input
-            name="email"
-            type="email"
-            required
-            value={emailInput}
-            onChange={(e) => {
-              const nextEmail = e.target.value;
-              setEmailInput(nextEmail);
-              const matched = savedLogins.find((s) => s.email === nextEmail.trim().toLowerCase());
-              if (matched && !passwordInput) {
-                setPasswordInput(matched.password);
-                setSavePassword(true);
-              }
-            }}
-            autoComplete="email"
-            placeholder="Enter your business email"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
-          />
-        </label>
-
-        <div className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-          <label htmlFor="ob-password">Password</label>
-          <div className="relative mt-1">
-            <input
-              id="ob-password"
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              required
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              minLength={PASSWORD_MIN}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="Enter your password"
-              aria-describedby="ob-password-help"
-              className="w-full rounded-lg border border-slate-300 bg-transparent py-2 pl-3 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-lg text-slate-500 hover:text-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              aria-pressed={showPassword}
-              title={showPassword ? 'Hide password' : 'Show password'}
+          ) : (
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white"
             >
-              {showPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
-            </button>
-          </div>
-          <div id="ob-password-help" className="mt-1.5">
-            {mode === 'register' || passwordInput.length > 0 ? (
-              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium">
-                {passwordChecks.map((c) => (
-                  <li key={c.label} className={`inline-flex items-center gap-1 ${c.ok ? 'text-emerald-600' : 'text-slate-400'}`}>
-                    <CheckCircle2 className="h-3 w-3" /> {c.label}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="text-[11px] font-normal text-slate-500">Your password has at least 8 characters.</span>
-            )}
-          </div>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Homepage</span>
+            </Link>
+          )}
+          {isOnline ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/60 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Online
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/60 dark:text-amber-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Offline · saved login
+            </span>
+          )}
         </div>
 
-        {mode === 'register' && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-            <div className="flex items-start gap-2">
-              <input
-                id="ob-terms"
-                name="termsAccepted"
-                value="true"
-                type="checkbox"
-                required
-                checked={termsAccepted}
-                disabled={!termsReviewed}
-                onChange={(event) => setTermsAccepted(event.target.checked)}
-                aria-describedby="terms-help"
-                className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-slate-300 accent-blue-600"
-              />
-              <div className="min-w-0 flex-1">
-                <label htmlFor="ob-terms" className="font-medium text-slate-700 dark:text-slate-200">I agree to the OlaiBooks Terms &amp; Conditions.</label>
-                <p id="terms-help" className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  {termsReviewed ? 'Terms reviewed. You can submit your signup.' : 'Please read the full terms before accepting.'}
-                </p>
+        {/* Form Container */}
+        <div className="mx-auto my-auto w-full max-w-[420px] py-8">
+          {lockReason && LOCK_MESSAGES[lockReason] && (
+            <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs font-medium leading-relaxed text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/50 dark:text-amber-300">
+              {LOCK_MESSAGES[lockReason]}
+            </div>
+          )}
+
+          {/* Brand Header */}
+          <div className="mb-6">
+            {!nativeApp && (
+              <div className="flex items-center gap-2.5">
+                <BrandLogo className="h-9 w-9" />
+                <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                  OlaiBooks
+                </span>
               </div>
+            )}
+            <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px] dark:text-white">
+              {mode === 'login' ? 'Welcome back' : 'Start your 15-day free trial'}
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+              {mode === 'login'
+                ? 'Sign in to your workspace. Billing works with or without internet.'
+                : 'Create your business account for OlaiBooks Offline POS. No card needed.'}
+            </p>
+          </div>
+
+          {/* Mode Segmented Control */}
+          {canRegister && (
+            <div className="mb-6 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-900" role="tablist" aria-label="Authentication mode">
               <button
                 type="button"
-                onClick={() => { setTermsCanAccept(false); setTermsOpen(true); }}
-                className="flex-shrink-0 font-semibold text-blue-600 underline underline-offset-2 hover:text-blue-700"
+                role="tab"
+                aria-selected={mode === 'login'}
+                onClick={() => { setMode('login'); setError(''); }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  mode === 'login'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
               >
-                View full terms
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
+                onClick={() => { setMode('register'); setError(''); }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  mode === 'register'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                Create account
               </button>
             </div>
+          )}
 
-            {termsOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
-                <div className="flex max-h-[min(720px,90vh)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900" role="dialog" aria-modal="true" aria-labelledby="terms-title">
-                  <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
-                    <div>
-                      <h2 id="terms-title" className="text-base font-bold text-slate-900 dark:text-white">OlaiBooks Terms &amp; Conditions</h2>
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Please scroll to the end to continue.</p>
-                    </div>
-                    <button type="button" onClick={() => setTermsOpen(false)} className="rounded-md px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close terms">×</button>
-                  </div>
-                  <div
-                    ref={termsScrollRef}
-                    onScroll={(event) => {
-                      const element = event.currentTarget;
-                      if (element.scrollTop + element.clientHeight >= element.scrollHeight - 8) setTermsCanAccept(true);
-                    }}
-                    className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300"
-                  >
-                    <section>
-                      <h3 className="font-bold text-slate-900 dark:text-white">1. Free trial and access</h3>
-                      <p className="mt-1">OlaiBooks provides a full-featured 15-day free trial for your business account. At the end of the trial, access will be blocked unless a paid subscription is active. Your saved billing data remains yours, subject to the applicable backup and retention policies.</p>
-                    </section>
-                    <section>
-                      <h3 className="font-bold text-slate-900 dark:text-white">2. Pricing and maintenance</h3>
-                      <p className="mt-1">After the trial, pricing is ₹8,000 as a one-time Offline POS setup/license fee, plus ₹1,200 per month for maintenance. The maintenance period keeps your billing access, software updates, cloud backup, and support active.</p>
-                    </section>
-                    <section>
-                      <h3 className="font-bold text-slate-900 dark:text-white">3. Billing and support</h3>
-                      <p className="mt-1">A paid and active subscription is required for continued access to OlaiBooks billing features. Support is provided for account access, billing use, updates, and the included cloud backup service while maintenance is active.</p>
-                    </section>
-                    <section>
-                      <h3 className="font-bold text-slate-900 dark:text-white">4. Account responsibility</h3>
-                      <p className="mt-1">You are responsible for providing accurate business information, protecting your sign-in details, and ensuring that people using your workspace follow these terms.</p>
-                    </section>
-                    <section>
-                      <h3 className="font-bold text-slate-900 dark:text-white">5. Acceptance</h3>
-                      <p className="mt-1">By selecting “I have read and agree”, you confirm that you understand the trial period, pricing, payment requirement, billing access, maintenance, and support terms.</p>
-                    </section>
-                    <p className="border-t border-slate-200 pt-3 text-[11px] text-slate-500 dark:border-slate-700 dark:text-slate-400">Terms version: v1</p>
-                  </div>
-                  <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-5 py-4 sm:flex-row sm:justify-end dark:border-slate-700">
-                    <button type="button" onClick={() => setTermsOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Cancel</button>
-                    <button
-                      type="button"
-                      disabled={!termsCanAccept}
-                      onClick={() => { setTermsReviewed(true); setTermsAccepted(true); setTermsOpen(false); }}
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {termsCanAccept ? 'I have read and agree' : 'Scroll to read all terms'}
-                    </button>
-                  </div>
+          {/* Auth Form */}
+          <form onSubmit={submit} autoComplete="on" className="space-y-4">
+            {mode === 'login' && savedLogins.length > 1 && (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">Saved logins on this device</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {savedLogins.map((item) => {
+                    const selected = item.email === emailInput.trim().toLowerCase();
+                    return (
+                      <button
+                        key={item.email}
+                        type="button"
+                        onClick={() => { setEmailInput(item.email); setPasswordInput(item.password); setSavePassword(true); setError(''); }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          selected
+                            ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                        }`}
+                      >
+                        {item.email}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
-          </div>
-        )}
 
-        {mode === 'login' && (
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 select-none">
+            {mode === 'register' && (
+              <>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Business Legal Name
+                  <input
+                    name="businessName"
+                    required
+                    minLength={2}
+                    maxLength={160}
+                    placeholder="Enter your business legal name"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Mobile Number
+                  <input
+                    name="phone"
+                    type="tel"
+                    required
+                    minLength={7}
+                    maxLength={20}
+                    pattern="[0-9+()\-\s]{7,20}"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    placeholder="Enter your mobile number"
+                    title="Enter a valid mobile number"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+              </>
+            )}
+
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Email Address
               <input
-                type="checkbox"
-                checked={savePassword}
-                onChange={(e) => setSavePassword(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+                name="email"
+                type="email"
+                required
+                value={emailInput}
+                onChange={(e) => {
+                  const nextEmail = e.target.value;
+                  setEmailInput(nextEmail);
+                  const matched = savedLogins.find((s) => s.email === nextEmail.trim().toLowerCase());
+                  if (matched && !passwordInput) {
+                    setPasswordInput(matched.password);
+                    setSavePassword(true);
+                  }
+                }}
+                autoComplete="email"
+                placeholder="you@company.com"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
               />
-              <span>Save password on this device</span>
             </label>
-            {savedLogins.some((s) => s.email === emailInput.trim().toLowerCase()) && (
+
+            <div className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label htmlFor="ob-password">Password</label>
+              <div className="relative mt-1.5">
+                <input
+                  id="ob-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  minLength={PASSWORD_MIN}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  placeholder="Enter your password"
+                  aria-describedby="ob-password-help"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-11 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-xl text-slate-400 hover:text-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <div id="ob-password-help" className="mt-2">
+                {mode === 'register' || passwordInput.length > 0 ? (
+                  <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] font-medium">
+                    {passwordChecks.map((c) => (
+                      <li key={c.label} className={`inline-flex items-center gap-1 ${c.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+                        <CheckCircle2 className="h-3 w-3" /> {c.label}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="text-[11px] font-normal text-slate-500">Minimum 8 characters required.</span>
+                )}
+              </div>
+            </div>
+
+            {mode === 'register' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                <div className="flex items-start gap-2.5">
+                  <input
+                    id="ob-terms"
+                    name="termsAccepted"
+                    value="true"
+                    type="checkbox"
+                    required
+                    checked={termsAccepted}
+                    disabled={!termsReviewed}
+                    onChange={(event) => setTermsAccepted(event.target.checked)}
+                    aria-describedby="terms-help"
+                    className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-slate-300 accent-blue-600"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="ob-terms" className="font-medium text-slate-700 dark:text-slate-200">I agree to the OlaiBooks Terms &amp; Conditions.</label>
+                    <p id="terms-help" className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {termsReviewed ? 'Terms reviewed. You can submit your signup.' : 'Please read the full terms before accepting.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setTermsCanAccept(false); setTermsOpen(true); }}
+                    className="flex-shrink-0 font-semibold text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400"
+                  >
+                    View terms
+                  </button>
+                </div>
+
+                {termsOpen && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" role="presentation">
+                    <div className="flex max-h-[min(720px,90vh)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900" role="dialog" aria-modal="true" aria-labelledby="terms-title">
+                      <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+                        <div>
+                          <h2 id="terms-title" className="text-base font-bold text-slate-900 dark:text-white">OlaiBooks Terms &amp; Conditions</h2>
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Please scroll to the end to continue.</p>
+                        </div>
+                        <button type="button" onClick={() => setTermsOpen(false)} className="rounded-lg px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" aria-label="Close terms">×</button>
+                      </div>
+                      <div
+                        ref={termsScrollRef}
+                        onScroll={(event) => {
+                          const element = event.currentTarget;
+                          if (element.scrollTop + element.clientHeight >= element.scrollHeight - 8) setTermsCanAccept(true);
+                        }}
+                        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300"
+                      >
+                        <section>
+                          <h3 className="font-bold text-slate-900 dark:text-white">1. Free trial and access</h3>
+                          <p className="mt-1">OlaiBooks provides a full-featured 15-day free trial for your business account. At the end of the trial, access will be blocked unless a paid subscription is active. Your saved billing data remains yours, subject to the applicable backup and retention policies.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-slate-900 dark:text-white">2. Pricing and maintenance</h3>
+                          <p className="mt-1">After the trial, pricing is ₹8,000 as a one-time Offline POS setup/license fee, plus ₹1,200 per month for maintenance. The maintenance period keeps your billing access, software updates, cloud backup, and support active.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-slate-900 dark:text-white">3. Billing and support</h3>
+                          <p className="mt-1">A paid and active subscription is required for continued access to OlaiBooks billing features. Support is provided for account access, billing use, updates, and the included cloud backup service while maintenance is active.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-slate-900 dark:text-white">4. Account responsibility</h3>
+                          <p className="mt-1">You are responsible for providing accurate business information, protecting your sign-in details, and ensuring that people using your workspace follow these terms.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-slate-900 dark:text-white">5. Acceptance</h3>
+                          <p className="mt-1">By selecting “I have read and agree”, you confirm that you understand the trial period, pricing, payment requirement, billing access, maintenance, and support terms.</p>
+                        </section>
+                        <p className="border-t border-slate-200 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">Terms version: v1</p>
+                      </div>
+                      <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-5 py-4 sm:flex-row sm:justify-end dark:border-slate-800">
+                        <button type="button" onClick={() => setTermsOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Cancel</button>
+                        <button
+                          type="button"
+                          disabled={!termsCanAccept}
+                          onClick={() => { setTermsReviewed(true); setTermsAccepted(true); setTermsOpen(false); }}
+                          className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {termsCanAccept ? 'I have read and agree' : 'Scroll to read all terms'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === 'login' && (
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 select-none dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={savePassword}
+                    onChange={(e) => setSavePassword(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+                  />
+                  <span>Save password on this device</span>
+                </label>
+                {savedLogins.some((s) => s.email === emailInput.trim().toLowerCase()) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = emailInput.trim().toLowerCase();
+                      void clearSavedLogin(target).then(() => {
+                        setSavedLogins((prev) => prev.filter((s) => s.email !== target));
+                        setPasswordInput('');
+                        setSavePassword(false);
+                      });
+                    }}
+                    className="cursor-pointer text-[11px] font-semibold text-rose-600 hover:text-rose-700"
+                  >
+                    Forget saved
+                  </button>
+                )}
+              </div>
+            )}
+
+            {error && (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/50 dark:text-rose-300">
+                {error}
+              </p>
+            )}
+
+            <button
+              disabled={busy}
+              className="h-11 w-full cursor-pointer rounded-xl bg-[#0066ff] px-4 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#0047c2] active:scale-[0.99] disabled:opacity-50"
+            >
+              {busy
+                ? 'Authenticating Workspace…'
+                : mode === 'login'
+                ? (nativeApp ? 'Sign in' : 'Sign in to Offline POS')
+                : 'Start 15-Day Free Trial'}
+            </button>
+
+            {canOfflineSignIn && (
               <button
                 type="button"
-                onClick={() => {
-                  const target = emailInput.trim().toLowerCase();
-                  void clearSavedLogin(target).then(() => {
-                    setSavedLogins((prev) => prev.filter((s) => s.email !== target));
-                    setPasswordInput('');
-                    setSavePassword(false);
-                  });
-                }}
-                className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
+                disabled={busy}
+                onClick={() => void handleDirectOfflineLogin()}
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                Forget saved
+                <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Sign in offline (use saved device login)</span>
               </button>
             )}
-          </div>
-        )}
+          </form>
 
-        {error && (
-          <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-medium text-rose-700 border border-rose-200">
-            {error}
+          {!canRegister && (
+            <p className="mt-6 border-t border-slate-100 pt-5 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              New to OlaiBooks? Create your account on the OlaiBooks website, then sign in here.
+            </p>
+          )}
+        </div>
+
+        {/* Subtle Footer */}
+        <div className="mx-auto flex w-full max-w-[420px] items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-900 dark:text-slate-500">
+          <span className="inline-flex items-center gap-1.5"><Lock className="h-3 w-3" /> AES-256 encrypted local vault</span>
+          <span>OlaiBooks POS</span>
+        </div>
+      </section>
+
+      {/* Right: SaaS Brand Showcase Panel */}
+      <aside
+        className="relative hidden flex-col justify-between overflow-hidden border-l border-slate-800/60 p-10 text-white lg:flex xl:p-14"
+        style={{
+          background:
+            'radial-gradient(70% 55% at 85% 0%, rgba(0, 102, 255, 0.28), transparent 70%), linear-gradient(180deg, #0b1530 0%, #070d1f 100%)',
+        }}
+      >
+        <div className="relative z-10 max-w-lg">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium tracking-wide text-blue-200">
+            <Sparkles className="h-3 w-3 text-blue-400" /> OFFLINE-FIRST GST BILLING
+          </span>
+          <h2 className="mt-5 text-3xl font-semibold leading-tight tracking-tight text-white xl:text-[36px]">
+            Billing that never stops — even when the internet does.
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-slate-300">
+            From palm leaves to digital accounting. Ring up GST bills in seconds on Windows, Android, Mac, or web.
           </p>
-        )}
 
-        <button
-          disabled={busy}
-          className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700 active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
-        >
-          {busy
-            ? 'Authenticating Workspace…'
-            : mode === 'login'
-            ? (nativeApp ? 'Sign in' : 'Sign in to Offline POS')
-            : 'Start 15-Day Free Trial'}
-        </button>
+          <ul className="mt-8 space-y-4">
+            <li className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-blue-300">
+                <WifiOff className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <b className="block text-sm font-medium text-white">Works 100% offline</b>
+                <span className="text-xs text-slate-400">Keep billing during power cuts or slow networks; syncs automatically later.</span>
+              </div>
+            </li>
+            <li className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-emerald-300">
+                <ShieldCheck className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <b className="block text-sm font-medium text-white">Encrypted on your device</b>
+                <span className="text-xs text-slate-400">AES-256 local vault with counter lock, backups, and optional cloud sync.</span>
+              </div>
+            </li>
+          </ul>
+        </div>
 
-        {canOfflineSignIn && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleDirectOfflineLogin()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
-            <WifiOff className="h-3.5 w-3.5 text-emerald-600" />
-            <span>Sign in offline (use saved device login)</span>
-          </button>
-        )}
-      </form>
-
-      {/* Switch Mode Toggle (website + online only; the app signs in only) */}
-      {!canRegister ? (
-        <p className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500 dark:border-slate-800">
-          New to OlaiBooks? Create your account on the OlaiBooks website, then sign in here.
-        </p>
-      ) : (
-      <div className="mt-6 pt-5 border-t border-slate-100 text-center dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => {
-            setMode(mode === 'login' ? 'register' : 'login');
-            setError('');
-          }}
-          className="text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400"
-        >
-          {mode === 'login'
-            ? "Don't have a workspace? Create a new business account"
-            : 'Already have an account? Sign in to existing workspace'}
-        </button>
-      </div>
-      )}
-    </section>
+        {/* Framed Product Preview */}
+        <div className="relative z-10 mt-10 overflow-hidden rounded-xl border border-white/15 bg-slate-900/60 shadow-2xl">
+          <div className="flex items-center gap-1.5 border-b border-white/10 bg-white/5 px-3.5 py-2">
+            <span className="h-2 w-2 rounded-full bg-white/25" />
+            <span className="h-2 w-2 rounded-full bg-white/25" />
+            <span className="h-2 w-2 rounded-full bg-white/25" />
+            <span className="ml-2 text-[11px] font-medium text-slate-400">olaibooks · New Bill · Offline</span>
+          </div>
+          <img
+            src="/landing/pos-billing-900.webp"
+            alt="OlaiBooks Offline POS billing workspace"
+            className="block h-auto w-full object-cover"
+          />
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -583,8 +676,8 @@ const LOCK_MESSAGES: Record<string, string> = {
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
-      <React.Suspense fallback={<div className="text-sm text-slate-500">Loading OlaiBooks Portal…</div>}>
+    <main className="min-h-screen bg-white dark:bg-slate-950">
+      <React.Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading OlaiBooks Portal…</div>}>
         <LoginFormContent />
       </React.Suspense>
     </main>

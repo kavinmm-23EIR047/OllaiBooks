@@ -42,6 +42,7 @@ const BackupHelpSection = dynamic(() => import('./sections/backup-help').then(mo
 const IntegrationsSection = dynamic(() => import('./sections/integrations').then(module => module.IntegrationsSection), { loading: PanelLoading });
 const SettingsSection = dynamic(() => import('./sections/settings').then(module => module.SettingsSection), { loading: PanelLoading });
 const ImportProductsModal = dynamic(() => import('./modals/import-products').then(module => module.ImportProductsModal), { loading: PanelLoading });
+const AiCopilotModal = dynamic(() => import('@/components/ai/ai-copilot-modal').then(module => module.AiCopilotModal), { ssr: false });
 
 // Warm split bundles after the first screen for offline use.
 const warmPanels = [
@@ -61,6 +62,7 @@ export { APP_THEME_PRESETS } from './pos-shared';
 
 export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const pos = useOfflinePos({ webMode });
+  const [aiChatOpen, setAiChatOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!pos.ready) return;
@@ -122,7 +124,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       {/* 2. Main Work Area */}
       <section className="pos-main">
         {/* Top Header Bar */}
-        <TopBar pos={pos} />
+        <TopBar pos={pos} onOpenAiChat={() => setAiChatOpen(true)} />
 
         {storageLocked && (
           <div role="alert" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
@@ -334,6 +336,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         />
       )}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      {aiChatOpen && <AiCopilotModal isOpen={aiChatOpen} onClose={() => setAiChatOpen(false)} />}
     </main>
   );
 }
