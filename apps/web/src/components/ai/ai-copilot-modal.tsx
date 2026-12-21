@@ -174,10 +174,27 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, themeStyle }:
     setLoading(true);
     setAuditResult(null);
     try {
-      const res = await ApiClient.post('/ai/audit-anomalies');
-      setAuditResult(res);
+      const res = await fetch('/api/ai-anomaly-audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(businessContext ? { businessContext } : {}),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(result.aiEvaluation || `Audit replied HTTP ${res.status}`);
+      }
+      setAuditResult({
+        anomaliesFound: Number.isFinite(Number(result.anomaliesFound)) ? Number(result.anomaliesFound) : 0,
+        anomalies: Array.isArray(result.anomalies) ? result.anomalies : [],
+        aiEvaluation: result.aiEvaluation || 'The financial audit completed.',
+      });
     } catch (err: any) {
-      setAuditResult({ error: err.message });
+      setAuditResult({
+        anomaliesFound: 0,
+        anomalies: [],
+        aiEvaluation: err.message || 'Unable to run the financial audit.',
+        error: true,
+      });
     } finally {
       setLoading(false);
     }
@@ -343,9 +360,18 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, themeStyle }:
                 <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Audit Status</span>
-                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${auditResult.anomaliesFound === 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                      auditResult.error
+                        ? 'bg-red-100 text-red-800'
+                        : auditResult.anomaliesFound === 0
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
                       }`}>
-                      {auditResult.anomaliesFound === 0 ? 'Reconciled Perfectly' : `${auditResult.anomaliesFound} Anomalies Detected`}
+                      {auditResult.error
+                        ? 'Audit Failed'
+                        : auditResult.anomaliesFound === 0
+                          ? 'Reconciled Perfectly'
+                          : `${auditResult.anomaliesFound} Anomalies Detected`}
                     </span>
                   </div>
 
