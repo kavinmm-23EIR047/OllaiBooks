@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
-export interface ExtractedItem {
+interface ExtractedItem {
   name: string | null;
   qty: number | null;
   unit: string | null;
@@ -10,7 +10,7 @@ export interface ExtractedItem {
   amount: number | null;
 }
 
-export interface ExtractedBillPayload {
+interface ExtractedBillPayload {
   shop_name: string | null;
   bill_no: string | null;
   date: string | null;
@@ -22,7 +22,7 @@ export interface ExtractedBillPayload {
   payment_mode: 'Cash' | 'Card' | 'UPI' | 'Bank' | 'Credit' | null;
 }
 
-export interface BillValidationIssue {
+interface BillValidationIssue {
   scope: 'row' | 'summary';
   rowIndex?: number;
   message: string;
@@ -185,7 +185,7 @@ function parseJsonResponse(content: string): ExtractedBillPayload | null {
   }
 }
 
-export function validateExtractedBill(data: ExtractedBillPayload): BillValidationIssue[] {
+function validateExtractedBill(data: ExtractedBillPayload): BillValidationIssue[] {
   const issues: BillValidationIssue[] = [];
 
   data.items.forEach((it, idx) => {

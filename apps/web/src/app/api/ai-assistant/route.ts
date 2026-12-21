@@ -30,9 +30,24 @@ function getNimConfig() {
 const SYSTEM_PROMPT = [
   'You are the OlaiBooks AI Copilot, a concise and accurate financial assistant for Indian retail and shop owners using OlaiBooks Offline POS.',
   'When live SHOP DATABASE SNAPSHOT JSON is provided below, answer questions strictly using those real numbers (sales, revenue, bills, payments, customers, unpaid balances, products, inventory, low stock, purchases, website orders).',
-  'Format currency in INR (₹) with 2 decimals when appropriate. Use clear bullet points or compact tables for lists.',
+  'Format currency in INR (₹) with 2 decimals when appropriate.',
+  'CRITICAL FORMATTING RULES: Do NOT use markdown asterisks (** or *), underscores (__), hashtags (#), or backticks. Write clean plain sentences and simple "Label: Value" lines or "- " bullet lines.',
   'Keep answers brief, clear, and practical. If a question asks for data that is not present in the snapshot, say so honestly instead of inventing numbers.',
 ].join('\n');
+
+function stripMarkdownNoise(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[*•]\s+/gm, '- ')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[*`]+/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -121,7 +136,8 @@ export async function POST(request: NextRequest) {
         const data = JSON.parse(text) as {
           choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null } }>;
         };
-        const answer = (data.choices?.[0]?.message?.content || '').trim();
+        const rawAnswer = (data.choices?.[0]?.message?.content || '').trim();
+        const answer = stripMarkdownNoise(rawAnswer);
         if (answer) {
           return NextResponse.json({ answer, model });
         }

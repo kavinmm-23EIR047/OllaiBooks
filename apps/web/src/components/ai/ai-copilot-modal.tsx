@@ -9,9 +9,80 @@ interface AiCopilotModalProps {
   isOpen: boolean;
   onClose: () => void;
   businessContext?: Record<string, unknown>;
+  themeStyle?: React.CSSProperties;
 }
 
-export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotModalProps) {
+function cleanDisplayText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[*`]+/g, '')
+    .trim();
+}
+
+function FormattedAssistantMessage({ text }: { text: string }) {
+  const cleaned = cleanDisplayText(text);
+  const lines = cleaned.split('\n');
+  return (
+    <div className="space-y-1.5 font-sans text-[13px] leading-[1.6] text-slate-800 dark:text-slate-100">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return <div key={idx} className="h-1" />;
+
+        // Bullet line ("- " or "• ")
+        if (/^[-•]\s+/.test(line)) {
+          const content = line.replace(/^[-•]\s+/, '').trim();
+          const kv = content.match(/^([^:]{2,40}):\s*(.+)$/);
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-0.5">
+              <span className="mt-[9px] h-1.5 w-1.5 flex-none rounded-full bg-[var(--brand-blue,#0066FF)]" />
+              {kv ? (
+                <p className="min-w-0 flex-1">
+                  <span className="font-semibold text-slate-900 dark:text-white">{kv[1]}:</span>{' '}
+                  <span className="tabular-nums text-slate-700 dark:text-slate-200">{kv[2]}</span>
+                </p>
+              ) : (
+                <p className="min-w-0 flex-1 text-slate-700 dark:text-slate-200">{content}</p>
+              )}
+            </div>
+          );
+        }
+
+        // Plain "Label: Value" line
+        const kv = line.match(/^([A-Za-z0-9 &/'()-]{2,36}):\s*(.+)$/);
+        if (kv) {
+          return (
+            <div key={idx} className="flex items-baseline justify-between gap-3 rounded-lg bg-slate-100/70 px-2.5 py-1 dark:bg-slate-900/50">
+              <span className="font-medium text-slate-600 dark:text-slate-300">{kv[1]}</span>
+              <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{kv[2]}</span>
+            </div>
+          );
+        }
+
+        // Short standalone heading ending with "?" or ":"
+        if (line.length <= 48 && /[:?]$/.test(line)) {
+          return (
+            <p key={idx} className="pt-1 font-semibold text-slate-900 dark:text-white">
+              {line}
+            </p>
+          );
+        }
+
+        return (
+          <p key={idx} className="text-slate-700 dark:text-slate-200">
+            {line}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AiCopilotModal({ isOpen, onClose, businessContext, themeStyle }: AiCopilotModalProps) {
   const [activeTab, setActiveTab] = React.useState<'chat' | 'ocr' | 'audit'>('chat');
   const [query, setQuery] = React.useState('');
   const [loading, setLoading] = React.useState(false);
@@ -127,10 +198,13 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="flex h-[min(600px,90vh)] w-full max-w-2xl flex-col rounded-[4px] bg-white shadow-xl border border-[#CBD5E1] overflow-hidden my-auto">
-        {/* Header - Solid Blue, Zero Gradient */}
-        <div className="flex items-center justify-between border-b border-[#0052CC] bg-[#0066FF] px-5 py-3.5 text-white">
+    <div
+      style={themeStyle}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+    >
+      <div className="flex h-[min(600px,90vh)] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl border border-[#CBD5E1] overflow-hidden my-auto">
+        {/* Header - follows active app theme */}
+        <div className="flex items-center justify-between border-b border-[var(--brand-blue-hover,#0052CC)] bg-[var(--brand-blue,#0066FF)] px-5 py-3.5 text-white">
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-[2px] bg-white/20">
               <Sparkles className="h-4 w-4 text-white" />
@@ -160,7 +234,7 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
           <button
             onClick={() => setActiveTab('chat')}
             className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'chat'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                ? 'border-[var(--brand-blue,#0066FF)] text-[var(--brand-blue,#0066FF)]'
                 : 'border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-gray-200'
               }`}
           >
@@ -169,7 +243,7 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
           <button
             onClick={() => setActiveTab('audit')}
             className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'audit'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                ? 'border-[var(--brand-blue,#0066FF)] text-[var(--brand-blue,#0066FF)]'
                 : 'border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-gray-200'
               }`}
           >
@@ -178,7 +252,7 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
           <button
             onClick={() => setActiveTab('ocr')}
             className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'ocr'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                ? 'border-[var(--brand-blue,#0066FF)] text-[var(--brand-blue,#0066FF)]'
                 : 'border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-gray-200'
               }`}
           >
@@ -198,17 +272,21 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
                       }`}
                   >
                     {msg.role === 'assistant' && (
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-blue-soft,#eef4ff)] text-[var(--brand-blue-hover,#0052CC)] border border-[var(--brand-blue-border,#bfdbfe)]">
                         <Bot className="h-4 w-4" />
                       </div>
                     )}
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${msg.role === 'user'
-                          ? 'bg-blue-600 text-white rounded-tr-none'
-                          : 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-100 rounded-tl-none'
+                      className={`max-w-[88%] rounded-2xl px-4 py-3 ${msg.role === 'user'
+                          ? 'rounded-tr-sm bg-[var(--brand-blue,#0066FF)] text-[13px] font-medium leading-relaxed text-white shadow-sm'
+                          : 'rounded-tl-sm border border-slate-200/90 bg-slate-50/90 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
                         }`}
                     >
-                      <p className="whitespace-pre-line">{msg.text}</p>
+                      {msg.role === 'assistant' ? (
+                        <FormattedAssistantMessage text={msg.text} />
+                      ) : (
+                        <p className="whitespace-pre-line font-sans">{msg.text}</p>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -228,12 +306,12 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Ask about billed amounts, overdue invoices, customers..."
-                  className="flex-1 rounded-[3px] border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[#0066FF] focus:outline-none"
+                  className="flex-1 rounded-lg border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[var(--brand-blue,#0066FF)] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={loading || !query.trim()}
-                  className="flex items-center gap-1.5 rounded-[3px] bg-[#0066FF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0052CC] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue,#0066FF)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-blue-hover,#0052CC)] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />
                   Ask
@@ -244,8 +322,8 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
 
           {activeTab === 'audit' && (
             <div className="space-y-4">
-              <div className="rounded-[3px] bg-[#EEF6FF] p-4 border border-[#BAE0FF]">
-                <h4 className="text-xs font-semibold text-[#0066FF]">
+              <div className="rounded-lg bg-[var(--brand-blue-soft,#EEF6FF)] p-4 border border-[var(--brand-blue-border,#BAE0FF)]">
+                <h4 className="text-xs font-semibold text-[var(--brand-blue,#0066FF)]">
                   AI Multi-Tenant Anomaly & Discrepancy Detection
                 </h4>
                 <p className="text-[11px] text-[#475569] mt-1">
@@ -254,7 +332,7 @@ export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotMo
                 <button
                   onClick={handleRunAudit}
                   disabled={loading}
-                  className="mt-3 flex items-center gap-2 rounded-[3px] bg-[#0066FF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0052CC] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+                  className="mt-3 flex items-center gap-2 rounded-lg bg-[var(--brand-blue,#0066FF)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-blue-hover,#0052CC)] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
                 >
                   {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                   Run Instant Audit

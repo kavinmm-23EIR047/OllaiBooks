@@ -472,6 +472,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           isOpen={aiChatOpen}
           onClose={() => setAiChatOpen(false)}
           businessContext={aiBusinessContext}
+          themeStyle={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}
         />
       )}
     </main>
