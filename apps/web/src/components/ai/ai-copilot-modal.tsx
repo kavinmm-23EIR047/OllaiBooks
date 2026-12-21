@@ -8,9 +8,10 @@ import { ApiClient } from '@/lib/api-client';
 interface AiCopilotModalProps {
   isOpen: boolean;
   onClose: () => void;
+  businessContext?: Record<string, unknown>;
 }
 
-export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
+export function AiCopilotModal({ isOpen, onClose, businessContext }: AiCopilotModalProps) {
   const [activeTab, setActiveTab] = React.useState<'chat' | 'ocr' | 'audit'>('chat');
   const [query, setQuery] = React.useState('');
   const [loading, setLoading] = React.useState(false);
@@ -70,6 +71,7 @@ export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
         body: JSON.stringify({
           question: userText,
           history: chatHistory.slice(-8),
+          ...(businessContext ? { businessContext } : {}),
         }),
       });
       const response = (await res.json().catch(() => ({}))) as { answer?: string; message?: string; facts?: any };

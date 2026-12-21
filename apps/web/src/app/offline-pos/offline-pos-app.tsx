@@ -64,6 +64,137 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const pos = useOfflinePos({ webMode });
   const [aiChatOpen, setAiChatOpen] = React.useState(false);
 
+  const aiBusinessContext = React.useMemo(() => {
+    if (!aiChatOpen) return undefined;
+    const today = new Date().toLocaleDateString('en-CA');
+    const monthPrefix = today.slice(0, 7);
+    const salesList = pos.sales || [];
+    const productsList = pos.products || [];
+    const purchasesList = pos.purchases || [];
+    const webOrders = pos.websiteOrders || [];
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+    const todaySales = salesList.filter((s) => String(s.date || '').slice(0, 10) === today);
+    const monthSales = salesList.filter((s) => String(s.date || '').slice(0, 7) === monthPrefix);
+    const totalRevenue = round2(salesList.reduce((acc, s) => acc + (Number(s.total) || 0), 0));
+    const todayRevenue = round2(todaySales.reduce((acc, s) => acc + (Number(s.total) || 0), 0));
+    const monthRevenue = round2(monthSales.reduce((acc, s) => acc + (Number(s.total) || 0), 0));
+
+    const paymentTotals: Record<string, number> = {};
+    for (const s of salesList) {
+      const mode = String(s.method || 'Other');
+      paymentTotals[mode] = round2((paymentTotals[mode] || 0) + (Number(s.total) || 0));
+    }
+
+    const unpaidBills = salesList
+      .filter((s) => Number(s.balanceDue) > 0)
+      .slice(0, 15)
+      .map((s) => ({
+        number: s.number,
+        date: String(s.date || '').slice(0, 10),
+        customer: s.customer || 'Walk-in',
+        total: round2(Number(s.total) || 0),
+        balanceDue: round2(Number(s.balanceDue) || 0),
+      }));
+
+    const itemTotals = new Map<string, { name: string; qty: number; revenue: number }>();
+    for (const s of salesList) {
+      for (const line of s.items || []) {
+        const key = String(line.name || '').trim().toLowerCase();
+        if (!key) continue;
+        const cur = itemTotals.get(key) || { name: line.name, qty: 0, revenue: 0 };
+        cur.qty += Number(line.quantity) || 0;
+        cur.revenue = round2(cur.revenue + (Number(line.price) || 0) * (Number(line.quantity) || 0));
+        itemTotals.set(key, cur);
+      }
+    }
+    const topProducts = Array.from(itemTotals.values())
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 15);
+
+    const customerTotals = new Map<string, { name: string; bills: number; totalSpent: number }>();
+    for (const s of salesList) {
+      const name = String(s.customer || 'Walk-in').trim();
+      const cur = customerTotals.get(name.toLowerCase()) || { name, bills: 0, totalSpent: 0 };
+      cur.bills += 1;
+      cur.totalSpent = round2(cur.totalSpent + (Number(s.total) || 0));
+      customerTotals.set(name.toLowerCase(), cur);
+    }
+
+    const lowStock = (pos.lowStockProducts || []).slice(0, 25).map((p) => ({
+      name: p.name,
+      stock: p.stock,
+      unit: p.stockUnit || 'pcs',
+      category: p.category,
+    }));
+
+    return {
+      asOfDate: today,
+      shop: {
+        name: pos.shop.name,
+        gstin: pos.shop.gstin || null,
+        state: pos.shop.state || null,
+      },
+      salesSummary: {
+        allTimeBills: salesList.length,
+        allTimeRevenue: totalRevenue,
+        todayBills: todaySales.length,
+        todayRevenue,
+        thisMonthBills: monthSales.length,
+        thisMonthRevenue: monthRevenue,
+        averageBillAllTime: salesList.length ? round2(totalRevenue / salesList.length) : 0,
+        paymentTotals,
+      },
+      unpaidBills,
+      topSellingProducts: topProducts,
+      topCustomers: Array.from(customerTotals.values()).sort((a, b) => b.totalSpent - a.totalSpent).slice(0, 15),
+      recentBills: salesList.slice(0, 25).map((s) => ({
+        number: s.number,
+        date: String(s.date || '').slice(0, 10),
+        customer: s.customer || 'Walk-in',
+        total: round2(Number(s.total) || 0),
+        payment: s.method,
+        balanceDue: round2(Number(s.balanceDue) || 0),
+        itemsCount: (s.items || []).length,
+      })),
+      products: {
+        totalCount: productsList.length,
+        lowStockCount: (pos.lowStockProducts || []).length,
+        lowStockItems: lowStock,
+        catalogSample: productsList.slice(0, 40).map((p) => ({
+          name: p.name,
+          category: p.category,
+          price: p.price,
+          stock: p.stock,
+          unit: p.stockUnit || 'pcs',
+        })),
+      },
+      purchasesSummary: {
+        totalBills: purchasesList.length,
+        totalSpend: round2(purchasesList.reduce((acc, p) => acc + (Number(p.totalAmount) || 0), 0)),
+        todaySpend: round2(purchasesList.filter((p) => p.purchaseDate === today).reduce((acc, p) => acc + (Number(p.totalAmount) || 0), 0)),
+        recentPurchases: purchasesList.slice(0, 15).map((p) => ({
+          shopName: p.shopName,
+          billNumber: p.billNumber || null,
+          date: p.purchaseDate,
+          total: round2(Number(p.totalAmount) || 0),
+          paymentMode: p.paymentMethod,
+          itemsCount: (p.items || []).length,
+        })),
+      },
+      websiteOrdersSummary: {
+        totalCount: webOrders.length,
+        recentOrders: webOrders.slice(0, 10).map((o: any) => ({
+          orderNumber: o.orderNumber || o.id,
+          date: String(o.createdAt || o.date || '').slice(0, 10),
+          customer: o.customerName || 'Customer',
+          total: round2(Number(o.total) || 0),
+          status: o.status || null,
+        })),
+      },
+    };
+  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop]);
+
   React.useEffect(() => {
     if (!pos.ready) return;
     let cancelled = false;
@@ -336,7 +467,13 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         />
       )}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      {aiChatOpen && <AiCopilotModal isOpen={aiChatOpen} onClose={() => setAiChatOpen(false)} />}
+      {aiChatOpen && (
+        <AiCopilotModal
+          isOpen={aiChatOpen}
+          onClose={() => setAiChatOpen(false)}
+          businessContext={aiBusinessContext}
+        />
+      )}
     </main>
   );
 }

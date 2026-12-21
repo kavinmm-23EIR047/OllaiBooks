@@ -28,9 +28,10 @@ function getNimConfig() {
 }
 
 const SYSTEM_PROMPT = [
-  'You are the OlaiBooks AI Copilot, a concise and helpful assistant for Indian retail and shop owners using OlaiBooks Offline POS.',
-  'Help with GST billing questions, invoice calculations (CGST/SGST/IGST), stock management tips, and using OlaiBooks features.',
-  'Keep answers brief, clear, and practical. If a question asks for live shop data you cannot see, say so honestly instead of inventing numbers.',
+  'You are the OlaiBooks AI Copilot, a concise and accurate financial assistant for Indian retail and shop owners using OlaiBooks Offline POS.',
+  'When live SHOP DATABASE SNAPSHOT JSON is provided below, answer questions strictly using those real numbers (sales, revenue, bills, payments, customers, unpaid balances, products, inventory, low stock, purchases, website orders).',
+  'Format currency in INR (₹) with 2 decimals when appropriate. Use clear bullet points or compact tables for lists.',
+  'Keep answers brief, clear, and practical. If a question asks for data that is not present in the snapshot, say so honestly instead of inventing numbers.',
 ].join('\n');
 
 export async function POST(request: NextRequest) {
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as {
       question?: unknown;
       history?: Array<{ role?: string; text?: string }>;
+      businessContext?: unknown;
     };
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question) {
@@ -52,6 +54,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let contextBlock = '';
+    if (body.businessContext && typeof body.businessContext === 'object') {
+      try {
+        contextBlock = `\n\nLIVE SHOP DATABASE SNAPSHOT (JSON):\n${JSON.stringify(body.businessContext).slice(0, 24000)}`;
+      } catch {
+        contextBlock = '';
+      }
+    }
+
     const historyMessages = Array.isArray(body.history)
       ? body.history
           .slice(-8)
@@ -60,7 +71,7 @@ export async function POST(request: NextRequest) {
       : [];
 
     const messages = [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: `${SYSTEM_PROMPT}${contextBlock}` },
       ...historyMessages,
       { role: 'user', content: question.slice(0, 2000) },
     ];
