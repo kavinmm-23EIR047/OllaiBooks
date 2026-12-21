@@ -63,6 +63,32 @@ export async function POST(request: NextRequest) {
 
     const nim = getNimConfig();
     if (!nim.configured) {
+      const proxyUrl = cleanEnv(process.env.AI_ASSISTANT_PROXY_URL)
+        || 'https://ollai-books.vercel.app/api/ai-assistant';
+      try {
+        const proxied = await fetch(proxyUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(30000),
+        });
+        const responseText = await proxied.text();
+        let responseBody: unknown = {};
+        try {
+          responseBody = JSON.parse(responseText);
+        } catch {
+          responseBody = { message: 'AI assistant could not respond.' };
+        }
+        if (proxied.ok) {
+          return NextResponse.json(responseBody, { status: proxied.status });
+        }
+        return NextResponse.json(
+          responseBody,
+          { status: proxied.status >= 500 ? proxied.status : 502 },
+        );
+      } catch {
+        // Fall through to the existing configuration error below.
+      }
       return NextResponse.json(
         { message: 'AI assistant key (NVIDIA_NIM_API_KEY) is not configured on the server.' },
         { status: 503 },
