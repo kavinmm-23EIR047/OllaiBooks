@@ -13,6 +13,44 @@ export function Sidebar({ pos }: { pos: Pos }) {
   return (
     <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
       <div className="pos-sidebar-header">
+        {/* Multi-Tenant Workspace Selector */}
+        <div className="relative flex-1 min-w-0">
+          <button
+            onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
+            className="pos-store-select w-full text-left cursor-pointer hover:border-[var(--brand-blue)] transition"
+            title="Switch Tenant Workspace"
+          >
+            <div className={`pos-store-avatar ${shop.logo ? 'has-logo' : ''}`}>
+              {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : shop.name.slice(0, 1).toUpperCase()}
+            </div>
+            <span>
+              <b>{shop.name}</b>
+              <small>{shop.gstin ? `GSTIN ${shop.gstin}` : (resolvedShopState?.name || 'Tap to switch store')}</small>
+            </span>
+            <ChevronDown size={15} />
+          </button>
+
+          {workspaceMenuOpen && (
+            <div className="absolute top-full left-0 right-0 z-30 mt-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+              <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Select Workspace
+              </div>
+              {workspaces.map(wp => (
+                <button
+                  key={wp.tenantId}
+                  onClick={() => handleSwitchWorkspace(wp.tenantId)}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                      wp.tenantId === activeTenantId ? 'bg-[var(--brand-blue-soft)] font-bold text-[var(--brand-blue-hover)]' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                >
+                  <span className="truncate">{wp.tenantName}</span>
+                  {wp.tenantId === activeTenantId && <Check size={14} className="text-[var(--brand-blue)]" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           className="pos-icon-button pos-sidebar-toggle"
@@ -25,44 +63,6 @@ export function Sidebar({ pos }: { pos: Pos }) {
         >
           <ChevronLeft size={18} />
         </button>
-      </div>
-
-      {/* Multi-Tenant Workspace Selector */}
-      <div className="relative mb-5">
-        <button
-          onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
-          className="pos-store-select w-full text-left cursor-pointer hover:border-[var(--brand-blue)] transition"
-          title="Switch Tenant Workspace"
-        >
-          <div className={`pos-store-avatar ${shop.logo ? 'has-logo' : ''}`}>
-            {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : shop.name.slice(0, 1).toUpperCase()}
-          </div>
-          <span>
-            <b>{shop.name}</b>
-            <small>{shop.gstin ? `GSTIN ${shop.gstin}` : (resolvedShopState?.name || 'Tap to switch store')}</small>
-          </span>
-          <ChevronDown size={15} />
-        </button>
-
-        {workspaceMenuOpen && (
-          <div className="absolute top-full left-0 right-0 z-30 mt-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
-            <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-              Select Workspace
-            </div>
-            {workspaces.map(wp => (
-              <button
-                key={wp.tenantId}
-                onClick={() => handleSwitchWorkspace(wp.tenantId)}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                    wp.tenantId === activeTenantId ? 'bg-[var(--brand-blue-soft)] font-bold text-[var(--brand-blue-hover)]' : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-              >
-                <span className="truncate">{wp.tenantName}</span>
-                {wp.tenantId === activeTenantId && <Check size={14} className="text-[var(--brand-blue)]" />}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       <nav className="pos-nav" aria-label="Main">
@@ -85,7 +85,7 @@ export function Sidebar({ pos }: { pos: Pos }) {
                   }}
                   className={`pos-nav-item ${active ? 'active' : ''}`}
                 >
-                  <Icon size={18} />
+                  <Icon size={16} />
                   <span>{item.label}</span>
                   {badge > 0 && <i title={`${badge} bill${badge === 1 ? '' : 's'} waiting to sync`}>{badge}</i>}
                 </button>
@@ -97,10 +97,10 @@ export function Sidebar({ pos }: { pos: Pos }) {
 
       <div className="pos-sidebar-bottom">
         <div className="pos-love">
-          <ShieldCheck size={16} className="text-emerald-600 flex-shrink-0" />
-          <div className="flex flex-col text-left">
-            <span className="font-bold text-slate-800 text-[11px]">{vaultEncrypted ? 'Your data is encrypted' : 'Saved on this device'}</span>
-            <span className="text-[9px] text-slate-500 font-normal">{vaultEncrypted ? 'AES-256 vault · only this device can read it' : 'Export a backup now and then'}</span>
+          <ShieldCheck size={15} className="text-emerald-600 flex-shrink-0" />
+          <div className="min-w-0 flex flex-col text-left">
+            <span className="truncate font-bold text-slate-800 text-[11px]">{vaultEncrypted ? 'Your data is encrypted' : 'Saved on this device'}</span>
+            <span className="truncate text-[9px] text-slate-500 font-normal">{vaultEncrypted ? 'AES-256 vault · this device only' : 'Export a backup now and then'}</span>
           </div>
         </div>
         <div className={`pos-sidebar-note ${online ? '' : 'is-offline'}`}>
@@ -112,9 +112,9 @@ export function Sidebar({ pos }: { pos: Pos }) {
               : lastSyncedAt ? `All synced · ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'All bills in sync'}
         </div>
         <div className="pos-support-links">
-          <span>Need a hand? We’re here.</span>
-          <a href="tel:+919600732162">Call OlaiBooks: +91 96007 32162</a>
-          <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer">Chat on WhatsApp</a>
+          <span>Support:</span>
+          <a href="tel:+919600732162">Call +91 96007 32162</a>
+          <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer">WhatsApp</a>
         </div>
         <button
           className="pos-signout"
