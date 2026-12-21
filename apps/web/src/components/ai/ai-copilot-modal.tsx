@@ -34,9 +34,7 @@ export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
 
   React.useEffect(() => {
     if (isOpen) {
-      ApiClient.get('/ai/status')
-        .then((res) => setStatus(res))
-        .catch(() => { });
+      setStatus({ configured: true });
     }
   }, [isOpen]);
 
@@ -66,12 +64,23 @@ export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
     setLoading(true);
 
     try {
-      const response = await ApiClient.post<any>('/ai/assistant', { question: userText });
+      const res = await fetch('/api/ai-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: userText,
+          history: chatHistory.slice(-8),
+        }),
+      });
+      const response = (await res.json().catch(() => ({}))) as { answer?: string; message?: string; facts?: any };
+      if (!res.ok || !response.answer) {
+        throw new Error(response.message || `AI assistant replied HTTP ${res.status}`);
+      }
       setChatHistory((prev) => [
         ...prev,
         {
           role: 'assistant',
-          text: response.answer,
+          text: response.answer!,
           facts: response.facts,
         },
       ]);
@@ -126,7 +135,7 @@ export function AiCopilotModal({ isOpen, onClose }: AiCopilotModalProps) {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-semibold text-[15px] leading-tight">OneBill AI Copilot</h3>
+                <h3 className="font-semibold text-[15px] leading-tight">OlaiBooks AI Copilot</h3>
                 <span className="rounded-[2px] bg-white/20 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase tracking-wider">
                   AI ASSISTANT
                 </span>

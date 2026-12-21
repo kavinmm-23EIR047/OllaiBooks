@@ -12,6 +12,13 @@ export interface PurchaseItem {
   rate: number;
   amount: number;
   matchedProductId?: string;
+  /** Fields the vision model returned as null (unreadable on the bill). */
+  unreadable?: {
+    name?: boolean;
+    qty?: boolean;
+    rate?: boolean;
+    amount?: boolean;
+  };
 }
 
 export interface PurchaseRecord {
@@ -38,38 +45,92 @@ export interface PrintedBillSummary {
   total: number;
   itemCount?: number;
   qtyTotal?: number;
+  roundOff?: number | null;
   source: 'ocr' | 'ai' | 'spreadsheet';
 }
 
+export const BILL_MATH_TOLERANCE = 0.05;
+
 export type BillVerification =
-  | { status: 'pass'; reasons: string[] }
-  | { status: 'fail'; reasons: string[] }
-  | { status: 'unverified'; reasons: string[] };
+  | { status: 'pass'; reasons: string[]; failedRowIds: string[]; rowErrors: Record<string, string[]> }
+  | { status: 'fail'; reasons: string[]; failedRowIds: string[]; rowErrors: Record<string, string[]> }
+  | { status: 'unverified'; reasons: string[]; failedRowIds: string[]; rowErrors: Record<string, string[]> };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Checks extracted rows against the totals printed on the bill. */
+/** Validates a single row: readable fields and qty × rate = amount within 0.05. */
+export function validatePurchaseRow(
+  item: Partial<Pick<PurchaseItem, 'name' | 'qty' | 'rate' | 'amount' | 'unreadable'>>,
+): string[] {
+  const errors: string[] = [];
+  const u = item.unreadable;
+  if (u?.name || !(item.name || '').trim()) errors.push('Product name is missing or unreadable.');
+  if (u?.qty || !(Number(item.qty) > 0)) errors.push('Qty is missing or unreadable.');
+  if (u?.rate || item.rate === undefined || !Number.isFinite(Number(item.rate)) || Number(item.rate) < 0) {
+    errors.push('Rate is missing or unreadable.');
+  }
+  if (u?.amount || item.amount === undefined || !Number.isFinite(Number(item.amount)) || Number(item.amount) < 0) {
+    errors.push('Amount is missing or unreadable.');
+  }
+  if (!u?.qty && !u?.rate && !u?.amount && Number(item.qty) > 0 && Number.isFinite(Number(item.rate)) && Number.isFinite(Number(item.amount))) {
+    const expected = round2(Number(item.qty) * Number(item.rate));
+    if (Math.abs(expected - Number(item.amount)) > BILL_MATH_TOLERANCE) {
+      errors.push(`${item.qty} × ${Number(item.rate).toFixed(2)} = ${expected.toFixed(2)} ≠ ${Number(item.amount).toFixed(2)}`);
+    }
+  }
+  return errors;
+}
+
+/** Checks extracted rows against row math and the totals printed on the bill (0.05 tolerance). */
 export function verifyAgainstPrinted(
-  items: Array<Pick<PurchaseItem, 'name' | 'qty' | 'amount'>>,
+  items: Array<Partial<Pick<PurchaseItem, 'id' | 'name' | 'qty' | 'rate' | 'amount' | 'unreadable'>>>,
   printed: PrintedBillSummary | null | undefined,
 ): BillVerification {
-  const rows = items.filter((it) => it.name.trim());
-  if (!printed || !(printed.total > 0)) {
-    return { status: 'unverified', reasons: ['No printed bill total was found, so the rows cannot be checked. Compare them with the bill yourself.'] };
-  }
+  const rows = items.filter((it) => (it.name || '').trim() || it.unreadable?.name || it.unreadable?.qty || it.unreadable?.rate || it.unreadable?.amount);
+  const failedRowIds: string[] = [];
+  const rowErrors: Record<string, string[]> = {};
   const reasons: string[] = [];
-  const sum = round2(rows.reduce((s, it) => s + (Number(it.amount) || 0), 0));
-  const qty = round2(rows.reduce((s, it) => s + (Number(it.qty) || 0), 0));
-  if (printed.itemCount && rows.length !== printed.itemCount) {
+
+  rows.forEach((it, idx) => {
+    // Only check qty × rate = amount when rate is provided (legacy callers may omit rate).
+    const hasRate = it.rate !== undefined || Boolean(it.unreadable?.rate);
+    const errs = hasRate
+      ? validatePurchaseRow(it)
+      : (!(it.name || '').trim() ? ['Product name is missing.'] : []);
+    if (errs.length) {
+      const key = it.id || `row-${idx}`;
+      failedRowIds.push(key);
+      rowErrors[key] = errs;
+      reasons.push(`Row ${idx + 1}${it.name?.trim() ? ` (${it.name.trim()})` : ''}: ${errs.join(' ')}`);
+    }
+  });
+
+  if (!printed || !(printed.total > 0)) {
+    reasons.push('No printed bill total was found, so the rows cannot be checked. Compare them with the bill yourself.');
+    return { status: failedRowIds.length ? 'fail' : 'unverified', reasons, failedRowIds, rowErrors };
+  }
+
+  const sum = round2(rows.reduce((s, it) => s + (it.unreadable?.amount ? 0 : (Number(it.amount) || 0)), 0));
+  const qty = Math.round(rows.reduce((s, it) => s + (it.unreadable?.qty ? 0 : (Number(it.qty) || 0)), 0) * 1000) / 1000;
+  const roundOff = round2(Number(printed.roundOff ?? 0) || 0);
+  const computedTotal = round2(sum + roundOff);
+
+  if (printed.itemCount !== undefined && rows.length !== printed.itemCount) {
     reasons.push(`Bill lists ${printed.itemCount} items, ${rows.length} were read.`);
   }
-  if (printed.qtyTotal && Math.abs(qty - printed.qtyTotal) > 0.001) {
+  if (printed.qtyTotal !== undefined && Math.abs(qty - printed.qtyTotal) > BILL_MATH_TOLERANCE) {
     reasons.push(`Bill quantity is ${printed.qtyTotal}, rows add up to ${qty}.`);
   }
-  if (Math.abs(sum - printed.total) >= 0.01) {
-    reasons.push(`Rows add up to ₹${sum.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`);
+  if (Math.abs(computedTotal - printed.total) > BILL_MATH_TOLERANCE) {
+    reasons.push(
+      roundOff
+        ? `Items (₹${sum.toFixed(2)}) + round-off (${roundOff >= 0 ? '+' : ''}₹${roundOff.toFixed(2)}) = ₹${computedTotal.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`
+        : `Rows add up to ₹${sum.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`,
+    );
   }
-  return reasons.length ? { status: 'fail', reasons } : { status: 'pass', reasons: [] };
+  return reasons.length
+    ? { status: 'fail', reasons, failedRowIds, rowErrors }
+    : { status: 'pass', reasons: [], failedRowIds: [], rowErrors: {} };
 }
 
 /**
@@ -996,19 +1057,28 @@ async function compressCanvasToJpeg(canvas: HTMLCanvasElement, maxWidth = 1400, 
   return target.toDataURL('image/jpeg', quality);
 }
 
+interface AiExtractedItem {
+  name: string | null;
+  qty: number | null;
+  unit: string | null;
+  rate: number | null;
+  amount: number | null;
+}
+
 interface AiExtractedPurchaseResponse {
-  shopName?: string;
-  billNumber?: string;
-  purchaseDate?: string;
-  totalAmount?: number;
-  items?: Array<{ name: string; qty: number; unit: string; rate: number; amount: number }>;
-  printedItemCount?: number;
-  printedQty?: number;
-  paymentMethod?: PurchasePaymentMethod;
+  shop_name?: string | null;
+  bill_no?: string | null;
+  date?: string | null;
+  items?: AiExtractedItem[];
+  item_count?: number | null;
+  total_qty?: number | null;
+  round_off?: number | null;
+  bill_total?: number | null;
+  payment_mode?: PurchasePaymentMethod | null;
   provider?: string;
 }
 
-type AiExtractionResult = { data: AiExtractedPurchaseResponse | null; reason?: string };
+type AiExtractionResult = { data: AiExtractedPurchaseResponse | null; reason?: string; status?: number };
 
 async function postAiExtraction(url: string, payload: unknown): Promise<AiExtractionResult> {
   try {
@@ -1016,36 +1086,58 @@ async function postAiExtraction(url: string, payload: unknown): Promise<AiExtrac
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      // The server tries up to two vision models within its own ~60s budget.
       signal: AbortSignal.timeout(80000),
     });
-    if (!res.ok) return { data: null, reason: `AI service replied ${res.status}` };
-    const json = (await res.json()) as { extracted?: boolean; provider?: string; reason?: string; data?: Record<string, unknown> };
-    if (!json?.extracted || !json.data) return { data: null, reason: json?.reason || 'AI could not read this bill' };
-    return { data: { ...(json.data as AiExtractedPurchaseResponse), provider: json.provider } };
+    const json = (await res.json().catch(() => ({}))) as {
+      extracted?: boolean;
+      provider?: string;
+      reason?: string;
+      data?: Record<string, unknown>;
+    };
+    if (!res.ok) {
+      return {
+        data: null,
+        status: res.status,
+        reason: json?.reason || `Vision AI service returned HTTP ${res.status}.`,
+      };
+    }
+    if (!json?.extracted || !json.data) {
+      return { data: null, status: res.status, reason: json?.reason || 'Vision AI could not read this bill.' };
+    }
+    return { data: { ...(json.data as AiExtractedPurchaseResponse), provider: json.provider }, status: res.status };
   } catch (error) {
     const timedOut = error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { data: null, reason: timedOut ? 'AI check took too long' : 'AI service could not be reached' };
+    return { data: null, reason: timedOut ? 'Vision AI request timed out. Please retry.' : 'Could not reach the Vision AI server.' };
   }
 }
 
 async function requestAiPurchaseExtraction(payload: {
-  imageDataUrl?: string;
-  rawText?: string;
+  imageDataUrl: string;
   fileName: string;
 }): Promise<AiExtractionResult> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return { data: null, reason: 'device is offline' };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { data: null, reason: 'You are offline. Connect to the internet to scan bills with Vision AI, or enter manually.' };
+  }
   const local = await postAiExtraction('/api/purchase-extract', payload);
   if (local.data) return local;
-  // Desktop / phone apps run a local server without the AI key. If a hosted
-  // OlaiBooks address is configured, use its AI check instead.
   const remote = (process.env.NEXT_PUBLIC_PURCHASE_AI_URL || '').trim();
-  if (remote && /not configured|reached|replied 404/i.test(local.reason || '')) {
+  if (remote && /not configured|reached|404/i.test(local.reason || '')) {
     const hosted = await postAiExtraction(remote, payload);
     if (hosted.data) return hosted;
-    return { data: null, reason: hosted.reason };
+    return hosted;
   }
   return local;
+}
+
+async function compressForVisionApi(canvas: HTMLCanvasElement): Promise<string> {
+  // Keep receipts sharp enough to read small decimals while staying under the 8 MB limit.
+  const isTall = canvas.height > canvas.width * 1.6;
+  const maxWidth = isTall ? 1500 : 1900;
+  for (const quality of [0.92, 0.85, 0.76, 0.65]) {
+    const url = await compressCanvasToJpeg(canvas, maxWidth, quality);
+    if (url && url.length <= 5_500_000) return url;
+  }
+  return compressCanvasToJpeg(canvas, 1200, 0.7);
 }
 
 const SHOP_COLS = ['shopname', 'supplier', 'suppliername', 'vendor', 'vendorname', 'seller', 'store', 'from'];
@@ -1109,99 +1201,55 @@ function mapSpreadsheetRecordsToPurchase(records: Record<string, string>[], file
   };
 }
 
-async function finalizeBillWithOptionalAi(input: {
-  fileName: string;
-  lines: string[];
-  previewUrl?: string;
-  imageDataUrl?: string;
-  offlineLabel: string;
-  aiLabelPrefix: string;
-  offlineWarnings: string[];
-  onProgress?: (status: string, progress?: number) => void;
-}): Promise<ExtractedPurchaseBill> {
-  const rawText = input.lines.join('\n');
-  const heuristic = input.lines.length
-    ? parsePurchaseTextHeuristic(input.lines, input.fileName)
-    : { shopName: '', billNumber: '', purchaseDate: todayIso(), totalAmount: 0, printed: null, items: [] as PurchaseItem[] } as ReturnType<typeof parsePurchaseTextHeuristic>;
+function mapVisionResponseToPurchase(
+  ai: AiExtractedPurchaseResponse,
+  fileName: string,
+  previewUrl?: string,
+): ExtractedPurchaseBill {
+  const items: PurchaseItem[] = (ai.items || []).map((item, idx) => {
+    const unreadable = {
+      ...(item.name === null ? { name: true } : {}),
+      ...(item.qty === null ? { qty: true } : {}),
+      ...(item.rate === null ? { rate: true } : {}),
+      ...(item.amount === null ? { amount: true } : {}),
+    };
+    const hasUnreadable = Object.keys(unreadable).length > 0;
+    const qty = item.qty ?? 0;
+    const name = item.name ?? '';
+    return {
+      id: makeItemId(idx),
+      name,
+      qty,
+      unit: item.unit ? normalizePackUnit(name, qty || 1, item.unit) : 'pcs',
+      rate: item.rate ?? 0,
+      amount: item.amount ?? 0,
+      ...(hasUnreadable ? { unreadable } : {}),
+    };
+  });
 
-  let aiSkipReason = typeof navigator !== 'undefined' && !navigator.onLine ? 'device is offline' : '';
-  if (typeof navigator !== 'undefined' && navigator.onLine) {
-    input.onProgress?.('Checking the bill with AI…', 0.92);
-    const aiResult = await requestAiPurchaseExtraction({
-      ...(input.imageDataUrl || input.previewUrl ? { imageDataUrl: input.imageDataUrl || input.previewUrl } : {}),
-      ...(rawText ? { rawText } : {}),
-      fileName: input.fileName,
-    });
-    aiSkipReason = aiResult.reason || '';
-    const ai = aiResult.data;
-    if (ai) {
-      const aiItems: PurchaseItem[] = (ai.items || []).map((item, idx) => {
-        const qty = item.qty || 1;
-        return {
-          id: makeItemId(idx),
-          name: item.name,
-          qty,
-          unit: normalizePackUnit(item.name, qty, item.unit || 'pcs'),
-          rate: item.rate || 0,
-          amount: item.amount || 0,
-        };
-      });
-      // The OCR'd printed summary wins (it also has item count / qty); the
-      // AI's reading of the printed total is the fallback.
-      const aiPrinted: PrintedBillSummary | null = ai.totalAmount && ai.totalAmount > 0
-        ? {
-          total: round2(ai.totalAmount),
-          ...(ai.printedItemCount ? { itemCount: ai.printedItemCount } : {}),
-          ...(ai.printedQty ? { qtyTotal: ai.printedQty } : {}),
-          source: 'ai',
-        }
-        : null;
-      const printed: PrintedBillSummary | null = heuristic.printed
-        ? {
-          ...heuristic.printed,
-          ...(!heuristic.printed.itemCount && aiPrinted?.itemCount ? { itemCount: aiPrinted.itemCount } : {}),
-          ...(!heuristic.printed.qtyTotal && aiPrinted?.qtyTotal ? { qtyTotal: aiPrinted.qtyTotal } : {}),
-        }
-        : aiPrinted;
-      const paymentMethod = heuristic.paymentMethod || ai.paymentMethod;
-      const items = reconcilePurchaseItems(aiItems.length ? aiItems : heuristic.items, printed?.total ?? 0).items;
-      const check = verifyAgainstPrinted(items, printed);
-      return {
-        shopName: cleanShopName(ai.shopName || '') || heuristic.shopName,
-        billNumber: ai.billNumber || heuristic.billNumber,
-        purchaseDate: ai.purchaseDate ? normalizeBillDate(ai.purchaseDate) : heuristic.purchaseDate,
-        totalAmount: printed?.total ?? 0,
-        printed,
-        ...(paymentMethod ? { paymentMethod } : {}),
-        items,
-        sourceLabel: `${input.aiLabelPrefix} (${ai.provider || 'NVIDIA NIM'})`,
-        billFileName: input.fileName,
-        ...(input.previewUrl ? { billPreviewUrl: input.previewUrl } : {}),
-        ...(rawText ? { extractedText: rawText } : {}),
-        warnings: extractionWarnings(ai.shopName || heuristic.shopName, items, ai.purchaseDate || heuristic.purchaseDate, check.reasons, rawText),
-      };
+  const printed: PrintedBillSummary | null = ai.bill_total !== null && ai.bill_total !== undefined && ai.bill_total > 0
+    ? {
+      total: round2(ai.bill_total),
+      ...(ai.item_count !== null && ai.item_count !== undefined ? { itemCount: ai.item_count } : {}),
+      ...(ai.total_qty !== null && ai.total_qty !== undefined ? { qtyTotal: ai.total_qty } : {}),
+      ...(ai.round_off !== null && ai.round_off !== undefined ? { roundOff: ai.round_off } : { roundOff: null }),
+      source: 'ai',
     }
-  }
+    : null;
 
-  const offlineItems = reconcilePurchaseItems(heuristic.items, heuristic.printed?.total ?? 0).items;
-  const check = verifyAgainstPrinted(offlineItems, heuristic.printed);
+  const check = verifyAgainstPrinted(items, printed);
   return {
-    shopName: heuristic.shopName,
-    billNumber: heuristic.billNumber,
-    purchaseDate: heuristic.purchaseDate,
-    totalAmount: heuristic.printed?.total ?? 0,
-    printed: heuristic.printed,
-    ...(heuristic.paymentMethod ? { paymentMethod: heuristic.paymentMethod } : {}),
-    items: offlineItems,
-    sourceLabel: input.offlineLabel,
-    billFileName: input.fileName,
-    ...(input.previewUrl ? { billPreviewUrl: input.previewUrl } : {}),
-    ...(rawText ? { extractedText: rawText } : {}),
-    warnings: extractionWarnings(heuristic.shopName, offlineItems, heuristic.purchaseDate, [
-      ...check.reasons,
-      ...input.offlineWarnings,
-      ...(aiSkipReason ? [`AI double-check not used (${aiSkipReason}) — results are from offline OCR only, so review every row.`] : []),
-    ], rawText),
+    shopName: ai.shop_name ? cleanShopName(ai.shop_name) : '',
+    billNumber: ai.bill_no || '',
+    purchaseDate: ai.date ? normalizeBillDate(ai.date) : '',
+    totalAmount: printed?.total ?? 0,
+    printed,
+    ...(ai.payment_mode ? { paymentMethod: ai.payment_mode } : {}),
+    items,
+    sourceLabel: `Vision AI (${ai.provider || 'NVIDIA NIM'})`,
+    billFileName: fileName,
+    ...(previewUrl ? { billPreviewUrl: previewUrl } : {}),
+    warnings: extractionWarnings(ai.shop_name || '', items, ai.date || '', check.reasons),
   };
 }
 
@@ -1307,74 +1355,67 @@ export async function extractPurchaseFromFile(
     return mapSpreadsheetRecordsToPurchase(records, file.name);
   }
 
-  // 2. OCR locally first, then let online vision compare the image with the OCR transcript.
+  // 2. Photo bill → send directly to Vision AI (no Tesseract OCR, no silent fallback).
   if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(lower)) {
     const sourceCanvas = await loadImageToCanvas(file);
-    onProgress?.('Finding the bill in the photo…', 0.03);
+    onProgress?.('Preparing bill image…', 0.15);
     const billCanvas = cropToBillPaper(sourceCanvas);
     const previewUrl = await compressCanvasToJpeg(billCanvas, 1800, 0.88);
-    // Tall receipts keep more detail for the AI when sent taller than wide.
-    const aiImageUrl = billCanvas.height > billCanvas.width * 1.6
-      ? await compressCanvasToJpeg(billCanvas, 1200, 0.9)
-      : previewUrl;
+    const aiImageUrl = await compressForVisionApi(billCanvas);
 
-    let ocrLines: string[] = [];
-    let ocrWarning = '';
-    try {
-      ocrLines = await runOfflineBillOcr(billCanvas, onProgress);
-    } catch (err) {
-      ocrWarning = err instanceof Error ? err.message : 'Offline OCR failed on this image.';
-    }
-
-    return finalizeBillWithOptionalAi({
-      fileName: file.name,
-      lines: ocrLines,
-      previewUrl,
+    onProgress?.('Reading bill with Vision AI…', 0.45);
+    const aiResult = await requestAiPurchaseExtraction({
       imageDataUrl: aiImageUrl,
-      offlineLabel: ocrLines.length ? 'Offline OCR (Enhanced Contrast)' : 'Bill photo attached',
-      aiLabelPrefix: ocrLines.length ? 'Offline OCR + AI' : 'AI Bill Vision',
-      offlineWarnings: [
-        ocrWarning || (ocrLines.length
-          ? 'Text extracted from bill photo offline — verify shop, amount & products.'
-          : 'Could not detect clear printed text in this photo — enter shop, amount & products beside the preview.'),
-      ],
-      onProgress,
+      fileName: file.name,
     });
+    if (!aiResult.data) {
+      const err = new Error(aiResult.reason || 'Vision AI failed to read this bill image.') as Error & { previewUrl?: string };
+      err.previewUrl = previewUrl;
+      throw err;
+    }
+    return mapVisionResponseToPurchase(aiResult.data, file.name, previewUrl);
   }
 
-  // 3. PDF bill (text PDF or scanned image-only PDF with offline OCR!)
+  // 3. PDF bill: scanned pages go directly to Vision AI; selectable-text PDFs use structured PDF text.
   if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
     onProgress?.('Reading PDF bill…', 0.2);
     const { lines, fallbackCanvases, fallbackImageUrl, pageCount } = await extractPdfLinesAndFallbackCanvas(file);
-    let workingLines = lines;
-    let usedOfflineOcr = false;
 
-    for (const page of fallbackCanvases) {
-      try {
-        onProgress?.(`Reading scanned PDF page ${page.pageNum}…`, 0.35);
-        const ocrLines = await runOfflineBillOcr(page.canvas, onProgress);
-        if (ocrLines.length) {
-          workingLines = [...workingLines, `--- Page ${page.pageNum} ---`, ...ocrLines];
-          usedOfflineOcr = true;
-        }
-      } catch {
-        // Keep text extracted from the PDF and continue with its remaining pages.
+    if (fallbackCanvases.length && fallbackImageUrl) {
+      onProgress?.('Reading scanned PDF page with Vision AI…', 0.5);
+      const aiImageUrl = await compressForVisionApi(fallbackCanvases[0].canvas);
+      const aiResult = await requestAiPurchaseExtraction({
+        imageDataUrl: aiImageUrl,
+        fileName: file.name,
+      });
+      if (!aiResult.data) {
+        const err = new Error(aiResult.reason || 'Vision AI failed to read this scanned PDF.') as Error & { previewUrl?: string };
+        err.previewUrl = fallbackImageUrl;
+        throw err;
       }
+      const mapped = mapVisionResponseToPurchase(aiResult.data, file.name, fallbackImageUrl);
+      if (pageCount > 1) {
+        mapped.warnings.push(`This PDF has ${pageCount} pages; only the first scanned page was sent to Vision AI.`);
+      }
+      return mapped;
     }
 
-    return finalizeBillWithOptionalAi({
-      fileName: file.name,
-      lines: workingLines,
-      previewUrl: fallbackImageUrl || undefined,
-      imageDataUrl: fallbackImageUrl || undefined,
-      offlineLabel: usedOfflineOcr ? 'Offline Scanned PDF OCR' : (workingLines.length ? 'Offline PDF Text Parser' : 'Scanned PDF attached'),
-      aiLabelPrefix: usedOfflineOcr ? 'Scanned PDF OCR + AI' : 'PDF + AI Extraction',
-      offlineWarnings: [
-        'Review the extracted bill text below or add product rows before saving.',
-        ...(pageCount > 6 ? [`This PDF has ${pageCount} pages; only the first 6 were read. Upload the remaining pages separately.`] : []),
-      ],
-      onProgress,
-    });
+    const heuristic = parsePurchaseTextHeuristic(lines, file.name);
+    const offlineItems = reconcilePurchaseItems(heuristic.items, heuristic.printed?.total ?? 0).items;
+    const check = verifyAgainstPrinted(offlineItems, heuristic.printed);
+    return {
+      shopName: heuristic.shopName,
+      billNumber: heuristic.billNumber,
+      purchaseDate: heuristic.purchaseDate,
+      totalAmount: heuristic.printed?.total ?? 0,
+      printed: heuristic.printed,
+      ...(heuristic.paymentMethod ? { paymentMethod: heuristic.paymentMethod } : {}),
+      items: offlineItems,
+      sourceLabel: 'PDF Text Parser',
+      billFileName: file.name,
+      extractedText: lines.join('\n'),
+      warnings: extractionWarnings(heuristic.shopName, offlineItems, heuristic.purchaseDate, check.reasons, lines.join('\n')),
+    };
   }
 
   throw new Error('Upload a supplier bill Photo (JPG/PNG), PDF, Excel (.xlsx), or CSV file.');

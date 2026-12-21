@@ -70,6 +70,9 @@ export function PurchasesPanel({
   const [extractProgress, setExtractProgress] = React.useState('');
   const [extractionNote, setExtractionNote] = React.useState<string | null>(null);
   const [extractionWarnings, setExtractionWarnings] = React.useState<string[]>([]);
+  const [extractionError, setExtractionError] = React.useState<string | null>(null);
+  const [lastBillFile, setLastBillFile] = React.useState<File | null>(null);
+  const [confirmOverride, setConfirmOverride] = React.useState(false);
   const [extractedRawText, setExtractedRawText] = React.useState('');
   const [showRawText, setShowRawText] = React.useState(false);
 
@@ -238,6 +241,9 @@ export function PurchasesPanel({
     setBillPreviewUrl('');
     setExtractionNote(null);
     setExtractionWarnings([]);
+    setExtractionError(null);
+    setConfirmOverride(false);
+    setLastBillFile(file);
     setExtractedRawText('');
     setShowRawText(false);
     setMethodTab('upload');
@@ -276,7 +282,11 @@ export function PurchasesPanel({
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not read purchase bill.';
-      onNotify('error', 'Bill extraction failed', message);
+      const errWithPreview = error as Error & { previewUrl?: string };
+      if (errWithPreview.previewUrl) setBillPreviewUrl(errWithPreview.previewUrl);
+      setBillFileName(file.name);
+      setExtractionError(message);
+      onNotify('error', 'Vision AI scan failed', message);
     } finally {
       setExtracting(false);
       setExtractProgress('');
@@ -285,13 +295,33 @@ export function PurchasesPanel({
   };
 
   const updateItemRow = (id: string, patch: Partial<PurchaseItem>, recalcFrom?: 'qtyRate' | 'amount') => {
+    setConfirmOverride(false);
     setItems((prev) => prev.map((row) => {
       if (row.id !== id) return row;
-      const next = { ...row, ...patch };
-      if (recalcFrom === 'qtyRate') {
+      const nextUnreadable = row.unreadable ? { ...row.unreadable } : undefined;
+      if (nextUnreadable) {
+        if (patch.name !== undefined) delete nextUnreadable.name;
+        if (patch.qty !== undefined) delete nextUnreadable.qty;
+        if (patch.rate !== undefined) delete nextUnreadable.rate;
+        if (patch.amount !== undefined) delete nextUnreadable.amount;
+      }
+      const next: PurchaseItem = {
+        ...row,
+        ...patch,
+        unreadable: nextUnreadable && Object.keys(nextUnreadable).length ? nextUnreadable : undefined,
+      };
+      if (recalcFrom === 'qtyRate' && !next.unreadable?.qty && !next.unreadable?.rate) {
         next.amount = roundMoney((Number(next.qty) || 0) * (Number(next.rate) || 0));
-      } else if (recalcFrom === 'amount' && (Number(next.qty) || 0) > 0) {
+        if (next.unreadable) {
+          delete next.unreadable.amount;
+          if (!Object.keys(next.unreadable).length) next.unreadable = undefined;
+        }
+      } else if (recalcFrom === 'amount' && (Number(next.qty) || 0) > 0 && !next.unreadable?.qty && !next.unreadable?.amount) {
         next.rate = roundMoney((Number(next.amount) || 0) / Number(next.qty));
+        if (next.unreadable) {
+          delete next.unreadable.rate;
+          if (!Object.keys(next.unreadable).length) next.unreadable = undefined;
+        }
       }
       if (patch.name !== undefined) {
         const match = products.find((p) => p.name.trim().toLowerCase() === patch.name!.trim().toLowerCase());
@@ -335,13 +365,13 @@ export function PurchasesPanel({
       return;
     }
 
-    if (entryMethod === 'upload' && verification.status !== 'pass') {
-      const ok = window.confirm(
-        `${verification.status === 'fail' ? 'These rows do not match the bill:' : 'This bill could not be verified:'}\n\n`
-        + `${verification.reasons.map((r) => `• ${r}`).join('\n')}\n\n`
-        + 'Saving now will put wrong quantities and costs into stock. Save anyway?',
+    if (entryMethod === 'upload' && verification.status !== 'pass' && !confirmOverride) {
+      onNotify(
+        'error',
+        'Fix failed checks before saving',
+        verification.reasons[0] || 'Correct highlighted rows or tick the confirmation box to override.',
       );
-      if (!ok) return;
+      return;
     }
 
     setSaving(true);
@@ -571,6 +601,42 @@ export function PurchasesPanel({
                 {extractedRawText}
               </pre>
             )}
+            {extractionError && (
+              <div role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-800">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertCircle size={16} className="mt-0.5 flex-shrink-0 text-rose-600" />
+                    <div className="min-w-0">
+                      <b className="block text-rose-900">Vision AI scan failed — no automatic OCR fallback was used</b>
+                      <p className="mt-0.5 break-words text-rose-700">{extractionError}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-shrink-0 items-center gap-2">
+                    {lastBillFile && (
+                      <button
+                        type="button"
+                        disabled={extracting}
+                        onClick={() => void handleBillFile(lastBillFile)}
+                        className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        Retry
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExtractionError(null);
+                        setEntryMethod('manual');
+                        setMethodTab('manual');
+                      }}
+                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+                    >
+                      Enter manually
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {extractionWarnings.length > 0 && (
               <ul className="mt-2 space-y-1 text-xs text-amber-800">
                 {extractionWarnings.map((warn, idx) => <li key={idx}>• {warn}</li>)}
@@ -681,13 +747,13 @@ export function PurchasesPanel({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {items.map((row, idx) => {
-                      const mathOff = row.name.trim() && Number(row.amount) > 0 && Number(row.rate) > 0
-                        && Math.abs(Number(row.qty) * Number(row.rate) - Number(row.amount)) > Math.max(0.05, Number(row.amount) * 0.005);
+                      const rowErrs = verification.rowErrors[row.id] || [];
+                      const mathOff = rowErrs.length > 0;
                       return (
+                      <React.Fragment key={row.id}>
                       <tr
-                        key={row.id}
-                        className={`transition-colors ${mathOff ? 'bg-rose-50 hover:bg-rose-100/70' : 'hover:bg-blue-50/30'}`}
-                        title={mathOff ? `Check this row: ${row.qty} × ${row.rate} = ${roundMoney(Number(row.qty) * Number(row.rate))}, not ${row.amount}` : undefined}
+                        className={`transition-colors ${mathOff ? 'bg-rose-50/90 hover:bg-rose-100/70' : 'hover:bg-blue-50/30'}`}
+                        title={mathOff ? rowErrs.join(' ') : undefined}
                       >
                         <td className="px-2.5 py-1.5 text-center font-semibold text-slate-400 tabular-nums">
                           {idx + 1}
@@ -696,10 +762,10 @@ export function PurchasesPanel({
                           <input
                             list="olaibooks-catalog-products"
                             aria-label={`Product ${idx + 1} name`}
-                            value={row.name}
+                            value={row.unreadable?.name ? '' : row.name}
                             onChange={(e) => updateItemRow(row.id, { name: e.target.value })}
-                            placeholder="Item / ingredient name"
-                            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
+                            placeholder={row.unreadable?.name ? 'Unreadable — type name' : 'Item / ingredient name'}
+                            className={`h-8 w-full rounded-md border bg-white px-2 text-xs font-medium text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none ${row.unreadable?.name ? 'border-rose-400 placeholder:text-rose-500' : 'border-slate-200'}`}
                           />
                         </td>
                         <td className="px-1.5 py-1.5">
@@ -708,9 +774,10 @@ export function PurchasesPanel({
                             aria-label={`Product ${idx + 1} quantity`}
                             min="0.001"
                             step="any"
-                            value={row.qty}
+                            value={row.unreadable?.qty ? '' : row.qty}
+                            placeholder={row.unreadable?.qty ? '?' : undefined}
                             onChange={(e) => updateItemRow(row.id, { qty: Number(e.target.value) || 0 }, 'qtyRate')}
-                            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-right text-xs font-medium text-slate-900 tabular-nums focus:border-[var(--brand-blue)] focus:outline-none"
+                            className={`h-8 w-full rounded-md border bg-white px-2 text-right text-xs font-medium text-slate-900 tabular-nums focus:border-[var(--brand-blue)] focus:outline-none ${row.unreadable?.qty ? 'border-rose-400 placeholder:text-rose-500' : 'border-slate-200'}`}
                           />
                         </td>
                         <td className="px-1.5 py-1.5">
@@ -730,9 +797,10 @@ export function PurchasesPanel({
                             aria-label={`Product ${idx + 1} rate`}
                             min="0"
                             step="any"
-                            value={row.rate}
+                            value={row.unreadable?.rate ? '' : row.rate}
+                            placeholder={row.unreadable?.rate ? '?' : undefined}
                             onChange={(e) => updateItemRow(row.id, { rate: Number(e.target.value) || 0 }, 'qtyRate')}
-                            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-right text-xs font-medium text-slate-900 tabular-nums focus:border-[var(--brand-blue)] focus:outline-none"
+                            className={`h-8 w-full rounded-md border bg-white px-2 text-right text-xs font-medium text-slate-900 tabular-nums focus:border-[var(--brand-blue)] focus:outline-none ${row.unreadable?.rate ? 'border-rose-400 placeholder:text-rose-500' : 'border-slate-200'}`}
                           />
                         </td>
                         <td className="px-1.5 py-1.5">
@@ -741,16 +809,17 @@ export function PurchasesPanel({
                             aria-label={`Product ${idx + 1} amount`}
                             min="0"
                             step="any"
-                            value={row.amount}
+                            value={row.unreadable?.amount ? '' : row.amount}
+                            placeholder={row.unreadable?.amount ? '?' : undefined}
                             onChange={(e) => updateItemRow(row.id, { amount: Number(e.target.value) || 0 }, 'amount')}
-                            className="h-8 w-full rounded-md border border-slate-200 bg-slate-50/70 px-2 text-right text-xs font-bold text-slate-900 tabular-nums focus:border-[var(--brand-blue)] focus:bg-white focus:outline-none"
+                            className={`h-8 w-full rounded-md border px-2 text-right text-xs font-bold text-slate-900 tabular-nums focus:border-[var(--brand-blue)] focus:bg-white focus:outline-none ${row.unreadable?.amount ? 'border-rose-400 bg-white placeholder:text-rose-500' : 'border-slate-200 bg-slate-50/70'}`}
                           />
                         </td>
                         <td className="px-1.5 py-1.5 text-center">
                           <button
                             type="button"
                             disabled={items.length <= 1}
-                            onClick={() => setItems((prev) => prev.filter((item) => item.id !== row.id))}
+                            onClick={() => { setConfirmOverride(false); setItems((prev) => prev.filter((item) => item.id !== row.id)); }}
                             aria-label={`Remove product ${idx + 1}`}
                             className="inline-grid h-8 w-8 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-35"
                           >
@@ -758,6 +827,15 @@ export function PurchasesPanel({
                           </button>
                         </td>
                       </tr>
+                      {mathOff && (
+                        <tr className="bg-rose-50/90">
+                          <td />
+                          <td colSpan={6} className="px-2 pb-1.5 pt-0 text-[11px] font-semibold text-rose-700">
+                            <span className="inline-flex items-center gap-1"><AlertCircle size={12} /> {rowErrs.join(' · ')}</span>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                       );
                     })}
                   </tbody>
@@ -777,20 +855,35 @@ export function PurchasesPanel({
                       <td />
                     </tr>
                     {referenceSummary && referenceSummary.total > 0 && (() => {
-                      const diff = roundMoney(referenceSummary.total - itemsSum);
-                      const ok = Math.abs(diff) < 0.01;
+                      const roundOff = roundMoney(Number(referenceSummary.roundOff ?? 0) || 0);
+                      const computed = roundMoney(itemsSum + roundOff);
+                      const diff = roundMoney(referenceSummary.total - computed);
+                      const ok = verification.status === 'pass';
                       return (
-                        <tr className={`text-[11px] font-bold ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                          <td colSpan={5} className="px-2 py-2 text-right uppercase tracking-wide">
-                            {ok
-                              ? 'Matches printed bill total'
-                              : diff > 0
-                                ? `Short of printed total ${money(referenceSummary.total)} — a row may be missing`
-                                : `More than printed total ${money(referenceSummary.total)} — check for an extra or misread row`}
-                          </td>
-                          <td className="px-2.5 py-2 text-right font-extrabold tabular-nums">{ok ? '₹0.00' : `${diff > 0 ? '−' : '+'}${money(Math.abs(diff))}`}</td>
-                          <td />
-                        </tr>
+                        <>
+                          {roundOff !== 0 && (
+                            <tr className="border-t border-slate-100 bg-slate-50/60 text-[11px] font-semibold text-slate-600">
+                              <td colSpan={5} className="px-2 py-1.5 text-right uppercase tracking-wide">Round-off</td>
+                              <td className="px-2.5 py-1.5 text-right tabular-nums">{roundOff >= 0 ? '+' : ''}{money(roundOff)}</td>
+                              <td />
+                            </tr>
+                          )}
+                          <tr className={`text-[11px] font-bold ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                            <td colSpan={5} className="px-2 py-2 text-right uppercase tracking-wide">
+                              {ok
+                                ? 'All checks passed (qty × rate, count, qty & total + round-off)'
+                                : diff > 0.05
+                                  ? `Short of printed total ${money(referenceSummary.total)} — a row may be missing`
+                                  : diff < -0.05
+                                    ? `More than printed total ${money(referenceSummary.total)} — check for an extra or misread row`
+                                    : `${verification.reasons.length} check${verification.reasons.length === 1 ? '' : 's'} need review`}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-extrabold tabular-nums">
+                              {Math.abs(diff) <= 0.05 ? '₹0.00' : `${diff > 0 ? '−' : '+'}${money(Math.abs(diff))}`}
+                            </td>
+                            <td />
+                          </tr>
+                        </>
                       );
                     })()}
                   </tfoot>
@@ -846,6 +939,31 @@ export function PurchasesPanel({
               </label>
             </div>
 
+            {entryMethod === 'upload' && verification.status !== 'pass' && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-800 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-rose-600" />
+                  <div className="min-w-0">
+                    <b className="block text-rose-900">
+                      {verification.status === 'fail' ? 'Saving blocked: some checks failed' : 'Bill total not verified'}
+                    </b>
+                    <ul className="mt-1 space-y-0.5">
+                      {verification.reasons.map((reason, idx) => <li key={idx}>• {reason}</li>)}
+                    </ul>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 border-t border-rose-200/80 pt-2 font-semibold text-rose-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmOverride}
+                    onChange={(e) => setConfirmOverride(e.target.checked)}
+                    className="h-4 w-4 rounded border-rose-300 accent-rose-600"
+                  />
+                  <span>I have checked the bill and confirm these values are correct</span>
+                </label>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
@@ -867,8 +985,8 @@ export function PurchasesPanel({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || extracting}
-                  className="pos-primary-action"
+                  disabled={saving || extracting || (entryMethod === 'upload' && verification.status !== 'pass' && !confirmOverride)}
+                  className="pos-primary-action disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
                   <span>{saving ? 'Saving…' : 'Save Purchase'}</span>

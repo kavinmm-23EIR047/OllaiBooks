@@ -1,0 +1,130 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+export const dynamic = 'force-dynamic';
+
+function cleanEnv(value?: string): string {
+  return (value || '').trim().replace(/^['"]|['"]$/g, '');
+}
+
+function getNimConfig() {
+  const apiKey = cleanEnv(process.env.NVIDIA_NIM_API_KEY) || cleanEnv(process.env.NVIDIA_API_KEY);
+  const baseUrl = (cleanEnv(process.env.NVIDIA_NIM_BASE_URL) || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, '');
+  const chatEnv = cleanEnv(process.env.NVIDIA_CHAT_MODEL);
+  const models = Array.from(
+    new Set(
+      [
+        chatEnv && !/translate|embed|tts|asr/i.test(chatEnv) ? chatEnv : '',
+        'nvidia/nemotron-3.5-lightning-30b-a3b',
+        'nvidia/nemotron-3.5-bolt-e4b',
+      ].filter(Boolean),
+    ),
+  );
+  return {
+    apiKey,
+    baseUrl,
+    models,
+    configured: Boolean(apiKey && apiKey.length > 5 && apiKey !== 'replace-with-your-own-key'),
+  };
+}
+
+const SYSTEM_PROMPT = [
+  'You are the OlaiBooks AI Copilot, a concise and helpful assistant for Indian retail and shop owners using OlaiBooks Offline POS.',
+  'Help with GST billing questions, invoice calculations (CGST/SGST/IGST), stock management tips, and using OlaiBooks features.',
+  'Keep answers brief, clear, and practical. If a question asks for live shop data you cannot see, say so honestly instead of inventing numbers.',
+].join('\n');
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = (await request.json().catch(() => ({}))) as {
+      question?: unknown;
+      history?: Array<{ role?: string; text?: string }>;
+    };
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) {
+      return NextResponse.json({ message: 'Please enter a question.' }, { status: 400 });
+    }
+
+    const nim = getNimConfig();
+    if (!nim.configured) {
+      return NextResponse.json(
+        { message: 'AI assistant key (NVIDIA_NIM_API_KEY) is not configured on the server.' },
+        { status: 503 },
+      );
+    }
+
+    const historyMessages = Array.isArray(body.history)
+      ? body.history
+          .slice(-8)
+          .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+          .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.text!.trim().slice(0, 1500) }))
+      : [];
+
+    const messages = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      ...historyMessages,
+      { role: 'user', content: question.slice(0, 2000) },
+    ];
+
+    let lastError = 'AI assistant could not respond.';
+    for (const model of nim.models) {
+      try {
+        const send = async (payload: Record<string, unknown>) => {
+          const res = await fetch(`${nim.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${nim.apiKey}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(25000),
+          });
+          return { res, text: await res.text() };
+        };
+
+        const bodyPayload: Record<string, unknown> = {
+          model,
+          messages,
+          temperature: 0.2,
+          max_tokens: 700,
+          stream: false,
+          chat_template_kwargs: { enable_thinking: false },
+        };
+        let { res, text } = await send(bodyPayload);
+        if (res.status === 400) {
+          delete bodyPayload.chat_template_kwargs;
+          ({ res, text } = await send(bodyPayload));
+        }
+
+        if (!res.ok) {
+          lastError = `HTTP ${res.status}`;
+          try {
+            const errJson = JSON.parse(text) as { error?: { message?: string }; detail?: string };
+            lastError = errJson.error?.message || errJson.detail || lastError;
+          } catch {
+            // keep HTTP status message
+          }
+          continue;
+        }
+
+        const data = JSON.parse(text) as {
+          choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null } }>;
+        };
+        const answer = (data.choices?.[0]?.message?.content || '').trim();
+        if (answer) {
+          return NextResponse.json({ answer, model });
+        }
+        lastError = 'Model returned an empty reply.';
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Request failed.';
+      }
+    }
+
+    return NextResponse.json({ message: lastError }, { status: 502 });
+  } catch (err) {
+    return NextResponse.json(
+      { message: err instanceof Error ? err.message : 'AI assistant error.' },
+      { status: 500 },
+    );
+  }
+}
