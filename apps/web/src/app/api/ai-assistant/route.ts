@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { calendarDate, formatInr, offsetCalendarDate } from '@/lib/ai-billing-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +50,47 @@ function stripMarkdownNoise(raw: string): string {
     .trim();
 }
 
+type DailyTotal = { date?: unknown; bills?: unknown; billed?: unknown; received?: unknown; outstanding?: unknown };
+
+function questionDate(question: string, asOfDate: string): string | null {
+  const lower = question.toLowerCase();
+  if (/\b(yesterday|previous day)\b/.test(lower)) return offsetCalendarDate(asOfDate, -1);
+  if (/\b(today|today's|todays)\b/.test(lower)) return asOfDate;
+
+  const months: Record<string, string> = {
+    jan: '01', january: '01', feb: '02', february: '02', mar: '03', march: '03',
+    apr: '04', april: '04', may: '05', jun: '06', june: '06', jul: '07', july: '07',
+    aug: '08', august: '08', sep: '09', sept: '09', september: '09', oct: '10',
+    october: '10', nov: '11', november: '11', dec: '12', december: '12',
+  };
+  const named = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})(?:\s+(\d{4}))?\b/);
+  if (named && months[named[2]]) {
+    const day = named[1].padStart(2, '0');
+    const year = named[3] || asOfDate.slice(0, 4);
+    return calendarDate(`${year}-${months[named[2]]}-${day}`);
+  }
+  const numeric = lower.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
+  if (numeric) {
+    const year = numeric[3] ? (numeric[3].length === 2 ? `20${numeric[3]}` : numeric[3]) : asOfDate.slice(0, 4);
+    return calendarDate(`${numeric[1].padStart(2, '0')}/${numeric[2].padStart(2, '0')}/${year}`);
+  }
+  return null;
+}
+
+function deterministicBillingAnswer(question: string, businessContext: unknown): string | null {
+  if (!businessContext || typeof businessContext !== 'object') return null;
+  if (!/\b(bill|billed|billing|sale|sales|revenue|amount|turnover)\b/i.test(question)) return null;
+  const snapshot = businessContext as { asOfDate?: unknown; salesSummary?: { dailyBillingTotals?: DailyTotal[] } };
+  const asOfDate = calendarDate(snapshot.asOfDate) || new Date().toISOString().slice(0, 10);
+  const date = questionDate(question, asOfDate);
+  if (!date) return null;
+  const row = (snapshot.salesSummary?.dailyBillingTotals || []).find((item) => calendarDate(item.date) === date);
+  const billed = Number(row?.billed || 0);
+  const bills = Number(row?.bills || 0);
+  const label = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return `Billed amount for ${label} was ${formatInr(billed)} across ${bills} bill${bills === 1 ? '' : 's'}. This total is reconciled directly from the sales register.`;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
@@ -59,6 +101,11 @@ export async function POST(request: NextRequest) {
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question) {
       return NextResponse.json({ message: 'Please enter a question.' }, { status: 400 });
+    }
+
+    const deterministicAnswer = deterministicBillingAnswer(question, body.businessContext);
+    if (deterministicAnswer) {
+      return NextResponse.json({ answer: deterministicAnswer, provider: 'Sales register reconciliation' });
     }
 
     const nim = getNimConfig();

@@ -27,6 +27,7 @@ import { StockMovementModal } from './modals/stock-movement';
 import { DeleteProductModal } from './modals/delete-product';
 import { OrderDetailsModal } from './modals/order-details';
 import { CollectBalanceModal } from './modals/collect-balance';
+import { buildDailyBillingTotals, calendarDate, isFinancialSale, saleBalance } from '@/lib/ai-billing-context';
 
 import * as React from 'react';
 import dynamic from 'next/dynamic';
@@ -66,16 +67,21 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
   const aiBusinessContext = React.useMemo(() => {
     if (!aiChatOpen) return undefined;
-    const today = new Date().toLocaleDateString('en-CA');
+    // Sales are stored as ISO timestamps. Keep the AI snapshot on the same
+    // YYYY-MM-DD calendar used by the sales register instead of relying on a
+    // browser's locale implementation of toLocaleDateString('en-CA').
+    const today = new Date().toISOString().slice(0, 10);
     const monthPrefix = today.slice(0, 7);
-    const salesList = pos.sales || [];
+    const salesList = (pos.sales || []).filter(isFinancialSale);
     const productsList = pos.products || [];
     const purchasesList = pos.purchases || [];
     const webOrders = pos.websiteOrders || [];
     const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
-    const todaySales = salesList.filter((s) => String(s.date || '').slice(0, 10) === today);
-    const monthSales = salesList.filter((s) => String(s.date || '').slice(0, 7) === monthPrefix);
+    const datedSales = salesList.map((sale) => ({ sale, date: calendarDate(sale.date) }));
+    const todaySales = datedSales.filter(({ date }) => date === today).map(({ sale }) => sale);
+    const monthSales = datedSales.filter(({ date }) => date.slice(0, 7) === monthPrefix).map(({ sale }) => sale);
+    const dailyBillingTotals = buildDailyBillingTotals(salesList);
     const totalRevenue = round2(salesList.reduce((acc, s) => acc + (Number(s.total) || 0), 0));
     const todayRevenue = round2(todaySales.reduce((acc, s) => acc + (Number(s.total) || 0), 0));
     const monthRevenue = round2(monthSales.reduce((acc, s) => acc + (Number(s.total) || 0), 0));
@@ -83,18 +89,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const paymentTotals: Record<string, number> = {};
     for (const s of salesList) {
       const mode = String(s.method || 'Other');
-      paymentTotals[mode] = round2((paymentTotals[mode] || 0) + (Number(s.total) || 0));
+      paymentTotals[mode] = round2((paymentTotals[mode] || 0) + (Number(s.paid) || 0));
     }
 
     const unpaidBills = salesList
-      .filter((s) => Number(s.balanceDue) > 0)
+      .filter((s) => saleBalance(s) > 0)
       .slice(0, 15)
       .map((s) => ({
         number: s.number,
-        date: String(s.date || '').slice(0, 10),
+        date: calendarDate(s.date),
         customer: s.customer || 'Walk-in',
         total: round2(Number(s.total) || 0),
-        balanceDue: round2(Number(s.balanceDue) || 0),
+        balanceDue: saleBalance(s),
       }));
 
     const itemTotals = new Map<string, { name: string; qty: number; revenue: number }>();
@@ -144,17 +150,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         thisMonthRevenue: monthRevenue,
         averageBillAllTime: salesList.length ? round2(totalRevenue / salesList.length) : 0,
         paymentTotals,
+        dailyBillingTotals,
       },
       unpaidBills,
       topSellingProducts: topProducts,
       topCustomers: Array.from(customerTotals.values()).sort((a, b) => b.totalSpent - a.totalSpent).slice(0, 15),
       recentBills: salesList.slice(0, 25).map((s) => ({
         number: s.number,
-        date: String(s.date || '').slice(0, 10),
+        date: calendarDate(s.date),
         customer: s.customer || 'Walk-in',
         total: round2(Number(s.total) || 0),
         payment: s.method,
-        balanceDue: round2(Number(s.balanceDue) || 0),
+        balanceDue: saleBalance(s),
         itemsCount: (s.items || []).length,
       })),
       products: {
