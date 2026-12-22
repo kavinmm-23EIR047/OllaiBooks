@@ -1210,6 +1210,12 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       seen.add(lower);
       list.push(c);
     }
+    list.sort((a, b) => {
+      const aIsGeneral = a.toLowerCase() === 'general';
+      const bIsGeneral = b.toLowerCase() === 'general';
+      if (aIsGeneral !== bIsGeneral) return aIsGeneral ? -1 : 1;
+      return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+    });
     return ['All items', ...list];
   }, [activeProducts, industry.extraCategories, hiddenCategorySet]);
 
