@@ -1,9 +1,22 @@
 import type { CloudDbStatus } from './native-app';
 
+function getSessionAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const token = sessionStorage.getItem('billpilot_jwt_token');
+    const tenantId = sessionStorage.getItem('billpilot_active_tenant_id');
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (tenantId) headers['x-tenant-id'] = tenantId;
+  } catch {
+    // ignore storage access issues
+  }
+  return headers;
+}
+
 async function postCloudDb<T = any>(body: Record<string, unknown>): Promise<T> {
   const res = await fetch('/api/cloud-db', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getSessionAuthHeaders(),
     body: JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };

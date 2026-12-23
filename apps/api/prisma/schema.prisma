@@ -104,8 +104,23 @@ model Tenant {
   webhookEvents        WebhookEvent[]
   orders               Order[]
   auditLogs            AuditLog[]
+  cloudDatabase        TenantCloudDatabase?
 
   @@map("tenants")
+}
+
+model TenantCloudDatabase {
+  id                       String   @id @default(uuid())
+  tenantId                 String   @unique
+  tenant                   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  connectionStringEncrypted String
+  host                     String
+  database                 String
+  connectedAt              DateTime @default(now())
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@map("tenant_cloud_databases")
 }
 
 model BusinessProfile {

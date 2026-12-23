@@ -140,19 +140,30 @@ function LoginFormContent() {
         const apiBase = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timeoutId = nativeApp && controller ? window.setTimeout(() => controller.abort(), 8000) : null;
+        const doFetch = () => fetch(`${apiBase}/auth/${mode === 'login' ? 'login' : 'register'}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          ...(controller ? { signal: controller.signal } : {}),
+        });
         try {
-          response = await fetch(`${apiBase}/auth/${mode === 'login' ? 'login' : 'register'}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            ...(controller ? { signal: controller.signal } : {}),
-          });
+          try {
+            response = await doFetch();
+          } catch (firstErr) {
+            if (!nativeApp) {
+              // Retry once automatically in case the Render API is waking up from sleep.
+              await new Promise((r) => window.setTimeout(r, 2500));
+              response = await doFetch();
+            } else {
+              throw firstErr;
+            }
+          }
         } finally {
           if (timeoutId !== null) window.clearTimeout(timeoutId);
         }
       } catch {
         if (mode !== 'login') throw new Error('Could not reach the billing API. Connect to the internet and try again.');
-        if (!nativeApp) throw new Error('Can’t reach OlaiBooks right now. Check your internet connection and try again.');
+        if (!nativeApp) throw new Error('Can’t reach OlaiBooks right now. The server may be waking up — wait a few seconds and try again.');
         await completeOfflineLogin();
         return;
       }

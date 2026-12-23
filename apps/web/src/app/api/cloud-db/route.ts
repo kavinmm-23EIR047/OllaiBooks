@@ -242,6 +242,63 @@ function getSavedUrl(request: NextRequest): string | null {
   return decryptUrl(request.cookies.get(COOKIE_NAME)?.value);
 }
 
+function getApiBase(): string {
+  return (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+}
+
+function getAuthHeaders(request: NextRequest): Record<string, string> | null {
+  const auth = request.headers.get('authorization') || '';
+  const tenantId = request.headers.get('x-tenant-id') || '';
+  if (!auth.startsWith('Bearer ') || !tenantId) return null;
+  return {
+    Authorization: auth,
+    'x-tenant-id': tenantId,
+    'x-olaibooks-server': '1',
+    'Content-Type': 'application/json',
+  };
+}
+
+/** Falls back to the account's encrypted Setting Cloud URL stored on the main API. */
+async function resolveConnectionUrl(request: NextRequest): Promise<{ url: string | null; fromAccount: boolean }> {
+  const cookieUrl = getSavedUrl(request);
+  if (cookieUrl) return { url: cookieUrl, fromAccount: false };
+  const apiBase = getApiBase();
+  const headers = getAuthHeaders(request);
+  if (!apiBase || !headers) return { url: null, fromAccount: false };
+  try {
+    const res = await fetch(`${apiBase}/business-profile/cloud-db-config`, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return { url: null, fromAccount: false };
+    const json = (await res.json()) as { configured?: boolean; connectionString?: string };
+    if (json?.configured && typeof json.connectionString === 'string' && parsePgMeta(json.connectionString)) {
+      return { url: json.connectionString, fromAccount: true };
+    }
+  } catch {
+    // ignore transient backend fetch failure
+  }
+  return { url: null, fromAccount: false };
+}
+
+async function syncAccountCloudDb(request: NextRequest, method: 'PUT' | 'DELETE', connectionString?: string): Promise<void> {
+  const apiBase = getApiBase();
+  const headers = getAuthHeaders(request);
+  if (!apiBase || !headers) return;
+  try {
+    await fetch(`${apiBase}/business-profile/cloud-db-config`, {
+      method,
+      headers,
+      ...(method === 'PUT' ? { body: JSON.stringify({ connectionString }) } : {}),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    // keep cookie copy working even if backend is temporarily waking up
+  }
+}
+
 const TABLE_SPECS: Record<string, { cols: string[]; nullCols: string[]; pick: (row: any) => Array<string | number | null> }> = {
   sales: {
     cols: ['bill_no', 'bill_date', 'customer', 'phone', 'total', 'gst', 'paid', 'payment', 'status'],
@@ -285,15 +342,18 @@ export async function POST(request: NextRequest) {
     const action = String(body.action || '');
 
     if (action === 'status') {
-      const saved = getSavedUrl(request);
+      const { url: saved, fromAccount } = await resolveConnectionUrl(request);
       const meta = saved ? parsePgMeta(saved) : null;
       if (!saved || !meta) {
         return NextResponse.json({ ok: true, configured: false });
       }
-      return NextResponse.json({ ok: true, configured: true, host: meta.host, database: meta.database });
+      const res = NextResponse.json({ ok: true, configured: true, host: meta.host, database: meta.database });
+      if (fromAccount) setDbCookie(res, saved);
+      return res;
     }
 
     if (action === 'disconnect') {
+      await syncAccountCloudDb(request, 'DELETE');
       const res = NextResponse.json({ ok: true, configured: false });
       res.cookies.delete(COOKIE_NAME);
       return res;
@@ -317,12 +377,13 @@ export async function POST(request: NextRequest) {
       } finally {
         await pool.end().catch(() => undefined);
       }
+      await syncAccountCloudDb(request, 'PUT', connectionString);
       const res = NextResponse.json({ ok: true, configured: true, host: meta.host, database: meta.database });
       setDbCookie(res, connectionString);
       return res;
     }
 
-    const savedUrl = getSavedUrl(request);
+    const { url: savedUrl, fromAccount: urlFromAccount } = await resolveConnectionUrl(request);
     if (!savedUrl) {
       return NextResponse.json({ ok: false, error: 'Setting Cloud database is not connected.' }, { status: 400 });
     }
@@ -378,7 +439,7 @@ export async function POST(request: NextRequest) {
           }));
         }
 
-        return NextResponse.json({
+        const res = NextResponse.json({
           ok: true,
           data: {
             settings: settings || {},
@@ -391,6 +452,8 @@ export async function POST(request: NextRequest) {
             ...(availableWorkspaces.length ? { availableWorkspaces } : {}),
           },
         });
+        if (urlFromAccount) setDbCookie(res, savedUrl);
+        return res;
       } catch (err) {
         return NextResponse.json(
           { ok: false, error: err instanceof Error ? err.message : 'Could not read from Setting Cloud database.' },
