@@ -3673,10 +3673,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   // Auto-sync changed workspace data (compressed) only when Local + Cloud AND Automatic sync are enabled
   React.useEffect(() => {
     if (!cloudAuto || !online || !ready || loadedTenantId !== activeTenantId) return;
-    if (!sales.length && !products.length && !purchases.length && !inventory.length && !remoteWebsiteOrders.length && !importedWebsiteOrders.length && !deletedWebsiteOrderIds.length) return;
+    if (!sales.length && !products.length && !purchases.length && !inventory.length && !remoteWebsiteOrders.length && !importedWebsiteOrders.length && !deletedWebsiteOrderIds.length && !shop.phone && !shop.address && !shop.logo) return;
     const timer = window.setTimeout(() => { void pushToOwnDatabase(false); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, websiteOrdersRevision, importedWebsiteOrders.length, deletedWebsiteOrderIds.length]);
+  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, websiteOrdersRevision, importedWebsiteOrders.length, deletedWebsiteOrderIds.length, shop, taxEnabled, taxRate]);
 
   const connectOwnDatabase = async () => {
     const api = getCloudDbApi();
