@@ -332,7 +332,8 @@ function registerFileHandlers() {
 let mainWindow;
 let posServer;
 let posUrlPromise;
-const POS_PORT = 32147;
+const DEFAULT_POS_PORT = 32147;
+let posPort = DEFAULT_POS_PORT;
 let updateState = { status: 'idle', currentVersion: app.getVersion() };
 let manualUpdateCheckPending = false;
 let autoUpdaterConfigured = false;
@@ -711,8 +712,22 @@ function verifyPortAvailable(port) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => server.close((error) => error ? reject(error) : resolve(port)));
+    server.listen(port, '127.0.0.1', () => {
+      const address = server.address();
+      const actualPort = address && typeof address === 'object' ? address.port : port;
+      server.close((error) => error ? reject(error) : resolve(actualPort));
+    });
   });
+}
+
+async function findPosPort() {
+  try {
+    return await verifyPortAvailable(DEFAULT_POS_PORT);
+  } catch (error) {
+    if (error?.code !== 'EADDRINUSE') throw error;
+    console.warn(`POS port ${DEFAULT_POS_PORT} is busy; selecting a free local port.`);
+    return verifyPortAvailable(0);
+  }
 }
 
 function waitForServer(url, childProcess, getStderr, timeoutMs = 30000) {
@@ -756,7 +771,7 @@ async function getPosUrl() {
   if (posUrlPromise) return posUrlPromise;
 
   posUrlPromise = (async () => {
-    await verifyPortAvailable(POS_PORT);
+    posPort = await findPosPort();
     const resourceServerPath = path.join(process.resourcesPath, 'pos-server', 'apps', 'web', 'server.js');
     const localServerPath = path.join(__dirname, 'pos-server', 'apps', 'web', 'server.js');
     const serverPath = fs.existsSync(resourceServerPath) ? resourceServerPath : localServerPath;
@@ -766,7 +781,7 @@ async function getPosUrl() {
     let serverStderr = '';
     posServer = utilityProcess.fork(serverPath, [], {
       cwd: path.dirname(serverPath),
-      env: { ...process.env, NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: String(POS_PORT) },
+      env: { ...process.env, NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: String(posPort) },
       stdio: 'pipe',
     });
     posServer.stdout?.on('data', (chunk) => console.log(`[pos-server] ${chunk.toString().trimEnd()}`));
@@ -781,7 +796,7 @@ async function getPosUrl() {
       if (code && app.isReady()) console.error(`Offline POS server exited with code ${code}.`);
     });
 
-    const loginUrl = `http://127.0.0.1:${POS_PORT}/login?next=%2Foffline-pos`;
+    const loginUrl = `http://127.0.0.1:${posPort}/login?next=%2Foffline-pos`;
     await waitForServer(loginUrl, posServer, () => serverStderr);
     return loginUrl;
   })();
@@ -816,7 +831,7 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowedPrefix = app.isPackaged ? `http://127.0.0.1:${POS_PORT}` : (process.env.POS_URL || 'http://localhost:3000');
+    const allowedPrefix = app.isPackaged ? `http://127.0.0.1:${posPort}` : (process.env.POS_URL || 'http://localhost:3000');
     if (!url.startsWith(allowedPrefix) && !url.startsWith('data:text/html')) {
       event.preventDefault();
     }
@@ -841,6 +856,11 @@ function createWindow() {
   getPosUrl().then((targetUrl) => mainWindow && !mainWindow.isDestroyed() && mainWindow.loadURL(targetUrl)).catch((err) => {
     console.error('Could not start the offline POS.', err.message);
     if (!mainWindow) return;
+    const detail = String(err?.message || 'Unknown startup error')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
         <!DOCTYPE html>
         <html>
@@ -850,7 +870,9 @@ function createWindow() {
         <body>
           <div>
             <h1>OlaiBooks</h1>
-            <p>The app could not start. Please reinstall the desktop app.</p>
+            <p>The app could not start.</p>
+            <p style="color:#cbd5e1;font-size:13px;max-width:720px;line-height:1.5">${detail}</p>
+            <p style="color:#94a3b8;font-size:12px">Close OlaiBooks and try again. Your saved bills are not deleted.</p>
           </div>
         </body>
         </html>

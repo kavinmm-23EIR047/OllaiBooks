@@ -111,6 +111,19 @@ for (const item of DESKTOP_UNUSED_PUBLIC) {
 pruneJunkTree(packagedServerDir);
 const after = dirSize(packagedServerDir);
 
+// Fail the build instead of producing an installer that opens the generic
+// "could not start" screen when a required Next.js runtime file is pruned.
+const requiredDesktopFiles = [
+  path.join(packagedServerDir, 'apps', 'web', 'server.js'),
+  path.join(packagedServerDir, 'node_modules', 'next', 'package.json'),
+  path.join(packagedServerDir, 'node_modules', 'next', 'dist', 'compiled', 'watchpack', 'package.json'),
+];
+for (const requiredFile of requiredDesktopFiles) {
+  if (!fs.existsSync(requiredFile)) {
+    throw new Error(`Desktop bundle is missing required runtime file: ${requiredFile}`);
+  }
+}
+
 fs.mkdirSync(path.join(desktopDir, 'node_modules'), { recursive: true });
 
 // In an npm workspace monorepo, runtime dependencies of apps/desktop (such as
