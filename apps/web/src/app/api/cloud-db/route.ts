@@ -195,7 +195,35 @@ function compressJson(value: unknown): { gz: Buffer; rawBytes: number; compresse
 function decompressJson(gz: unknown, fallback: unknown): any {
   if (gz && (Buffer.isBuffer(gz) || gz instanceof Uint8Array) && gz.length > 0) {
     const buf = Buffer.isBuffer(gz) ? gz : Buffer.from(gz);
-    return JSON.parse(zlib.gunzipSync(buf).toString('utf8'));
+    // 1. Standard gzip header (0x1f 0x8b)
+    try {
+      return JSON.parse(zlib.gunzipSync(buf).toString('utf8'));
+    } catch {
+      // fall through
+    }
+    // 2. Zlib deflate header
+    try {
+      return JSON.parse(zlib.inflateSync(buf).toString('utf8'));
+    } catch {
+      // fall through
+    }
+    // 3. Raw deflate
+    try {
+      return JSON.parse(zlib.inflateRawSync(buf).toString('utf8'));
+    } catch {
+      // fall through
+    }
+    // 4. Plain UTF-8 JSON bytes stored in bytea
+    try {
+      const text = buf.toString('utf8').trim();
+      if (text.startsWith('{') || text.startsWith('[')) {
+        return JSON.parse(text);
+      }
+    } catch {
+      // fall through
+    }
+    // 5. Fallback to JSONB column if present, otherwise skip safely
+    return fallback ?? null;
   }
   return fallback ?? null;
 }
