@@ -3577,6 +3577,18 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       if (data.shop) {
         setShop(prev => {
           if (deviceWasEmpty) return { ...prev, ...data.shop };
+          if (webMode) {
+            // In web cloud-only mode, Setting Cloud is the source of truth for shop details.
+            const next = { ...prev } as Record<string, unknown>;
+            let changed = false;
+            for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
+              if (value !== undefined && value !== null && value !== '' && JSON.stringify(next[key]) !== JSON.stringify(value)) {
+                next[key] = value;
+                changed = true;
+              }
+            }
+            return changed ? (next as unknown as Shop) : prev;
+          }
           const mine = prev as Record<string, unknown>;
           let filled: Record<string, unknown> | null = null;
           for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
@@ -3589,8 +3601,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           return filled ? (filled as unknown as Shop) : prev;
         });
       }
-      if (deviceWasEmpty && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
-      if (deviceWasEmpty && typeof data.taxRate === 'number') setTaxRate(data.taxRate);
+      if ((deviceWasEmpty || webMode) && typeof data.taxEnabled === 'boolean') setTaxEnabled(data.taxEnabled);
+      if ((deviceWasEmpty || webMode) && typeof data.taxRate === 'number') setTaxRate(data.taxRate);
       // Background check on open / return: stay quiet when the other device added nothing.
       if (automatic && !deviceWasEmpty && newBills === 0 && newProducts === 0) return;
       recordAudit('backup.restored', `${sourceLabel} merged: ${newBills} new bill(s), ${newProducts} new product(s)`);
