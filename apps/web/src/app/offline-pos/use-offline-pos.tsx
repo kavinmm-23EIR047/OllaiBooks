@@ -50,6 +50,7 @@ import {
   getDesktopBridge, isAndroidApp, saveMobileDocumentFile, listMobileDocumentFiles, safeSegment,
   type DesktopPaths, type CloudDbStatus, type MobileSavedFile,
 } from '@/lib/native-app';
+import { webCloudDb } from '@/lib/web-cloud-db';
 import { useCurrentAppVersion } from '@/lib/app-version';
 import { fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
@@ -74,6 +75,10 @@ import {
 export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const router = useRouter();
   const currentRoute = webMode ? '/web-offline' : '/offline-pos';
+  const getCloudDbApi = React.useCallback(
+    () => (getDesktopBridge()?.cloudDb ?? (webMode ? webCloudDb : undefined)),
+    [webMode],
+  );
   const encodedRoute = encodeURIComponent(currentRoute);
 
   // Multi-tenant workspaces state
@@ -1382,8 +1387,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     }));
     return Array.from(totals.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
   }, [dashSales]);
-  const storageChoice: 'local' | 'cloud' = shop.cloudStorage ?? (cloudDb?.configured ? 'cloud' : 'local');
-  const syncMode: 'manual' | 'auto' = shop.cloudSync === 'auto' ? 'auto' : 'manual';
+  const storageChoice: 'local' | 'cloud' = webMode ? 'cloud' : (shop.cloudStorage ?? (cloudDb?.configured ? 'cloud' : 'local'));
+  const syncMode: 'manual' | 'auto' = webMode ? 'auto' : (shop.cloudSync === 'auto' ? 'auto' : 'manual');
   const cloudActive = storageChoice === 'cloud' && Boolean(cloudDb?.configured);
   const cloudAuto = cloudActive && syncMode === 'auto';
   const pendingSales = React.useMemo(() => (cloudActive ? sales.filter(sale => sale.sync === 'pending') : []), [cloudActive, sales]);
@@ -2975,7 +2980,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       if (manual) notify('info', 'Local device only mode', 'Switch to Local + Cloud in Backup & Help to upload to Setting Cloud.');
       return false;
     }
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api) return false;
     if (manual) setCloudDbBusy('sync');
     try {
@@ -3443,7 +3448,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     if (cloudBusy !== 'idle') return;
     setCloudBusy('backup');
     try {
-      const api = getDesktopBridge()?.cloudDb;
+      const api = getCloudDbApi();
       if (api) {
         const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
         if (pulled?.ok && pulled.data) {
@@ -3596,7 +3601,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   // check on returning to the window downloads only bills changed since, not every bill.
   const pullCursorRef = React.useRef<{ key: string; cursor: string | null }>({ key: '', cursor: null });
   const restoreFromCloud = React.useCallback(async (automatic = false, onlyChanges = false) => {
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api || !cloudDb?.configured || cloudBusy !== 'idle') {
       if (!automatic) notify('info', 'Connect Setting Cloud first', 'Main cloud stores login & subscription only. Connect your Postgres database in Settings to restore sales, invoices & reports.');
       return;
@@ -3632,10 +3637,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   }, [cloudDb?.configured, cloudDb?.host, cloudDb?.database, cloudBusy, cloudDbWorkspaceId, activeTenantId, notify, mergeRemoteCopy]);
 
   React.useEffect(() => {
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api) return;
-    void api.status().then((st) => { if (st.ok) setCloudDb(st); });
-  }, []);
+    void api.status().then((st) => {
+      if (st?.ok || st?.configured) {
+        setCloudDb(st);
+        if (webMode && st.configured) {
+          setShop((prev) => (prev.cloudStorage === 'cloud' && prev.cloudSync === 'auto' ? prev : { ...prev, cloudStorage: 'cloud', cloudSync: 'auto' }));
+        }
+      }
+    });
+  }, [getCloudDbApi, webMode]);
 
   // Internet back after a failed sync: retry only when Local + Cloud + Automatic sync are active.
   const pushRef = React.useRef<() => void>(() => {});
@@ -3655,7 +3667,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, websiteOrdersRevision, importedWebsiteOrders.length, deletedWebsiteOrderIds.length]);
 
   const connectOwnDatabase = async () => {
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api || !cloudDbInput.trim()) return;
     setCloudDbBusy('connect');
     try {
@@ -3666,15 +3678,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       setShop((prev) => ({ ...prev, cloudStorage: 'cloud', cloudSync: prev.cloudSync || 'manual' }));
       recordAudit('settings.updated', `Cloud database connected (${result.host})`);
       const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
+      let pulledCount = 0;
+      let otherWorkspaces: Array<{ workspaceId: string; shopName: string | null }> = [];
       if (pulled?.ok && pulled.data) {
         const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = pulled.data;
+        pulledCount = dbSales.length + dbProducts.length + dbPurchases.length + stock.length + dbWebsiteOrders.length;
+        otherWorkspaces = (pulled.data as any).availableWorkspaces || [];
         const localSaleIds = new Set(sales.map((s) => s.id));
         const localProdIds = new Set(products.map((p) => p.id));
         const localWebOrderIds = new Set(websiteOrders.map((o) => String(o.id)));
+        const hasSettings = Boolean(settings && Object.keys(settings).length > 0);
         const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
           || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
           || (dbWebsiteOrders as any[]).some((o) => o?.id && !localWebOrderIds.has(String(o.id)))
-          || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || Boolean(settings)));
+          || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || hasSettings));
         if (hasIncoming) {
           mergeRemoteCopy(
             { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
@@ -3684,7 +3701,20 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           );
         }
       }
-      if (syncMode === 'auto') {
+      const hasLocalData = sales.length > 0 || products.length > 0 || purchases.length > 0 || inventory.length > 0;
+      if (webMode && !hasLocalData) {
+        if (pulledCount > 0) {
+          notify('success', 'Loaded from Setting Cloud', `${result.host} · ${pulled?.data?.sales.length || 0} bills, ${pulled?.data?.products.length || 0} products loaded.`);
+        } else if (otherWorkspaces.length > 0) {
+          notify(
+            'warning',
+            'No data for this workspace ID',
+            `Connected to ${result.host}, but workspace "${cloudDbWorkspaceId}" is empty. Found: ${otherWorkspaces.map((w) => w.shopName || w.workspaceId).join(', ')}.`,
+          );
+        } else {
+          notify('info', 'Database connected (empty)', `${result.host} · no bills or products found in schema "olaibooks" yet.`);
+        }
+      } else if (syncMode === 'auto') {
         notify('success', 'Database connected', `${result.host} · syncing your data now…`);
         await pushToOwnDatabase(true);
       } else {
@@ -3698,7 +3728,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   };
 
   const disconnectOwnDatabase = async () => {
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api || !window.confirm('Stop syncing to this database? Data already in the database stays there; this computer keeps everything.')) return;
     try {
       await api.disconnect();
@@ -3710,13 +3740,23 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   };
 
   const restoreFromOwnDatabase = async () => {
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api || !window.confirm('Bring the copy in your database onto this computer? Missing bills, products and purchases are added; nothing here is deleted.')) return;
     setCloudDbBusy('restore');
     try {
       const result = await api.pull(cloudDbWorkspaceId);
       if (!result.ok || !result.data) { notify('error', 'Could not restore', result.error || 'Unknown error'); return; }
       const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = result.data;
+      const otherWorkspaces = ((result.data as any).availableWorkspaces || []) as Array<{ workspaceId: string; shopName: string | null }>;
+      const totalPulled = dbSales.length + dbProducts.length + dbPurchases.length + stock.length + dbWebsiteOrders.length;
+      if (totalPulled === 0 && otherWorkspaces.length > 0) {
+        notify(
+          'warning',
+          'No data for this workspace ID',
+          `Workspace "${cloudDbWorkspaceId}" has 0 records in Setting Cloud. Found: ${otherWorkspaces.map((w) => w.shopName || w.workspaceId).join(', ')}.`,
+        );
+        return;
+      }
       mergeRemoteCopy(
         { ...(settings || {}), products: dbProducts, purchases: dbPurchases, inventory: stock, websiteOrders: dbWebsiteOrders },
         (dbSales as Sale[]).map((sale) => ({ ...sale, sync: 'synced' as const })),
@@ -3735,7 +3775,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   const replacementTenantRef = React.useRef(activeTenantId);
   replacementTenantRef.current = activeTenantId;
   const replaceLocalFromCloud = async () => {
-    const api = getDesktopBridge()?.cloudDb;
+    const api = getCloudDbApi();
     if (!api || !cloudDb?.configured || !online || !ready || storageLocked ||
         loadedTenantId !== activeTenantId || cloudDbBusy !== 'idle' || cloudReplacementInProgress.current) return;
     if (salesRef.current.some(s => s.sync === 'pending') || purgedSaleIdsRef.current.size ||
@@ -3818,8 +3858,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
         <Database size={20} />
       </div>
 
-      {/* Step 1: Local only vs Local + Cloud */}
-      <div className="mb-3">
+      {/* Step 1: Local only vs Local + Cloud (Web mode is Cloud only) */}
+      {webMode ? (
+        <div className="mb-3 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-slate-700">
+          <div className="flex items-center justify-between gap-2">
+            <b className="text-slate-900">Cloud only (Web mode)</b>
+            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>
+          </div>
+          <span className="mt-1 block text-[11px] text-slate-600">
+            Web mode loads and saves all bills, products, purchases &amp; reports directly in your Setting Cloud Postgres database — no local device vault needed.
+          </span>
+        </div>
+      ) : (
+        <div className="mb-3">
         <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Where to store sales, bills &amp; reports</div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
@@ -3863,9 +3914,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           </button>
         </div>
       </div>
+      )}
 
-      {/* Step 2: Manual vs Automatic sync (visible when Local + Cloud selected) */}
-      {storageChoice === 'cloud' && (
+      {/* Step 2: Manual vs Automatic sync (visible when Local + Cloud selected on desktop) */}
+      {!webMode && storageChoice === 'cloud' && (
         <div className="mb-3">
           <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">2. When should it sync to Setting Cloud?</div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -3924,7 +3976,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
             </span>
           </div>
         </div>
-      ) : !getDesktopBridge()?.cloudDb ? (
+      ) : !getCloudDbApi() ? (
         <p className="pos-help-note">Setting Cloud Postgres sync is available in the OlaiBooks Windows / Mac desktop app. Browser billing stays on this device.</p>
       ) : cloudDb?.configured ? (
         <>

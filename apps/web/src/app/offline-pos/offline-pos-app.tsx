@@ -325,7 +325,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           </div>
         )}
 
-        {storageConsent === null && (
+        {!webMode && storageConsent === null && (
           <div className="pos-modal-overlay fixed inset-0 z-[60] grid place-items-center bg-slate-900/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="storage-consent-title">
             <div className="pos-consent-card">
               <div className="pos-consent-head">
@@ -345,7 +345,18 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           </div>
         )}
 
-        {backupOverdue && tab !== 'help' && (
+        {webMode && !pos.cloudDb?.configured && tab !== 'help' && (
+          <div className="pos-backup-banner" role="status">
+            <AlertCircle size={18} />
+            <span>
+              <b>Web mode uses Setting Cloud only.</b>{' '}
+              Connect your Postgres database in Settings to load and save your bills, products, and reports in the cloud.
+            </span>
+            <button type="button" onClick={() => { setTab('help'); pos.setHelpTab('backup'); }}>Connect Cloud DB</button>
+          </div>
+        )}
+
+        {!webMode && backupOverdue && tab !== 'help' && (
           <div className="pos-backup-banner" role="status">
             <AlertCircle size={18} />
             <span>
@@ -388,7 +399,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
             OlaiBooks POS · {shop.name}
           </span>
           <span>
-            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · {cloudActive ? (pendingCount ? `${pendingCount} to sync (${syncMode === 'auto' ? 'Auto' : 'Manual'})` : `Setting Cloud (${syncMode === 'auto' ? 'Auto' : 'Manual'})`) : 'Local only'}
+            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {webMode ? (cloudActive ? (pendingCount ? `${pendingCount} to sync (Cloud only)` : 'Cloud only (Setting Cloud)') : 'Connect Setting Cloud') : `${storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · ${cloudActive ? (pendingCount ? `${pendingCount} to sync (${syncMode === 'auto' ? 'Auto' : 'Manual'})` : `Setting Cloud (${syncMode === 'auto' ? 'Auto' : 'Manual'})`) : 'Local only'}`}
           </span>
         </footer>
       </section>
