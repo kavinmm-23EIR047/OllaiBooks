@@ -26,7 +26,7 @@ import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { PasswordSchema } from '../../common/password.policy';
 
 const TenantAppConfigSchema = z.object({
-  category: z.enum(['bakery', 'boutique', 'restaurant', 'salon', 'grocery', 'electronics', 'pharmacy', 'general']),
+  category: z.enum(['bakery', 'boutique', 'restaurant', 'salon', 'grocery', 'electronics', 'pharmacy', 'software', 'general']),
   categoryLabel: z.string().trim().max(80).optional(),
   features: z.object({
     billing: z.boolean().optional(),
