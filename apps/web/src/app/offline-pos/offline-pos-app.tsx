@@ -32,6 +32,7 @@ import { buildDailyBillingTotals, calendarDate, isFinancialSale, saleBalance } f
 
 import * as React from 'react';
 import dynamic from 'next/dynamic';
+import { billItems, billsAnswer, billStatus } from '@/lib/ai-bill-answer';
 
 const PanelLoading = () => <div role="status" className="p-4 text-sm text-slate-600">Loading…</div>;
 
@@ -108,8 +109,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         number: s.number,
         date: calendarDate(s.date),
         customer: s.customer || 'Walk-in',
+        items: billItems(s),
         total: round2(Number(s.total) || 0),
         balanceDue: saleBalance(s),
+        status: billStatus(s),
       }));
 
     const itemTotals = new Map<string, { name: string; qty: number; revenue: number }>();
@@ -171,7 +174,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         total: round2(Number(s.total) || 0),
         payment: s.method,
         balanceDue: saleBalance(s),
-        itemsCount: (s.items || []).length,
+        status: billStatus(s),
+        items: billItems(s),
       })),
       products: {
         totalCount: productsList.length,
@@ -508,6 +512,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           isOpen={aiChatOpen}
           onClose={() => setAiChatOpen(false)}
           businessContext={aiBusinessContext}
+          localAnswer={question => billsAnswer(question, pos.sales || [])}
           themeStyle={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}
         />
       )}

@@ -33,6 +33,7 @@ const SYSTEM_PROMPT = [
   'When live SHOP DATABASE SNAPSHOT JSON is provided below, answer questions strictly using those real numbers (sales, revenue, bills, payments, customers, unpaid balances, products, inventory, low stock, purchases, website orders).',
   'Format currency in INR (₹) with 2 decimals when appropriate.',
   'CRITICAL FORMATTING RULES: Do NOT use markdown asterisks (** or *), underscores (__), hashtags (#), or backticks. Write clean plain sentences and simple "Label: Value" lines or "- " bullet lines.',
+  'When listing two or more bills, customers or products, use one table with lines like "| Bill | Project / product | Total | Balance | Status | Date |" followed by "| --- | --- | --- | --- | --- | --- |". Always include the project or product name from "items". Copy "status" exactly as given: a bill with status Paid is never unpaid and never counted as unpaid.',
   'Keep answers brief, clear, and practical. If a question asks for data that is not present in the snapshot, say so honestly instead of inventing numbers.',
 ].join('\n');
 
@@ -185,7 +186,7 @@ export async function POST(request: NextRequest) {
           model,
           messages,
           temperature: 0.2,
-          max_tokens: 700,
+          max_tokens: 1000,
           stream: false,
           chat_template_kwargs: { enable_thinking: false },
         };

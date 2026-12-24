@@ -4,11 +4,14 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, Send, X, AlertTriangle, FileText, CheckCircle2, Bot, Loader2, RefreshCw } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
+import { AiAnswerTable, isTableLine } from './ai-answer-table';
 
 interface AiCopilotModalProps {
   isOpen: boolean;
   onClose: () => void;
   businessContext?: Record<string, unknown>;
+  /** Answers from the saved bills themselves; null sends the question to the AI. */
+  localAnswer?: (question: string) => string | null;
   themeStyle?: React.CSSProperties;
 }
 
@@ -32,6 +35,13 @@ function FormattedAssistantMessage({ text }: { text: string }) {
       {lines.map((rawLine, idx) => {
         const line = rawLine.trim();
         if (!line) return <div key={idx} className="h-1" />;
+
+        // A run of "| a | b |" lines is one table, drawn at its first line.
+        if (isTableLine(line)) {
+          if (idx > 0 && isTableLine(lines[idx - 1])) return null;
+          const end = lines.findIndex((other, at) => at > idx && !isTableLine(other));
+          return <AiAnswerTable key={idx} lines={lines.slice(idx, end < 0 ? undefined : end)} />;
+        }
 
         // Bullet line ("- " or "• ")
         if (/^[-•]\s+/.test(line)) {
@@ -82,7 +92,7 @@ function FormattedAssistantMessage({ text }: { text: string }) {
   );
 }
 
-export function AiCopilotModal({ isOpen, onClose, businessContext, themeStyle }: AiCopilotModalProps) {
+export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, themeStyle }: AiCopilotModalProps) {
   const [activeTab, setActiveTab] = React.useState<'chat' | 'ocr' | 'audit'>('chat');
   const [query, setQuery] = React.useState('');
   const [loading, setLoading] = React.useState(false);
@@ -133,6 +143,11 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, themeStyle }:
     const userText = query.trim();
     setQuery('');
     setChatHistory((prev) => [...prev, { role: 'user', text: userText }]);
+    const known = localAnswer?.(userText);
+    if (known) {
+      setChatHistory((prev) => [...prev, { role: 'assistant', text: known }]);
+      return;
+    }
     setLoading(true);
 
     try {
