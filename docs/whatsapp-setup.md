@@ -20,16 +20,16 @@ Each workspace gets its own OpenWA session, `tenant-<workspace id>`, chosen by t
 
 ## Run it on this PC
 
-OpenWA 0.41.5 is installed in `D:\openwa-gateway`, with its settings in `D:\openwa-gateway\.env`. It listens on this PC only.
+OpenWA 0.41.5 is installed in `D:\openwa-gateway`, with its settings in `D:\openwa-gateway\.env`. Started without Docker, OpenWA listens on every network address, so always start it with `local-only.js` as below: that file keeps it on this PC only.
 
 ```powershell
-cd D:\openwa-gateway; node dist/main.js     # window 1
-npm run dev                                 # window 2, in this project
+cd D:\openwa-gateway; node -r ./local-only.js dist/main.js     # window 1
+npm run dev                                                      # window 2, in this project
 ```
 
 Open the POS, choose **WhatsApp** in the menu, then **Connect WhatsApp**, and scan the code from WhatsApp → Settings → Linked devices.
 
-To install it again elsewhere on Windows (Node 22.19 or newer):
+To install it again elsewhere on Windows (Node 22.19 or newer; copy `.env` and `local-only.js` across too):
 
 ```powershell
 git clone --depth 1 --branch v0.41.5 https://github.com/rmyndharis/OpenWA.git D:\openwa-gateway
@@ -44,7 +44,7 @@ npm run build
 
 - A new number may send 20 messages on day 1, rising to 1,000 a day by day 7.
 - It may start 5 new chats on day 1, rising to 100 a day by day 7. A first bill to a customer counts as a new chat.
-- Nothing is sent from 9 pm to 8 am India time.
+- Set `SEND_QUIET_HOURS=21-8` for live shops, so nothing is sent from 9 pm to 8 am India time. It is off on this PC for testing.
 - A customer who replies `STOP` gets no more messages until they reply `START`.
 
 ## Going live
