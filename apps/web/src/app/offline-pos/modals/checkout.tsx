@@ -23,6 +23,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
     simpleGstOnly, taxInclusive, gst, total, taxableValue, hasBillableItems, effectiveAdvance,
     preorderBalance, amountCollectedNow, cashChange, finishSale, handleCustomisationFileChange,
   } = pos;
+  const usesAdvancePayment = isPreorder || industry.key === 'software';
   // Keep fast keystrokes inside the checkout. Updating the POS state on every
   // character also re-renders the billing screen and its large bill history.
   const [draft, setDraft] = React.useState(() => ({
@@ -101,7 +102,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
     }] : []),
     {
       id: 'payment',
-      title: isPreorder ? 'Advance & payment' : 'Payment',
+      title: isPreorder ? 'Advance & payment' : industry.key === 'software' ? 'Invoice payment' : 'Payment',
       required: true,
       done: paymentDone,
       summary: amountCollectedNow > 0 ? `${money(amountCollectedNow)} by ${method}` : 'Nothing collected now',
@@ -115,14 +116,14 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
   return (
     <div
       className="fixed inset-0 z-[66] flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4"
-      role="dialog" aria-modal="true" aria-label={isPreorder ? 'Book pre-order' : 'Complete bill'}
+      role="dialog" aria-modal="true" aria-label={isPreorder ? 'Book pre-order' : industry.key === 'software' ? 'Complete client invoice' : 'Complete bill'}
       onClick={close}
       onKeyDown={e => { if (e.key === 'Escape') close(); }}
     >
       <div className="pos-preorder-sheet pos-checkout-sheet" onClick={e => e.stopPropagation()}>
         <div className="pos-preorder-head">
           <div>
-            <h2>{isPreorder ? 'Book pre-order' : 'Complete bill'}</h2>
+            <h2>{isPreorder ? 'Book pre-order' : industry.key === 'software' ? 'Complete client invoice' : 'Complete bill'}</h2>
             <span>{cart.reduce((n, item) => n + item.quantity, 0)} item{cart.reduce((n, item) => n + item.quantity, 0) === 1 ? '' : 's'} · {orderType} · {money(total)}</span>
           </div>
           <button type="button" className="pos-row-action" aria-label="Close" onClick={close}><X size={16} /></button>
@@ -332,16 +333,21 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
 
                   {open && step.id === 'payment' && (
                     <div className="pos-step-body space-y-2.5">
-                      {isPreorder && (
+                      {usesAdvancePayment && (
                         <div className="space-y-1.5">
-                          <span className="block font-semibold text-slate-700">Advance taken now</span>
+                          <span className="block font-semibold text-slate-700">{industry.key === 'software' ? 'Payment status' : 'Advance taken now'}</span>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {[
+                            {(industry.key === 'software' ? [
+                              { label: 'Pending balance', val: 0 },
+                              { label: 'Advance 25%', val: roundMoney(total * 0.25) },
+                              { label: 'Advance 50%', val: roundMoney(total * 0.5) },
+                              { label: 'Fully paid', val: total },
+                            ] : [
                               { label: 'No advance', val: 0 },
                               { label: '25%', val: roundMoney(total * 0.25) },
                               { label: '50%', val: roundMoney(total * 0.5) },
                               { label: 'Full', val: total },
-                            ].map(preset => (
+                            ]).map(preset => (
                               <button key={preset.label} type="button" onClick={() => setAdvanceAmount(preset.val)}
                                 className={`pos-chip ${effectiveAdvance === preset.val ? 'active' : ''}`}>{preset.label}</button>
                             ))}
@@ -395,7 +401,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                           )}
                         </>
                       ) : (
-                        <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">Nothing collected now — the full {money(total)} is due on delivery.</p>
+                        <p className="rounded-lg bg-slate-50 p-2.5 text-slate-600">Nothing collected now — {industry.key === 'software' ? `pending balance will be ${money(total)}.` : `the full ${money(total)} is due on delivery.`}</p>
                       )}
                     </div>
                   )}
@@ -429,8 +435,8 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                   : <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>
               )}
               <div className="grand"><span>Total</span><b>{money(total)}</b></div>
-              {isPreorder && <div><span>Advance now</span><b>{money(effectiveAdvance)}</b></div>}
-              {isPreorder && <div className="due"><span>Balance on delivery</span><b>{money(preorderBalance)}</b></div>}
+              {usesAdvancePayment && <div><span>{industry.key === 'software' ? 'Paid now' : 'Advance now'}</span><b>{money(effectiveAdvance)}</b></div>}
+              {usesAdvancePayment && <div className="due"><span>{industry.key === 'software' ? 'Pending balance' : 'Balance on delivery'}</span><b>{money(preorderBalance)}</b></div>}
             </div>
           </aside>
         </div>
@@ -441,8 +447,8 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
           </small>
           <button type="button" className="pos-charge-button pos-checkout-confirm" disabled={!ready} onClick={confirm}>
             <Check size={18} />
-            <span>{isPreorder ? 'Book pre-order' : 'Save bill'}</span>
-            <span>{money(isPreorder ? amountCollectedNow : total)}</span>
+            <span>{isPreorder ? 'Book pre-order' : industry.key === 'software' ? 'Save client invoice' : 'Save bill'}</span>
+            <span>{money(usesAdvancePayment ? amountCollectedNow : total)}</span>
           </button>
         </div>
       </div>

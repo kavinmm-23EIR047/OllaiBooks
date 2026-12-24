@@ -1311,6 +1311,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   );
   const subtotal = roundMoney(cart.reduce((sum, item) => sum + item.price * item.quantity, 0));
   const isPreorder = features.preorders && /preorder|pre-order|custom stitching|alteration|appointment/i.test(orderType);
+  const isSoftwareBilling = industry.key === 'software';
+  const usesAdvancePayment = isPreorder || isSoftwareBilling;
   const customisationChargeAmount = isPreorder ? (parseInt(sanitizeIntDigits(customisationCharge), 10) || 0) : 0;
   const grossSubtotal = roundMoney(subtotal + customisationChargeAmount);
   const discountAmount = discountMode === 'percent'
@@ -1333,11 +1335,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const roundOffAmount = roundMoney(total - exactTotal);
   const taxableValue = roundMoney(exactTotal - gst);
   const hasBillableItems = cart.length > 0 || (isPreorder && customisationChargeAmount > 0);
-  const effectiveAdvance = isPreorder
+  const effectiveAdvance = usesAdvancePayment
     ? roundMoney(Math.min(total, Math.max(0, Number(advanceAmount || 0))))
     : total;
-  const preorderBalance = isPreorder ? roundMoney(Math.max(0, total - effectiveAdvance)) : 0;
-  const amountCollectedNow = isPreorder ? effectiveAdvance : total;
+  const preorderBalance = usesAdvancePayment ? roundMoney(Math.max(0, total - effectiveAdvance)) : 0;
+  const amountCollectedNow = usesAdvancePayment ? effectiveAdvance : total;
   const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - amountCollectedNow) : 0;
   const today = new Date().toDateString();
   const { todaySales, todayRevenue, averageBill } = React.useMemo(() => {
@@ -1771,7 +1773,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       ...(customisationDescription.trim() ? { customisationDescription: customisationDescription.trim() } : {}),
       ...(customisationChargeAmount > 0 ? { customisationCharge: customisationChargeAmount } : {}),
       ...(customisationImage ? { customisationImage } : {}),
-      ...(isPreorder && advanceAmount !== '' ? { advanceAmount } : {}),
+      ...(usesAdvancePayment && advanceAmount !== '' ? { advanceAmount } : {}),
       items: cart,
       discount,
       discountMode,
@@ -1842,7 +1844,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         ...(customisationDescription.trim() ? { customisationDescription: customisationDescription.trim() } : {}),
         ...(customisationChargeAmount > 0 ? { customisationCharge: customisationChargeAmount } : {}),
         ...(customisationImage ? { customisationImage } : {}),
-        ...(isPreorder && advanceAmount !== '' ? { advanceAmount } : {}),
+        ...(usesAdvancePayment && advanceAmount !== '' ? { advanceAmount } : {}),
         items: cart,
         discount,
         discountMode,
@@ -2253,7 +2255,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       ...(taxInclusive ? { taxInclusive: true } : {}),
       total,
       paid: amountCollectedNow,
-      ...(isPreorder ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
+      ...(usesAdvancePayment ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
       method: amountCollectedNow === 0 ? 'Unpaid (Book)' : isSplit ? 'Split' : method,
       ...(isSplit && amountCollectedNow > 0 ? { payments: splitParts } : {}),
       note: note.trim(),
@@ -2346,9 +2348,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     }
     notify(
       'success',
-      isPreorder ? `Preorder ${number} booked` : `Bill ${number} saved`,
+      isPreorder ? `Preorder ${number} booked` : isSoftwareBilling ? `Client invoice ${number} saved` : `Bill ${number} saved`,
       isPreorder
         ? `Total ${money(total)} · Advance ${money(amountCollectedNow)} · Balance ${money(preorderBalance)} (Delivery ${deliveryDate}).`
+        : isSoftwareBilling
+          ? `Total ${money(total)} · Paid ${money(amountCollectedNow)} · Pending balance ${money(preorderBalance)}.`
         : online && posSessionMode === 'online'
           ? `${money(total)} received via ${effectiveMethodLabel}. Syncing to the cloud in the background.`
           : `${money(total)} received via ${effectiveMethodLabel}. Saved securely on this device — it will sync when you’re back online.`,

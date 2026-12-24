@@ -435,7 +435,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
             </div>
             )}
             <div className="pos-grand-total">
-              <span>{isPreorder ? 'Amount Total' : 'Total Due'}</span>
+              <span>{isPreorder ? 'Amount Total' : industry.key === 'software' ? 'Invoice Total' : 'Total Due'}</span>
               <b>{money(total)}</b>
             </div>
           </div>
@@ -474,15 +474,15 @@ export function BillingSection({ pos }: { pos: Pos }) {
                   ? 'Saving bill…'
                   : !hasBillableItems
                     ? 'Add items to start a bill'
-                    : isPreorder
-                      ? 'Continue to advance & payment'
+                    : isPreorder || industry.key === 'software'
+                      ? industry.key === 'software' ? 'Continue to payment status' : 'Continue to advance & payment'
                       : 'Continue to payment'}
               </b>
               <small>
                 {!hasBillableItems
                   ? 'Tap a product to add it to the cart'
-                  : isPreorder
-                    ? 'Customer · delivery · advance'
+                    : isPreorder || industry.key === 'software'
+                      ? industry.key === 'software' ? 'Client · paid, advance or pending balance' : 'Customer · delivery · advance'
                     : 'Customer · payment mode · print'}
               </small>
             </span>
