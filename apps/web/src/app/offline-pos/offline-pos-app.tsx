@@ -28,11 +28,11 @@ import { DeleteProductModal } from './modals/delete-product';
 import { OrderDetailsModal } from './modals/order-details';
 import { CollectBalanceModal } from './modals/collect-balance';
 import { EditPaymentModal } from './modals/edit-payment';
-import { buildDailyBillingTotals, calendarDate, isFinancialSale, saleBalance } from '@/lib/ai-billing-context';
+import { buildDailyBillingTotals, calendarDate, isFinancialSale, offsetCalendarDate, saleBalance } from '@/lib/ai-billing-context';
 
 import * as React from 'react';
 import dynamic from 'next/dynamic';
-import { billItems, billsAnswer, billStatus } from '@/lib/ai-bill-answer';
+import { billItems, billStatus, savedBillsAnswer, topCustomers } from '@/lib/ai-bill-answer';
 
 const PanelLoading = () => <div role="status" className="p-4 text-sm text-slate-600">Loading…</div>;
 
@@ -163,6 +163,12 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         averageBillAllTime: salesList.length ? round2(totalRevenue / salesList.length) : 0,
         paymentTotals,
         dailyBillingTotals,
+      },
+      topPayingCustomers: {
+        today: topCustomers(salesList, date => date === today),
+        yesterday: topCustomers(salesList, date => date === offsetCalendarDate(today, -1)),
+        thisMonth: topCustomers(salesList, date => date.slice(0, 7) === monthPrefix),
+        allTime: topCustomers(salesList),
       },
       unpaidBills,
       topSellingProducts: topProducts,
@@ -512,7 +518,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           isOpen={aiChatOpen}
           onClose={() => setAiChatOpen(false)}
           businessContext={aiBusinessContext}
-          localAnswer={question => billsAnswer(question, pos.sales || [])}
+          localAnswer={question => savedBillsAnswer(question, pos.sales || [])}
           themeStyle={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}
         />
       )}

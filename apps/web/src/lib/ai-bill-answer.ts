@@ -1,4 +1,4 @@
-import { calendarDate, formatInr, isFinancialSale, saleBalance, type BillingSaleLike } from './ai-billing-context';
+import { calendarDate, formatInr, isFinancialSale, offsetCalendarDate, saleBalance, type BillingSaleLike } from './ai-billing-context';
 import { displayName } from './display-name';
 
 type BillSale = BillingSaleLike & { number?: unknown; customer?: unknown; items?: Array<Parameters<typeof displayName>[0]> };
@@ -68,3 +68,55 @@ export function billsAnswer(question: string, sales: BillSale[]): string | null 
     `Total due: ${rupees(due)}`,
   ].join('\n');
 }
+
+export interface TopCustomer { name: string; bills: number; paid: number; billed: number; items: string }
+const isNamed = (value: unknown) => { const name = plain(value); return Boolean(name) && !/^(walk in|walkin|customer|cash|website customer|guest)( customer)?$/.test(name); };
+
+/** Named customers who paid the most, for bills whose YYYY-MM-DD date passes `inPeriod`. */
+export function topCustomers(sales: BillSale[], inPeriod: (date: string) => boolean = () => true, limit = 5): TopCustomer[] {
+  const groups = new Map<string, { name: string; sales: BillSale[] }>();
+  for (const sale of sales) {
+    if (!isFinancialSale(sale) || !isNamed(sale.customer) || !inPeriod(calendarDate(sale.date))) continue;
+    const key = plain(sale.customer);
+    const group = groups.get(key) || { name: cell(sale.customer), sales: [] };
+    group.sales.push(sale);
+    groups.set(key, group);
+  }
+  const sum = (list: BillSale[], field: 'paid' | 'total') => Math.round(list.reduce((n, sale) => n + (Number(sale[field]) || 0), 0) * 100) / 100;
+  return Array.from(groups.values())
+    .map(group => ({ name: group.name, bills: group.sales.length, paid: sum(group.sales, 'paid'), billed: sum(group.sales, 'total'), items: billItems({ items: group.sales.flatMap(sale => sale.items || []) }) }))
+    .sort((a, b) => b.paid - a.paid || b.billed - a.billed)
+    .slice(0, limit);
+}
+
+/** Answers "yesterday high paying customer" or "top 5 customers this month" from the saved bills. */
+export function topCustomersAnswer(question: string, sales: BillSale[], now = new Date()): string | null {
+  const asked = ` ${plain(question)} `;
+  if (!/\b(customers?|clients?|buyers?|who)\b/.test(asked) || !/\b(top|best|high|higher|highest|biggest|largest|most|maximum|max)\b/.test(asked)) return null;
+  if (/\b(unpaid|due|dues|pending|balance|outstanding|owes?|products?|items?|suppliers?|vendors?|purchases?|orders?|write|draft|send|message|why|how|visits?|often|frequent|not)\b/.test(asked)) return null;
+  const limit = Number((asked.match(/\b(?:top|best|highest) (\d{1,2})\b/) || [])[1]) || 5;
+  // Any other number, date or period is left to the AI.
+  if (/\d/.test(asked.replace(/\b(?:top|best|highest) \d{1,2}\b/, '')) || /\b(weeks?|years?|quarter|days?|jan\w*|feb\w*|march|april|may|june|july|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\b/.test(asked)) return null;
+
+  const today = calendarDate(now.toISOString());
+  const yesterday = offsetCalendarDate(today, -1);
+  const lastMonth = offsetCalendarDate(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+  const [label, inPeriod]: [string, (date: string) => boolean] = /\b(yesterday|yesterdays)\b/.test(asked) ? [`yesterday (${day(yesterday)})`, date => date === yesterday]
+    : /\b(today|todays)\b/.test(asked) ? [`today (${day(today)})`, date => date === today]
+      : /\b(last|previous) month\b/.test(asked) ? ['last month', date => date.slice(0, 7) === lastMonth]
+        : /\bmonth\b/.test(asked) ? ['this month', date => date.slice(0, 7) === today.slice(0, 7)]
+          : ['in all saved bills', () => true];
+  const top = topCustomers(sales, inPeriod, Math.min(MAX_ROWS, Math.max(1, limit)));
+  const unnamed = sales.filter(sale => isFinancialSale(sale) && !isNamed(sale.customer) && inPeriod(calendarDate(sale.date)));
+  const note = unnamed.length ? `${unnamed.length} walk-in bill${unnamed.length === 1 ? ' has' : 's have'} no customer name, so ${unnamed.length === 1 ? 'it is' : 'they are'} not listed.` : '';
+  if (!top.length) return [unnamed.length ? `No bill ${label} has a customer name.` : `There are no bills ${label}.`, note].filter(Boolean).join('\n');
+  return [
+    `${top[0].name} paid the most ${label}: ${rupees(top[0].paid)}.`, '',
+    '| Customer | Project / product | Bills | Paid | Billed |', '| --- | --- | --- | --- | --- |',
+    ...top.map(row => `| ${row.name} | ${row.items} | ${row.bills} | ${rupees(row.paid)} | ${rupees(row.billed)} |`),
+    ...(note ? ['', note] : []),
+  ].join('\n');
+}
+
+/** Every question that can be answered exactly from the saved bills; null sends it to the AI. */
+export const savedBillsAnswer = (question: string, sales: BillSale[]) => topCustomersAnswer(question, sales) ?? billsAnswer(question, sales);

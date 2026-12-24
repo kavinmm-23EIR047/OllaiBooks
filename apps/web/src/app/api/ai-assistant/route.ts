@@ -81,6 +81,8 @@ function questionDate(question: string, asOfDate: string): string | null {
 function deterministicBillingAnswer(question: string, businessContext: unknown): string | null {
   if (!businessContext || typeof businessContext !== 'object') return null;
   if (!/\b(bill|billed|billing|sale|sales|revenue|amount|turnover)\b/i.test(question)) return null;
+  // A question about who bought or what sold needs more than the day's total.
+  if (/\b(customers?|clients?|who|whose|names?|products?|items?|which)\b/i.test(question)) return null;
   const snapshot = businessContext as { asOfDate?: unknown; salesSummary?: { dailyBillingTotals?: DailyTotal[] } };
   const asOfDate = calendarDate(snapshot.asOfDate) || calendarDate(new Date().toISOString());
   const date = questionDate(question, asOfDate);
@@ -90,6 +92,13 @@ function deterministicBillingAnswer(question: string, businessContext: unknown):
   const bills = Number(row?.bills || 0);
   const label = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   return `Billed amount for ${label} was ${formatInr(billed)} across ${bills} bill${bills === 1 ? '' : 's'}. This total is reconciled directly from the sales register.`;
+}
+
+/** Years of daily totals would push customers, bills and products past the size limit: keep the newest month. */
+function forModel(context: object): object {
+  const summary = (context as { salesSummary?: { dailyBillingTotals?: unknown } }).salesSummary;
+  if (!Array.isArray(summary?.dailyBillingTotals)) return context;
+  return { ...context, salesSummary: { ...summary, dailyBillingTotals: summary.dailyBillingTotals.slice(0, 31) } };
 }
 
 export async function POST(request: NextRequest) {
@@ -146,7 +155,7 @@ export async function POST(request: NextRequest) {
     let contextBlock = '';
     if (body.businessContext && typeof body.businessContext === 'object') {
       try {
-        contextBlock = `\n\nLIVE SHOP DATABASE SNAPSHOT (JSON):\n${JSON.stringify(body.businessContext).slice(0, 24000)}`;
+        contextBlock = `\n\nLIVE SHOP DATABASE SNAPSHOT (JSON):\n${JSON.stringify(forModel(body.businessContext)).slice(0, 24000)}`;
       } catch {
         contextBlock = '';
       }
