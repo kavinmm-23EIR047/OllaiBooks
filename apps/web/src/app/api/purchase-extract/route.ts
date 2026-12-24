@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { localDate } from '@/lib/software-business';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,7 +102,7 @@ function normalizeDateString(raw: unknown): string | null {
     }
   }
   const parsed = new Date(cleaned);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+  return Number.isNaN(parsed.getTime()) ? null : localDate(parsed);
 }
 
 function normalizePaymentMode(val: unknown): ExtractedBillPayload['payment_mode'] {

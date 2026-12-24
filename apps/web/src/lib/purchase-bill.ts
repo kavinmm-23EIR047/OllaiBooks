@@ -1,5 +1,6 @@
 import readXlsxFile from 'read-excel-file/browser';
 import { formatCellValue, normalizeHeader, parseCsvRecords, parseNumberValue } from './catalog-import';
+import { localDate } from './software-business';
 
 export type PurchaseEntryMethod = 'upload' | 'manual';
 export type PurchasePaymentMethod = 'UPI' | 'Cash' | 'Card' | 'Bank' | 'Credit';
@@ -183,7 +184,7 @@ function normalizeBillDate(raw: string | undefined): string {
     }
   }
   const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? todayIso() : parsed.toISOString().slice(0, 10);
+  return Number.isNaN(parsed.getTime()) ? todayIso() : localDate(parsed);
 }
 
 const SKIP_SHOP_LINE = /^(?:tax\s*invoice|invoice|bill\s*of\s*supply|retail\s*invoice|cash\s*memo|credit\s*bill|estimate|quotation|original|duplicate|page\s*\d+|gstin|gst\s*no|cin\b|fssai|pan\s*no|tin\b|cst\b|dl\s*no|regd|phone|mobile|tel|fax|email|www\.|http|date|bill\s*no|bill\s*dt|vou\.?\s*no|cashier|inv(?:oice)?\s*no|to:|bill\s*to|ship\s*to|customer|sl\.?\s*no|s\.?\s*no|sr\.?\s*no|hsn\b|sac\b|particulars|description|item|qty|rate|n\/?rate|value|amount)/i;

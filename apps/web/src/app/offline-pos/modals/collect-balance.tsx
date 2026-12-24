@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { customerLabel, money } from '../pos-shared';
+import { localDate } from '@/lib/software-business';
 import type { Pos } from '../use-offline-pos';
 
 /** Collect part or all of the balance due on a bill. */
@@ -74,7 +75,7 @@ export function CollectBalanceModal({ pos }: { pos: Pos }) {
         <div className="grid grid-cols-2 gap-2">
           <label className="block space-y-1">
             <span className="font-bold text-slate-700">Received on</span>
-            <input type="date" required value={collectBalanceDate} onChange={e => setCollectBalanceDate(e.target.value)} className="h-9 w-full rounded-lg border border-slate-300 px-2 text-slate-900" />
+            <input type="date" required max={localDate(new Date())} value={collectBalanceDate} onChange={e => setCollectBalanceDate(e.target.value)} className="h-9 w-full rounded-lg border border-slate-300 px-2 text-slate-900" />
           </label>
           <label className="block space-y-1">
             <span className="font-bold text-slate-700">Reference</span>

@@ -117,6 +117,12 @@ export function localDate(value: string | Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** "24 Dec 2026" for a calendar date (YYYY-MM-DD) or timestamp. */
+export function dayLabel(value: string): string {
+  const day = localDate(value);
+  return day ? new Date(`${day}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : value || '—';
+}
+
 export const isLiveSale = (sale: { status?: string; deletedAt?: string }) => sale.status !== 'void' && !sale.deletedAt;
 
 export function streamOfOrderType(orderType: string | undefined): WorkStream {

@@ -23,6 +23,7 @@ import {
   BRAND_ACCENT, BRAND_SIDEBAR, APP_THEME_PRESETS, GSTIN_PATTERN, resizeLogo, resizeSignature, money,
   csvCell,
 } from '../pos-shared';
+import { localDate } from '@/lib/software-business';
 import type { Pos } from '../use-offline-pos';
 
 /** Settings screen: store, tax and bill settings. */
@@ -836,7 +837,7 @@ export function SettingsSection({ pos }: { pos: Pos }) {
               className="pos-secondary-action"
               onClick={() => {
                 const rows = [['Time', 'Action', 'Details', 'Reference', 'Amount (INR)', 'By', 'Hash'], ...auditLog.map(a => [new Date(a.at).toLocaleString('en-IN'), AUDIT_LABELS[a.action] || a.action, a.summary, a.ref || '', a.amount ?? '', a.actor, a.hash])];
-                download(`olaibooks-audit-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `﻿${rows.map(r => r.map(csvCell).join(',')).join('\n')}`, 'text/csv;charset=utf-8');
+                download(`olaibooks-audit-${activeTenantId}-${localDate(new Date())}.csv`, `﻿${rows.map(r => r.map(csvCell).join(',')).join('\n')}`, 'text/csv;charset=utf-8');
                 notify('success', 'Audit log exported', 'Open it in Excel or share it with your accountant.');
               }}
               disabled={!auditLog.length}

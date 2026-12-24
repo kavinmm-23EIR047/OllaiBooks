@@ -5,6 +5,7 @@
  * Works offline: no network, no external fonts.
  */
 import { strToU8, zipSync } from 'fflate';
+import { localDate } from './software-business';
 import { numberToIndianWords } from './gst-utils';
 
 export type AuditBillRow = {
@@ -279,7 +280,7 @@ export function buildAuditXlsx(opts: AuditReportOptions): Uint8Array {
 
   sheetRows.push([t(opts.shop.name, 1)]);
   sheetRows.push([t([opts.shop.address, opts.shop.gstin ? `GSTIN: ${opts.shop.gstin}` : '', opts.shop.phone ? `Ph: ${opts.shop.phone}` : ''].filter(Boolean).join('  |  '), 2)]);
-  sheetRows.push([t(`${opts.kind === 'sales' ? 'Sales Register' : 'Purchase Register'}  ·  Period: ${periodLabel(opts)}  ·  Generated ${indianDate(new Date().toISOString())}`, 2)]);
+  sheetRows.push([t(`${opts.kind === 'sales' ? 'Sales Register' : 'Purchase Register'}  ·  Period: ${periodLabel(opts)}  ·  Generated ${indianDate(localDate(new Date()))}`, 2)]);
   sheetRows.push([]);
   const headerRowIndex = sheetRows.length + 1; // 1-based
   sheetRows.push(headers.map((h) => t(h, 3)));

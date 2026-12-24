@@ -81,7 +81,7 @@ function deterministicBillingAnswer(question: string, businessContext: unknown):
   if (!businessContext || typeof businessContext !== 'object') return null;
   if (!/\b(bill|billed|billing|sale|sales|revenue|amount|turnover)\b/i.test(question)) return null;
   const snapshot = businessContext as { asOfDate?: unknown; salesSummary?: { dailyBillingTotals?: DailyTotal[] } };
-  const asOfDate = calendarDate(snapshot.asOfDate) || new Date().toISOString().slice(0, 10);
+  const asOfDate = calendarDate(snapshot.asOfDate) || calendarDate(new Date().toISOString());
   const date = questionDate(question, asOfDate);
   if (!date) return null;
   const row = (snapshot.salesSummary?.dailyBillingTotals || []).find((item) => calendarDate(item.date) === date);

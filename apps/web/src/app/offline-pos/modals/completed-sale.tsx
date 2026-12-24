@@ -4,6 +4,7 @@ import {
 } from '@/lib/print-documents';
 import { isAndroidApp, saveMobileDocumentFile, shareMobileDocumentOrText } from '@/lib/native-app';
 import { customerLabel, money } from '../pos-shared';
+import { dayLabel } from '@/lib/software-business';
 import type { Pos } from '../use-offline-pos';
 
 /** After a sale: print the bill and the KOT. */
@@ -54,8 +55,8 @@ export function CompletedSaleModal({ pos }: { pos: Pos }) {
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-blue-900">
               <span>{completedSale.orderType || 'Preorder sale'}</span>
               <span>
-                Booked: {completedSale.orderDate || completedSale.date.slice(0, 10)}
-                {completedSale.deliveryDate ? ` · Delivery: ${completedSale.deliveryDate}` : ''}
+                Booked: {dayLabel(completedSale.orderDate || completedSale.date)}
+                {completedSale.deliveryDate ? ` · Delivery: ${dayLabel(completedSale.deliveryDate)}` : ''}
               </span>
             </div>
             {(completedSale.deliveryAddress || completedSale.customerAddress) && (

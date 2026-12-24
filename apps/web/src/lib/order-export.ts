@@ -1,5 +1,6 @@
 import type { OrderBookEntry, OrderBookTab } from './order-book';
 import { displayName } from './display-name';
+import { localDate } from './software-business';
 
 export interface OrderPdfExportOptions {
   scope: OrderBookTab;
@@ -145,7 +146,7 @@ export async function exportOrdersPdfReport(
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 36;
   const title = scopeReportTitle(options.scope);
-  const dateStamp = new Date().toISOString().slice(0, 10);
+  const dateStamp = localDate(new Date());
   const safeTenant = (options.tenantId || 'workspace').replace(/[^a-zA-Z0-9_-]/g, '-');
   const filename = `olaibooks-${options.scope}-orders-${safeTenant}-${dateStamp}.pdf`;
 

@@ -1,5 +1,7 @@
 // Run: sucrase-node apps/web/src/lib/__tests__/software-business.check.ts
 import assert from 'node:assert/strict';
+import { calendarDate } from '../ai-billing-context';
+import { dayLabel, localDate } from '../software-business';
 import {
   addMonths, billedPeriods, buildClientAccounts, buildWorkSplit, instalmentProblem, instalmentStatus,
   mergeLatest, nextPeriod, receiptProblem, receiptsOf, streamOfOrderType, withReceipts,
@@ -108,3 +110,14 @@ assert.equal(mergeLatest(mine, undefined), mine);
 assert.equal(mergeLatest(mine, [{ id: 'b', createdAt: '2026-01-01', deletedAt: '2026-03-01' }]).find(r => r.id === 'b')!.deletedAt, '2026-03-01');
 
 console.log('software-business checks passed');
+
+// A bill made at 1 am India time belongs to that day, not to the UTC day before.
+if (new Date().getTimezoneOffset() === -330) {
+  assert.equal(localDate('2026-12-23T19:30:00.000Z'), '2026-12-24');
+}
+assert.equal(calendarDate('2026-12-23T19:30:00.000Z'), '2026-12-24');
+assert.equal(calendarDate('2026-12-23T10:00:00.000Z'), '2026-12-23');
+assert.equal(calendarDate('2026-12-24'), '2026-12-24');
+assert.equal(dayLabel('2026-12-24'), '24 Dec 2026');
+assert.equal(dayLabel(''), '—');
+console.log('date checks passed');

@@ -24,6 +24,12 @@ export function calendarDate(value: unknown): string {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
 
+  // Timestamps are saved in UTC: move them to India time so a bill made before 5:30 am keeps its own day.
+  if (/^\d{4}-\d{2}-\d{2}T.*Z$/.test(raw)) {
+    const at = Date.parse(raw);
+    if (!Number.isNaN(at)) return new Date(at + 330 * 60_000).toISOString().slice(0, 10);
+  }
+
   const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
 

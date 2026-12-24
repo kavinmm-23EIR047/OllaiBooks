@@ -335,7 +335,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [customerState, setCustomerState] = React.useState('');
   const [customerGstin, setCustomerGstin] = React.useState('');
   const [customerAddress, setCustomerAddress] = React.useState('');
-  const todayIsoDate = React.useMemo(() => new Date().toLocaleDateString('en-CA'), []);
+  const todayIsoDate = localDate(new Date());
   const [deliveryDate, setDeliveryDate] = React.useState('');
   const [customisationDescription, setCustomisationDescription] = React.useState('');
   const [customisationCharge, setCustomisationCharge] = React.useState('');
@@ -629,7 +629,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [newProdHsn, setNewProdHsn] = React.useState('');
   const [newProdEmoji, setNewProdEmoji] = React.useState('icon:package');
   const [newProdUnit, setNewProdUnit] = React.useState('pcs');
-  const [newProdPurchaseDate, setNewProdPurchaseDate] = React.useState(new Date().toISOString().slice(0, 10));
+  const [newProdPurchaseDate, setNewProdPurchaseDate] = React.useState(localDate(new Date()));
   const [newProdPurchasePrice, setNewProdPurchasePrice] = React.useState<number | ''>('');
   const [newProdWeight, setNewProdWeight] = React.useState('');
   const [newProdExtra, setNewProdExtra] = React.useState('');
@@ -2590,7 +2590,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setNewProdHsn('');
     setNewProdEmoji('🏷️');
     setNewProdUnit('pcs');
-    setNewProdPurchaseDate(new Date().toISOString().slice(0, 10));
+    setNewProdPurchaseDate(localDate(new Date()));
     setNewProdPurchasePrice('');
     setNewProdWeight('');
     setNewProdExtra('');
@@ -2837,7 +2837,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       'Grand Total (INR)', 'Advance / Paid (INR)', 'Balance Due (INR)', 'Payment Method', 'Order Type', 'Table', 'Pickup / Appointment', 'Notes', 'Sync Status'
     ];
     const rows = sales.map(s => [
-      s.number, s.date, s.orderDate || s.date.slice(0, 10), s.deliveryDate || '', s.customer, s.phone,
+      s.number, s.date, s.orderDate || localDate(s.date), s.deliveryDate || '', s.customer, s.phone,
       s.deliveryAddress || s.customerAddress || '', s.customisationDescription || '',
       s.items.map(i => `${displayName(i)} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
       s.subtotal, s.discount, s.taxRate, s.gst, s.total, s.paid,
@@ -2845,7 +2845,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       s.method, s.orderType || '', s.tableNumber || '', s.pickup || '', s.note, s.sync
     ]);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
-    download(`olaibooks-sales-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    download(`olaibooks-sales-${activeTenantId}-${localDate(new Date())}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Sales CSV exported for Excel / Google Sheets');
   };
 
@@ -2856,7 +2856,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       return;
     }
     const csv = buildOrdersCsv(visibleOrderBook);
-    const dateStamp = new Date().toISOString().slice(0, 10);
+    const dateStamp = localDate(new Date());
     download(`olaibooks-${orderBookTab}-orders-${activeTenantId}-${dateStamp}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast(`${scopeReportTitle(orderBookTab)} exported to Excel CSV (${visibleOrderBook.length})`);
   };
@@ -2892,7 +2892,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     const optionText = (options?: ItemOption[]) => (options || []).map(o => `${o.name}:${o.price}`).join('; ');
     const rows = products.map(p => [p.name, p.category, p.price, p.stockUnit || 'pcs', p.weight || '', p.variants?.length ? p.variantLabel || '' : '', optionText(p.variants), ...[0, 1, 2].map(i => (p.choices?.[i] ? formatChoiceGroup(p.choices[i]) : '')), optionText(p.addons), p.hsn || '', p.purchaseDate || '', p.purchasePrice || 0, p.extra || '', p.imageUrl || '', p.purchaseBill?.name || '']);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
-    download(`olaibooks-catalog-${activeTenantId}-${new Date().toISOString().slice(0, 10)}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    download(`olaibooks-catalog-${activeTenantId}-${localDate(new Date())}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast('Products catalogue exported to CSV');
   };
 

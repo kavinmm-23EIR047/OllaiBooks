@@ -14,7 +14,10 @@ assert.equal(inferCategoryFromBusinessType('Software & IT Services'), 'software'
 const software = defaultConfigForCategory('software');
 assert.equal(software.categoryLabel, 'Software & IT Services');
 assert.equal(software.features.inventory, false, 'Software clients do not get retail stock by default');
-assert.equal(software.features.purchases, false, 'Software clients do not get supplier purchases by default');
+assert.equal(software.features.purchases, true, 'Software clients can record purchases');
+const { purchasesReviewed: _reviewed, ...oldSoftwareFeatures } = software.features;
+assert.equal(resolveTenantAppConfig({ ...software, features: { ...oldSoftwareFeatures, purchases: false } }).config.features.purchases, true, 'Old saved software default no longer hides Purchases');
+assert.equal(resolveTenantAppConfig({ ...software, features: { ...software.features, purchases: false } }).config.features.purchases, false, 'Admin can still hide Purchases for a software client');
 assert.equal(software.labels?.orderTypes?.[0], 'Project invoice');
 assert.ok(software.labels?.extraCategories?.includes('Subscriptions'));
 

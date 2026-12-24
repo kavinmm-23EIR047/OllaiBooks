@@ -7,6 +7,7 @@ import {
   FilePlus2, History, Loader2, PencilLine, Plus, Receipt, Search, ShoppingBag, Trash2, Upload, X,
 } from 'lucide-react';
 import { PageTabs } from './page-tabs';
+import { dayLabel, localDate } from '@/lib/software-business';
 import {
   buildPurchasesCsv,
   extractPurchaseFromFile,
@@ -29,6 +30,9 @@ interface PurchasesPanelProps {
   purchases: PurchaseRecord[];
   products: CatalogProductHint[];
   money: (value: number) => string;
+  /** False when the business has no Stock screen: bills are only recorded. */
+  trackStock?: boolean;
+  softwareCompany?: boolean;
   onSavePurchase: (record: PurchaseRecord, applyToStock: boolean) => Promise<void> | void;
   onDeletePurchase: (id: string) => Promise<void> | void;
   onNotify: (type: 'success' | 'warning' | 'error' | 'info', title: string, detail?: string) => void;
@@ -37,9 +41,10 @@ interface PurchasesPanelProps {
 const PAYMENT_OPTIONS: PurchasePaymentMethod[] = ['UPI', 'Cash', 'Card', 'Bank', 'Credit'];
 const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'ml', 'box', 'pack', 'dozen'];
 
-function todayIso(): string {
-  return new Date().toLocaleDateString('en-CA');
-}
+const SOFTWARE_UNITS = ['pcs', 'month', 'year', 'user', 'licence', 'hour'];
+const SOFTWARE_ITEMS = ['Domain name', 'Domain renewal', 'Web hosting', 'Cloud server', 'SSL certificate', 'Software licence', 'Email / Workspace plan', 'API / SMS credits', 'Freelancer / outsourced work', 'Laptop / computer', 'Internet bill', 'Office rent'];
+
+const todayIso = () => localDate(new Date());
 
 function makeDraftItem(index = 0): PurchaseItem {
   return {
@@ -60,6 +65,8 @@ export function PurchasesPanel({
   purchases,
   products,
   money,
+  trackStock = true,
+  softwareCompany = false,
   onSavePurchase,
   onDeletePurchase,
   onNotify,
@@ -91,6 +98,8 @@ export function PurchasesPanel({
   const [billFileName, setBillFileName] = React.useState('');
   const [billPreviewUrl, setBillPreviewUrl] = React.useState('');
   const [applyToStock, setApplyToStock] = React.useState(true);
+  const addToStock = trackStock && applyToStock;
+  const unitOptions = softwareCompany ? SOFTWARE_UNITS : UNIT_OPTIONS;
   const [saving, setSaving] = React.useState(false);
 
   // History filter state
@@ -348,6 +357,11 @@ export function PurchasesPanel({
       return;
     }
 
+    if (purchaseDate > todayIso()) {
+      onNotify('warning', 'Check the purchase date', 'A purchase can’t be dated in the future.');
+      return;
+    }
+
     const validItems = items
       .map((item) => {
         const name = item.name.trim();
@@ -389,9 +403,9 @@ export function PurchasesPanel({
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         ...(billFileName ? { billFileName } : {}),
         ...(billPreviewUrl ? { billPreviewUrl } : {}),
-        addedToStock: applyToStock && validItems.length > 0,
+        addedToStock: addToStock && validItems.length > 0,
       };
-      await onSavePurchase(record, applyToStock && validItems.length > 0);
+      await onSavePurchase(record, addToStock && validItems.length > 0);
       resetForm(methodTab);
     } finally {
       setSaving(false);
@@ -408,7 +422,7 @@ export function PurchasesPanel({
         (p.billNumber || '').toLowerCase().includes(q) ||
         p.items.some((item) => item.name.toLowerCase().includes(q))
       );
-    });
+    }).sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate));
   }, [purchases, historyFilter, searchQuery]);
 
   const stats = React.useMemo(() => {
@@ -449,7 +463,7 @@ export function PurchasesPanel({
         <div>
           <span className="pos-eyebrow">SUPPLIER PURCHASES · UPLOAD &amp; MANUAL</span>
           <h2>Purchase Bills</h2>
-          <p>Photograph or upload a supplier bill, or type it in. Purchased items go to Stock, not to your Products.</p>
+          <p>Photograph or upload a supplier bill, or type it in. {trackStock ? 'Purchased items go to Stock, not to your Products.' : 'Each bill is kept with its date and shown in Reports → Purchase report.'}</p>
         </div>
         {pageTab === 'history' && (
           <button type="button" onClick={exportCsv} className="pos-secondary-action">
@@ -658,7 +672,7 @@ export function PurchasesPanel({
                   list="olaibooks-suppliers"
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
-                  placeholder="e.g. Sri Lakshmi Wholesale Traders"
+                  placeholder={softwareCompany ? 'e.g. GoDaddy, AWS, Hostinger' : 'e.g. Sri Lakshmi Wholesale Traders'}
                   required
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
                 />
@@ -674,6 +688,8 @@ export function PurchasesPanel({
                 </span>
                 <input
                   type="date"
+                  required
+                  max={todayIso()}
                   value={purchaseDate}
                   onChange={(e) => setPurchaseDate(e.target.value)}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
@@ -727,6 +743,7 @@ export function PurchasesPanel({
               </div>
 
               <datalist id="olaibooks-catalog-products">
+                {softwareCompany && SOFTWARE_ITEMS.map((name) => <option key={name} value={name} />)}
                 {products.map((p) => <option key={p.id} value={p.name} />)}
               </datalist>
 
@@ -764,7 +781,7 @@ export function PurchasesPanel({
                             aria-label={`Product ${idx + 1} name`}
                             value={row.unreadable?.name ? '' : row.name}
                             onChange={(e) => updateItemRow(row.id, { name: e.target.value })}
-                            placeholder={row.unreadable?.name ? 'Unreadable — type name' : 'Item / ingredient name'}
+                            placeholder={row.unreadable?.name ? 'Unreadable — type name' : softwareCompany ? 'e.g. Domain renewal, hosting' : 'Item / ingredient name'}
                             className={`h-8 w-full rounded-md border bg-white px-2 text-xs font-medium text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none ${row.unreadable?.name ? 'border-rose-400 placeholder:text-rose-500' : 'border-slate-200'}`}
                           />
                         </td>
@@ -787,8 +804,8 @@ export function PurchasesPanel({
                             onChange={(e) => updateItemRow(row.id, { unit: e.target.value })}
                             className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs text-slate-800 focus:border-[var(--brand-blue)] focus:outline-none"
                           >
-                            {!UNIT_OPTIONS.includes(row.unit) && <option value={row.unit}>{row.unit}</option>}
-                            {UNIT_OPTIONS.map((u) => <option key={u} value={u}>{u}</option>)}
+                            {!unitOptions.includes(row.unit) && <option value={row.unit}>{row.unit}</option>}
+                            {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
                           </select>
                         </td>
                         <td className="px-1.5 py-1.5">
@@ -965,7 +982,7 @@ export function PurchasesPanel({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              {trackStock ? <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={applyToStock}
@@ -973,7 +990,7 @@ export function PurchasesPanel({
                   className="h-4 w-4 rounded border-slate-300 text-[var(--brand-blue)]"
                 />
                 <span>Add purchased items to <b>Inventory</b> (raw materials, parts &amp; tools) — your Products list is not changed</span>
-              </label>
+              </label> : <span />}
 
               <div className="flex items-center gap-2">
                 <button
@@ -1084,7 +1101,7 @@ export function PurchasesPanel({
                       )}
                     </div>
                     <p className="text-xs text-slate-500">
-                      Date: <b>{p.purchaseDate}</b>
+                      Date: <b>{dayLabel(p.purchaseDate)}</b>
                       {p.billNumber ? <> · Bill No: <b>{p.billNumber}</b></> : null}
                       <> · Payment: <b>{p.paymentMethod}</b></>
                       {p.billFileName ? <> · File: <b>{p.billFileName}</b></> : null}

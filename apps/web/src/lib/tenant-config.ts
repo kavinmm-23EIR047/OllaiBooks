@@ -14,6 +14,8 @@ export interface TenantFeatureToggles {
   orders: boolean;
   websiteOrders: boolean;
   purchases: boolean;
+  /** Set once Purchases became available to software companies; a saved `purchases: false` without it is only the old default. */
+  purchasesReviewed?: boolean;
   inventory: boolean;
   products: boolean;
   reports: boolean;
@@ -348,7 +350,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     defaultFeatures: {
       ...ALL_ON,
       websiteOrders: false,
-      purchases: false,
+      purchasesReviewed: true,
       inventory: false,
       kot: false,
       tables: false,
@@ -445,6 +447,11 @@ export function resolveTenantAppConfig(
     ...preset.defaultFeatures,
     ...(rawConfig?.features || {}),
   };
+  // Software accounts saved before Purchases was offered carry the old default, not an Admin choice.
+  if (category === 'software' && !rawConfig?.features?.purchasesReviewed) {
+    features.purchases = true;
+    features.purchasesReviewed = true;
+  }
   const labels: TenantCustomLabels = {
     catalogTitle: rawConfig?.labels?.catalogTitle?.trim() || preset.catalogTitle,
     notesLabel: rawConfig?.labels?.notesLabel?.trim() || preset.notesLabel,

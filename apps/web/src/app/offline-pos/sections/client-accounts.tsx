@@ -3,13 +3,12 @@ import * as React from 'react';
 import { PageTabs } from '@/components/pos/page-tabs';
 import { financialYearStart } from '@/lib/bill-series';
 import {
-  WORK_STREAMS, balanceOf, buildClientAccounts, buildWorkSplit, instalmentStatus, localDate,
+  WORK_STREAMS, balanceOf, buildClientAccounts, buildWorkSplit, instalmentStatus, dayLabel, localDate,
   overdueAmount, receiptsOf, streamLabel, streamOfSale,
 } from '@/lib/software-business';
 import { csvCell, money, roundMoney } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
-const dayLabel = (value: string) => value ? new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const PAGE = 50;
 
 /** Software companies: who paid what, when, and which kind of work earned it. */

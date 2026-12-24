@@ -5,6 +5,7 @@ import { PageTabs } from '@/components/pos/page-tabs';
 import { AuditBillReport } from '@/components/pos/audit-bill-report';
 import { money } from '../pos-shared';
 import { displayName } from '@/lib/display-name';
+import { localDate } from '@/lib/software-business';
 import type { Pos } from '../use-offline-pos';
 
 /** Reports screen: sales report and purchase report. */
@@ -13,7 +14,7 @@ export function ReportsSection({ pos }: { pos: Pos }) {
     tab, setTab, sales, purchases, printAuditReport, auditShop,
   } = pos;
   const salesAuditRows = React.useMemo<AuditBillRow[]>(() => tab === 'sales-report' ? sales.map(sale => ({
-    date: sale.date,
+    date: localDate(sale.date) || sale.date,
     number: sale.number,
     party: sale.customer,
     partyGstin: sale.customerGstin || undefined,

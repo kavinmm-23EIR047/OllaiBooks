@@ -7,6 +7,7 @@
  */
 import type { PurchaseRecord } from './purchase-bill';
 import type { InventoryItem } from './inventory';
+import { localDate } from './software-business';
 
 interface SaleLike {
   number: string;
@@ -65,7 +66,7 @@ function csv(header: string[], rows: unknown[][]): string {
 }
 
 const money = (n: unknown) => (Number(n) || 0).toFixed(2);
-const day = (iso: string | undefined) => (iso ? String(iso).slice(0, 10) : '');
+const day = (iso: string | undefined) => (iso ? localDate(String(iso)) || String(iso).slice(0, 10) : '');
 const time = (iso: string | undefined) => {
   if (!iso) return '';
   const d = new Date(iso);

@@ -77,7 +77,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     // Sales are stored as ISO timestamps. Keep the AI snapshot on the same
     // YYYY-MM-DD calendar used by the sales register instead of relying on a
     // browser's locale implementation of toLocaleDateString('en-CA').
-    const today = new Date().toISOString().slice(0, 10);
+    const today = calendarDate(new Date().toISOString());
     const monthPrefix = today.slice(0, 7);
     const salesList = (pos.sales || []).filter(isFinancialSale);
     const productsList = pos.products || [];
@@ -200,7 +200,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         totalCount: webOrders.length,
         recentOrders: webOrders.slice(0, 10).map((o: any) => ({
           orderNumber: o.orderNumber || o.id,
-          date: String(o.createdAt || o.date || '').slice(0, 10),
+          date: calendarDate(o.createdAt || o.date),
           customer: o.customerName || 'Customer',
           total: round2(Number(o.total) || 0),
           status: o.status || null,

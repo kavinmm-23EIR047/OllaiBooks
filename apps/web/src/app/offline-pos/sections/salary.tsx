@@ -1,15 +1,15 @@
 import { CalendarDays, HandCoins, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
-import { WORK_STREAMS, isLiveSale, streamLabel, streamOfSale, type WorkStream } from '@/lib/software-business';
+import { WORK_STREAMS, dayLabel, isLiveSale, localDate, streamLabel, streamOfSale, type WorkStream } from '@/lib/software-business';
 import { money, type SalaryPayment } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
-const today = () => new Date().toLocaleDateString('en-CA');
+const today = () => localDate(new Date());
 
 /** Employee salary and wage payment register. */
 export function SalarySection({ pos }: { pos: Pos }) {
   const { tab, sales, saveSalaryPayment, deleteSalaryPayment } = pos;
-  const salaryPayments = React.useMemo(() => pos.salaryPayments.filter(payment => !payment.deletedAt), [pos.salaryPayments]);
+  const salaryPayments = React.useMemo(() => pos.salaryPayments.filter(payment => !payment.deletedAt).sort((a, b) => b.paymentDate.localeCompare(a.paymentDate)), [pos.salaryPayments]);
   const saleById = React.useMemo(() => new Map(sales.map(sale => [sale.id, sale])), [sales]);
   const projects = React.useMemo(() => sales.filter(isLiveSale), [sales]);
   const [salaryMonth, setSalaryMonth] = React.useState(() => today().slice(0, 7));
@@ -23,13 +23,14 @@ export function SalarySection({ pos }: { pos: Pos }) {
   const [note, setNote] = React.useState('');
   if (tab !== 'salary') return null;
 
-  const month = paymentDate.slice(0, 7);
+  const month = today().slice(0, 7);
   const monthTotal = salaryPayments.filter(payment => payment.paymentDate.startsWith(month)).reduce((sum, payment) => sum + payment.amount, 0);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const cleanName = employeeName.trim();
     const numericAmount = Number(amount);
     if (!cleanName || !Number.isFinite(numericAmount) || numericAmount <= 0 || !paymentDate) return;
+    if (paymentDate > today()) { pos.notify('warning', 'Check the payment date', 'A salary payment can’t be dated in the future.'); return; }
     const project = invoiceNumber.trim() ? projects.find(sale => sale.number.toLowerCase() === invoiceNumber.trim().toLowerCase()) : undefined;
     if (invoiceNumber.trim() && !project) { pos.notify('warning', 'Invoice not found', 'Choose a client invoice from the list, or leave it empty.'); return; }
     const work = project ? streamOfSale(project) : workStream;
@@ -62,7 +63,7 @@ export function SalarySection({ pos }: { pos: Pos }) {
           <label className="text-xs font-bold text-slate-700">Employee name *<input required value={employeeName} onChange={event => setEmployeeName(event.target.value)} placeholder="e.g. Arun Kumar" className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal text-slate-900" /></label>
           <label className="text-xs font-bold text-slate-700">Role / designation<input value={role} onChange={event => setRole(event.target.value)} placeholder="e.g. Developer" className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal text-slate-900" /></label>
           <label className="text-xs font-bold text-slate-700">Salary amount (₹) *<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value === '' ? '' : Number(event.target.value))} placeholder="0" className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal text-slate-900" /></label>
-          <label className="text-xs font-bold text-slate-700"><span className="inline-flex items-center gap-1"><CalendarDays size={13} /> Payment date *</span><input required type="date" value={paymentDate} onChange={event => setPaymentDate(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal text-slate-900" /></label>
+          <label className="text-xs font-bold text-slate-700"><span className="inline-flex items-center gap-1"><CalendarDays size={13} /> Payment date *</span><input required type="date" max={today()} value={paymentDate} onChange={event => setPaymentDate(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal text-slate-900" /></label>
           <label className="text-xs font-bold text-slate-700">Payment method<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900"><option>Bank transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option></select></label>
           <label className="text-xs font-bold text-slate-700">Note<input value={note} onChange={event => setNote(event.target.value)} placeholder="Optional note" className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal text-slate-900" /></label>
         </div>
@@ -82,7 +83,7 @@ export function SalarySection({ pos }: { pos: Pos }) {
           <div className="divide-y divide-slate-100">
             {salaryPayments.map((payment: SalaryPayment) => (
               <div key={payment.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div><b className="block text-sm text-slate-900">{payment.employeeName}</b><span className="text-xs text-slate-500">{payment.role || 'Staff'}{payment.salaryMonth ? ` · for ${payment.salaryMonth}` : ''} · {payment.saleId && saleById.get(payment.saleId) ? `${saleById.get(payment.saleId)!.number} ${saleById.get(payment.saleId)!.customer}` : payment.workStream ? streamLabel(payment.workStream) : 'Shared / office'} · paid {payment.paymentDate} · {payment.paymentMethod}{payment.note ? ` · ${payment.note}` : ''}</span></div>
+                <div><b className="block text-sm text-slate-900">{payment.employeeName}</b><span className="text-xs text-slate-500">{payment.role || 'Staff'}{payment.salaryMonth ? ` · for ${dayLabel(`${payment.salaryMonth}-01`).slice(3)}` : ''} · {payment.saleId && saleById.get(payment.saleId) ? `${saleById.get(payment.saleId)!.number} ${saleById.get(payment.saleId)!.customer}` : payment.workStream ? streamLabel(payment.workStream) : 'Shared / office'} · paid {dayLabel(payment.paymentDate)} · {payment.paymentMethod}{payment.note ? ` · ${payment.note}` : ''}</span></div>
                 <div className="flex items-center gap-3"><b className="text-sm tabular-nums text-slate-900">{money(payment.amount)}</b><button type="button" title="Delete salary payment" onClick={() => { if (window.confirm(`Delete salary payment for ${payment.employeeName}?`)) void deleteSalaryPayment(payment.id); }} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button></div>
               </div>
             ))}

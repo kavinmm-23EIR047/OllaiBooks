@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { receiptsOf, type PaymentReceipt } from '@/lib/software-business';
+import { localDate, receiptsOf, type PaymentReceipt } from '@/lib/software-business';
 import { Banknote, Clock, CreditCard, Minus, Plus, Printer, QrCode, Utensils, X } from 'lucide-react';
 import { displayName as formatDisplayName } from '@/lib/display-name';
 
@@ -828,7 +828,7 @@ interface ReportSale {
 }
 
 export function summariseDay(sales: ReportSale[], day: string) {
-  const sameDay = sales.filter((sale) => sale.date.slice(0, 10) === day || new Date(sale.date).toLocaleDateString('en-CA') === day);
+  const sameDay = sales.filter((sale) => localDate(sale.date) === day);
   const live = sameDay.filter((sale) => sale.status !== 'void');
   const voided = sameDay.filter((sale) => sale.status === 'void');
   const sum = (list: ReportSale[], pick: (sale: ReportSale) => number) => round2(list.reduce((total, sale) => total + (Number(pick(sale)) || 0), 0));

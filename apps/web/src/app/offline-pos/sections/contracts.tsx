@@ -1,12 +1,11 @@
 import { CalendarClock, Pencil, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import * as React from 'react';
 import {
-  BILLING_CYCLES, billedPeriods, localDate, monthlyValue, nextPeriod, type BillingCycle, type ServiceContract,
+  BILLING_CYCLES, billedPeriods, dayLabel, localDate, monthlyValue, nextPeriod, type BillingCycle, type ServiceContract,
 } from '@/lib/software-business';
 import { GSTIN_PATTERN, money, roundMoney } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
-const dayLabel = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 const FIELD = 'mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900';
 const LABEL = 'text-xs font-bold text-slate-700';
 
