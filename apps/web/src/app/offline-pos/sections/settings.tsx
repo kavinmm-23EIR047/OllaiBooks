@@ -142,6 +142,7 @@ export function SettingsSection({ pos }: { pos: Pos }) {
               <option value="Electronics & Tech Store" />
               <option value="Professional Services" />
               <option value="Healthcare & Pharmacy" />
+              <option value="Software & IT Services" />
             </datalist>
             <span className="pos-label-muted">
               {industry.hasAdminOverride

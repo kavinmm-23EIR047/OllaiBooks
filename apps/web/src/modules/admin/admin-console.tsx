@@ -654,7 +654,7 @@ function TenantConfigEditor({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <b className="text-[13px] text-slate-900">1. Business Category Preset</b>
-            <p className="text-[12px] text-silver-600">Pick Bakery, Boutique, Restaurant, Salon, etc. to apply defaults, then customize below.</p>
+            <p className="text-[12px] text-silver-600">Pick a business category to apply the right billing, catalog, client and reporting defaults.</p>
           </div>
           <Btn onClick={() => selectCategory(config.category)}>Reset to {BUSINESS_CATEGORY_PRESETS[config.category].title} defaults</Btn>
         </div>

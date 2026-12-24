@@ -169,7 +169,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
                 title={`Add a new ${industry.itemSingular} offline`}
               >
                 <Plus size={15} />
-                <span className="hidden sm:inline">{industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</span>
+                <span className="hidden sm:inline">{industry.key === 'salon' || industry.key === 'software' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</span>
               </button>
             </div>
           </div>
@@ -251,7 +251,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
                 <b>Your catalog starts here</b>
                 <span className="pos-empty-description">Add {industry.itemPlural} one at a time or bring in your existing list. Your catalog is saved on this device and works offline.</span>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <button type="button" className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}><Plus size={15} /> {industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</button>
+                  <button type="button" className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}><Plus size={15} /> {industry.key === 'salon' || industry.key === 'software' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}</button>
                   <button type="button" className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}><Upload size={15} /> Import Excel / PDF</button>
                 </div>
                 <span className="pos-empty-footnote">Excel, CSV, and PDF supported · You can restore archived items anytime</span>
@@ -270,8 +270,8 @@ export function BillingSection({ pos }: { pos: Pos }) {
               <ShoppingBag size={17} />
             </div>
             <div>
-              <h2>{industry.key === 'restaurant' ? 'Current order' : industry.key === 'salon' ? 'Current appointment' : 'Current bill'}</h2>
-              <span>{cart.reduce((n, i) => n + i.quantity, 0)} items in bill</span>
+              <h2>{industry.key === 'restaurant' ? 'Current order' : industry.key === 'salon' ? 'Current appointment' : industry.key === 'software' ? 'Current client invoice' : 'Current bill'}</h2>
+              <span>{cart.reduce((n, i) => n + i.quantity, 0)} items in {industry.key === 'software' ? 'invoice' : 'bill'}</span>
             </div>
             <button
               title="Clear bill"

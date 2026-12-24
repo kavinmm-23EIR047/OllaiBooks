@@ -38,12 +38,12 @@ export function ProductFormModal({ pos }: { pos: Pos }) {
 
         <form onSubmit={handleAddProductSubmit} className="mt-4 space-y-3.5 text-xs">
           <label className="block font-semibold text-slate-700">
-            {industry.key === 'salon' ? 'Service or product name *' : industry.key === 'restaurant' ? 'Menu item name *' : industry.key === 'bakery' ? 'Bakery item name *' : 'Product or service name *'}
+            {industry.key === 'salon' || industry.key === 'software' ? 'Service or product name *' : industry.key === 'restaurant' ? 'Menu item name *' : industry.key === 'bakery' ? 'Bakery item name *' : 'Product or service name *'}
             <input
               required
               value={newProdName}
               onChange={e => setNewProdName(e.target.value)}
-              placeholder={industry.key === 'salon' ? 'e.g. Haircut, facial, shampoo' : industry.key === 'restaurant' ? 'e.g. Masala dosa, filter coffee' : industry.key === 'bakery' ? 'e.g. Custom birthday cake, croissant' : 'Enter item name'}
+              placeholder={industry.key === 'salon' ? 'e.g. Haircut, facial, shampoo' : industry.key === 'software' ? 'e.g. Website development, CRM subscription' : industry.key === 'restaurant' ? 'e.g. Masala dosa, filter coffee' : industry.key === 'bakery' ? 'e.g. Custom birthday cake, croissant' : 'Enter item name'}
               className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none"
             />
           </label>
@@ -66,7 +66,7 @@ export function ProductFormModal({ pos }: { pos: Pos }) {
             </label>
 
             <label className="block font-semibold text-slate-700">
-              {industry.key === 'salon' && !newProdTracksStock ? 'Service price (₹) *' : industry.key === 'restaurant' ? 'Menu price (₹) *' : 'Selling price (₹) *'}
+              {industry.key === 'salon' || (industry.key === 'software' && !newProdTracksStock) ? 'Service price (₹) *' : industry.key === 'restaurant' ? 'Menu price (₹) *' : 'Selling price (₹) *'}
               {newProdVariants.length ? (
                 <span className="mt-1 flex h-[38px] w-full items-center rounded-lg border border-dashed border-[var(--brand-blue-border)] bg-[var(--brand-blue-soft)] px-2.5 text-xs font-semibold text-[var(--brand-blue-hover)]">
                   Set by {newProdVariantLabel ? newProdVariantLabel.toLowerCase() : 'option'} below

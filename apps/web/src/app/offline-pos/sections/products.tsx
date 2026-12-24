@@ -24,10 +24,10 @@ export function ProductsSection({ pos }: { pos: Pos }) {
       <div className="pos-page-heading">
         <div>
           <div className="pos-eyebrow">
-            <Package size={14} /> {industry.key === 'salon' ? 'SERVICE & RETAIL CATALOG' : industry.key === 'restaurant' ? 'MENU CATALOG' : 'PRODUCTS YOU SELL'}
+            <Package size={14} /> {industry.key === 'salon' ? 'SERVICE & RETAIL CATALOG' : industry.key === 'software' ? 'CLIENT SERVICE CATALOG' : industry.key === 'restaurant' ? 'MENU CATALOG' : 'PRODUCTS YOU SELL'}
           </div>
-          <h1>{industry.key === 'salon' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery Products' : 'Products'}<span>.</span></h1>
-          <p>Manage {industry.itemPlural}, prices and tax codes. Stock is kept in Inventory.</p>
+          <h1>{industry.key === 'salon' || industry.key === 'software' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery Products' : 'Products'}<span>.</span></h1>
+          <p>{industry.key === 'software' ? 'Manage client services, software products, prices and tax codes.' : `Manage ${industry.itemPlural}, prices and tax codes. Stock is kept in Inventory.`}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button className="pos-secondary-action" onClick={exportProductsCatalog}>
@@ -37,7 +37,7 @@ export function ProductsSection({ pos }: { pos: Pos }) {
             <Upload size={15} /> Import Excel / PDF
           </button>
           <button className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}>
-            <Plus size={17} /> {industry.key === 'salon' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}
+            <Plus size={17} /> {industry.key === 'salon' || industry.key === 'software' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}
           </button>
         </div>
       </div>

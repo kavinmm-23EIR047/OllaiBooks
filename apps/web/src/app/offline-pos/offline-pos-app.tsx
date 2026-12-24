@@ -280,11 +280,11 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         {/* Mobile Quick-Switch Strip (1-tap access on phone/tablet) */}
         <div className="pos-mobile-quick-tabs md:hidden" role="navigation" aria-label="Quick tabs">
           {([
-            { id: 'billing', label: 'New Bill', visible: features.billing },
+            { id: 'billing', label: industry.key === 'software' ? 'Client Invoices' : 'New Bill', visible: features.billing },
             { id: 'all-orders', label: `Orders (${scopedOrderBook.length})`, visible: features.orders || features.websiteOrders },
             { id: 'purchases', label: 'Purchases', visible: features.purchases },
             { id: 'inventory', label: 'Stock', visible: features.inventory },
-            { id: 'products', label: industry.key === 'boutique' ? 'Collection' : 'Products', visible: features.products },
+            { id: 'products', label: industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', visible: features.products },
             { id: 'sales-report', label: 'Reports', visible: features.reports },
             { id: 'help', label: 'Backup', visible: true },
           ] as const).filter(item => item.visible).map(item => (

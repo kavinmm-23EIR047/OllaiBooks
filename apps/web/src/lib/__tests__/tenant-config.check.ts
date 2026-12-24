@@ -9,6 +9,14 @@ import {
 assert.equal(inferCategoryFromBusinessType('Boutique & Apparel'), 'boutique');
 assert.equal(inferCategoryFromBusinessType('Bakery & Confectionery'), 'bakery');
 assert.equal(inferCategoryFromBusinessType('Restaurant'), 'restaurant');
+assert.equal(inferCategoryFromBusinessType('Software & IT Services'), 'software');
+
+const software = defaultConfigForCategory('software');
+assert.equal(software.categoryLabel, 'Software & IT Services');
+assert.equal(software.features.inventory, false, 'Software clients do not get retail stock by default');
+assert.equal(software.features.purchases, false, 'Software clients do not get supplier purchases by default');
+assert.equal(software.labels?.orderTypes?.[0], 'Project invoice');
+assert.ok(software.labels?.extraCategories?.includes('Subscriptions'));
 
 const boutique = defaultConfigForCategory('boutique');
 assert.equal(boutique.features.kot, false, 'Boutique hides KOT by default');

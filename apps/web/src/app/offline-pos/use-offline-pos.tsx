@@ -2418,7 +2418,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const resetProductForm = () => {
     setEditingProductId(null);
     setNewProdName('');
-    setNewProdCategory(industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery' : 'General');
+    setNewProdCategory(industry.key === 'salon' ? 'Services' : industry.key === 'software' ? 'Software Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery' : 'General');
     setNewProdPrice('');
     setNewProdStock(50);
     setNewProdTracksStock(false);
@@ -4242,13 +4242,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = [
     { label: 'SELL', items: ([
       { id: 'dashboard' as const, label: 'Dashboard', icon: Activity, visible: true },
-      { id: 'billing' as const, label: industry.key === 'salon' ? 'Appointments' : 'New Bill', icon: ShoppingCart, visible: features.billing },
+      { id: 'billing' as const, label: industry.key === 'salon' ? 'Appointments' : industry.key === 'software' ? 'Client Invoices' : 'New Bill', icon: ShoppingCart, visible: features.billing },
       { id: 'all-orders' as const, label: 'Orders', icon: Receipt, visible: features.orders || features.websiteOrders },
     ]).filter(item => item.visible) },
     { label: 'BUY & STOCK', items: ([
       { id: 'purchases' as const, label: 'Purchases', icon: ShoppingBag, visible: features.purchases },
       { id: 'inventory' as const, label: 'Stock', icon: Boxes, visible: features.inventory },
-      { id: 'products' as const, label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'boutique' ? 'Collection' : 'Products', icon: Package, visible: features.products },
+      { id: 'products' as const, label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', icon: Package, visible: features.products },
     ]).filter(item => item.visible) },
     { label: 'INSIGHTS', items: ([
       { id: 'sales-report' as const, label: 'Reports', icon: FileSpreadsheet, visible: features.reports },

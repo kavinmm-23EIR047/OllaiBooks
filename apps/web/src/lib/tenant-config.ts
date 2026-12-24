@@ -6,6 +6,7 @@ export type BusinessCategoryPreset =
   | 'grocery'
   | 'electronics'
   | 'pharmacy'
+  | 'software'
   | 'general';
 
 export interface TenantFeatureToggles {
@@ -329,6 +330,31 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     suggestedCategories: ['Tablets & Capsules', 'Syrups', 'Personal Care', 'Surgical', 'Supplements'],
     defaultFeatures: { ...ALL_ON, kot: false, tables: false, preorders: false, variants: false },
   },
+  software: {
+    id: 'software',
+    title: 'Software & IT Services',
+    shortHint: 'Client invoices, services, subscriptions & pending amounts',
+    catalogTitle: 'Software products & services',
+    itemSingular: 'service or software product',
+    itemPlural: 'services and software products',
+    dateLabel: 'Payment due date',
+    dateTitle: 'Invoice payment due date',
+    notesLabel: 'Project / client notes',
+    notesPlaceholder: 'Project scope, subscription plan, support notes or payment terms',
+    orderTypes: ['Project invoice', 'Subscription renewal', 'Support / maintenance'],
+    customerLabel: 'Client',
+    searchPlaceholder: 'Search service, software product, or code…',
+    suggestedCategories: ['Software Licenses', 'Web Development', 'App Development', 'Subscriptions', 'Support & Maintenance'],
+    defaultFeatures: {
+      ...ALL_ON,
+      websiteOrders: false,
+      purchases: false,
+      inventory: false,
+      kot: false,
+      tables: false,
+      customDesignNotes: false,
+    },
+  },
   general: {
     id: 'general',
     title: 'General Retail & Business',
@@ -354,7 +380,7 @@ export const FEATURE_TOGGLE_DEFS: Array<{
   hint: string;
   group: 'modules' | 'billing';
 }> = [
-  { key: 'billing', label: 'New Bill (POS Counter)', hint: 'Main billing screen & checkout', group: 'modules' },
+  { key: 'billing', label: 'New Bill / Client Invoice', hint: 'Main billing screen and checkout', group: 'modules' },
   { key: 'orders', label: 'Orders Book', hint: 'Shop orders & unified order history', group: 'modules' },
   { key: 'websiteOrders', label: 'Website Orders & Integrations', hint: 'Online website order inbox & API link', group: 'modules' },
   { key: 'purchases', label: 'Purchases & Supplier Bills', hint: 'Supplier bills & purchase register', group: 'modules' },
@@ -373,6 +399,7 @@ export const FEATURE_TOGGLE_DEFS: Array<{
 
 export function inferCategoryFromBusinessType(businessType?: string): BusinessCategoryPreset {
   const type = String(businessType || '').toLowerCase();
+  if (/software|it service|it company|information technology|web development|app development|saas|digital agency|automation|software company|technology company|technology services/.test(type)) return 'software';
   if (/boutique|apparel|fashion|cloth|tailor|saree|garment|wear/.test(type)) return 'boutique';
   if (/salon|spa|beauty|barber/.test(type)) return 'salon';
   if (/restaurant|cafe|café|hotel|food service|kitchen/.test(type)) return 'restaurant';
