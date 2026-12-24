@@ -24,6 +24,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { PasswordSchema } from '../../common/password.policy';
+import { keepCloudDbConfig } from '../../common/cloud-db-config';
 
 const TenantAppConfigSchema = z.object({
   category: z.enum(['bakery', 'boutique', 'restaurant', 'salon', 'grocery', 'electronics', 'pharmacy', 'software', 'general']),
@@ -380,11 +381,11 @@ export class AdminBridgeController {
     @Headers('authorization') authHeader?: string,
   ) {
     await this.verifyAdminAccess(providedKey, authHeader);
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true, appConfig: true } });
     if (!tenant) throw new NotFoundException('Customer workspace not found');
     const updated = await this.prisma.tenant.update({
       where: { id: tenantId },
-      data: { appConfig: body as Prisma.InputJsonValue },
+      data: { appConfig: keepCloudDbConfig(tenant.appConfig, body) as Prisma.InputJsonValue },
       select: { id: true, name: true, appConfig: true },
     });
     return {

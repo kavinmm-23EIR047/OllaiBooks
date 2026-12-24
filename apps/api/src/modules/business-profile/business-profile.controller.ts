@@ -5,6 +5,7 @@ import { CurrentTenantId, CurrentUser } from '../../auth/current-user.decorator'
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { PermissionsGuard, RequirePermissions } from '../../auth/permissions.guard';
 import { TenantGuard } from '../../auth/tenant.guard';
+import { asConfigObject, clearCloudDbConfig } from '../../common/cloud-db-config';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { PrismaService } from '../../database/prisma.service';
 
@@ -93,9 +94,9 @@ export class BusinessProfileController {
       where: { id: tenantId },
       select: { appConfig: true },
     });
-    const config = (tenant?.appConfig && typeof tenant.appConfig === 'object' ? tenant.appConfig : {}) as Record<string, any>;
+    const config = asConfigObject(tenant?.appConfig);
     const enc = typeof config.cloudDbUrlEnc === 'string' ? config.cloudDbUrlEnc : '';
-    if (!enc) return { ok: true, configured: false };
+    if (!enc) return { ok: true, configured: false, disconnected: Boolean(config.cloudDbDisconnectedAt) };
     const connectionString = decryptCloudDbUrl(enc);
     const meta = connectionString ? parseCloudDbMeta(connectionString) : null;
     if (!connectionString || !meta) return { ok: true, configured: false };
@@ -123,9 +124,10 @@ export class BusinessProfileController {
       where: { id: tenantId },
       select: { appConfig: true },
     });
-    const current = (tenant?.appConfig && typeof tenant.appConfig === 'object' ? tenant.appConfig : {}) as Record<string, any>;
+    const current = asConfigObject(tenant?.appConfig);
+    const { cloudDbDisconnectedAt: _disconnected, ...kept } = current;
     const nextConfig = {
-      ...current,
+      ...kept,
       cloudDbUrlEnc: encryptCloudDbUrl(body.connectionString),
       cloudDbHost: meta.host,
       cloudDbDatabase: meta.database,
@@ -156,11 +158,9 @@ export class BusinessProfileController {
       where: { id: tenantId },
       select: { appConfig: true },
     });
-    const current = (tenant?.appConfig && typeof tenant.appConfig === 'object' ? tenant.appConfig : {}) as Record<string, any>;
-    const { cloudDbUrlEnc: _enc, cloudDbHost: _h, cloudDbDatabase: _d, cloudDbUpdatedAt: _u, ...rest } = current;
     await this.prisma.tenant.update({
       where: { id: tenantId },
-      data: { appConfig: rest },
+      data: { appConfig: clearCloudDbConfig(tenant?.appConfig) },
     });
     return { ok: true, configured: false };
   }

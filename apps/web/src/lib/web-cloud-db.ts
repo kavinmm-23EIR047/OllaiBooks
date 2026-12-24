@@ -32,7 +32,7 @@ export const webCloudDb = {
     try {
       return await postCloudDb<CloudDbStatus & { ok?: boolean }>({ action: 'status' });
     } catch {
-      return { ok: false, configured: false };
+      return { ok: false, configured: false, retry: true };
     }
   },
   connect: async (connectionString: string) =>

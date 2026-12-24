@@ -228,8 +228,14 @@ function decompressJson(gz: unknown, fallback: unknown): any {
   return fallback ?? null;
 }
 
-function setDbCookie(res: NextResponse, connectionString: string) {
-  res.cookies.set(COOKIE_NAME, encryptUrl(connectionString), {
+/** One cookie per workspace, so two clients used in the same Chrome never share a database. */
+function cookieName(request: NextRequest): string {
+  const tenantId = request.headers.get('x-tenant-id') || '';
+  return /^[\w-]{1,64}$/.test(tenantId) ? `${COOKIE_NAME}_${tenantId}` : COOKIE_NAME;
+}
+
+function setDbCookie(request: NextRequest, res: NextResponse, connectionString: string) {
+  res.cookies.set(cookieName(request), encryptUrl(connectionString), {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
@@ -238,8 +244,15 @@ function setDbCookie(res: NextResponse, connectionString: string) {
   });
 }
 
-function getSavedUrl(request: NextRequest): string | null {
-  return decryptUrl(request.cookies.get(COOKIE_NAME)?.value);
+/** True when this database already holds the given workspace's data. */
+async function databaseHasWorkspace(connectionString: string, workspaceId: string): Promise<boolean> {
+  const pool = createPool(connectionString);
+  try {
+    const found = await pool.query('SELECT 1 FROM olaibooks.workspaces WHERE workspace_id = $1', [workspaceId]);
+    return found.rows.length > 0;
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
 }
 
 function getApiBase(): string {
@@ -258,13 +271,18 @@ function getAuthHeaders(request: NextRequest): Record<string, string> | null {
   };
 }
 
-/** Falls back to the account's encrypted Setting Cloud URL stored on the main API. */
-async function resolveConnectionUrl(request: NextRequest): Promise<{ url: string | null; fromAccount: boolean }> {
-  const cookieUrl = getSavedUrl(request);
-  if (cookieUrl) return { url: cookieUrl, fromAccount: false };
+type AccountCloudDb =
+  | { state: 'saved'; url: string }
+  | { state: 'none' }
+  | { state: 'disconnected' }
+  /** Not signed in online, or the API did not answer: says nothing about the account. */
+  | { state: 'unknown' };
+
+/** Reads the workspace's Setting Cloud URL saved (encrypted) on the main API. */
+async function readAccountCloudDb(request: NextRequest): Promise<AccountCloudDb> {
   const apiBase = getApiBase();
   const headers = getAuthHeaders(request);
-  if (!apiBase || !headers) return { url: null, fromAccount: false };
+  if (!apiBase || !headers) return { state: 'unknown' };
   try {
     const res = await fetch(`${apiBase}/business-profile/cloud-db-config`, {
       method: 'GET',
@@ -272,15 +290,49 @@ async function resolveConnectionUrl(request: NextRequest): Promise<{ url: string
       cache: 'no-store',
       signal: AbortSignal.timeout(10000),
     });
-    if (!res.ok) return { url: null, fromAccount: false };
-    const json = (await res.json()) as { configured?: boolean; connectionString?: string };
+    if (!res.ok) return { state: 'unknown' };
+    const json = (await res.json()) as { configured?: boolean; connectionString?: string; disconnected?: boolean };
     if (json?.configured && typeof json.connectionString === 'string' && parsePgMeta(json.connectionString)) {
-      return { url: json.connectionString, fromAccount: true };
+      return { state: 'saved', url: json.connectionString };
     }
+    return { state: json?.disconnected ? 'disconnected' : 'none' };
   } catch {
-    // ignore transient backend fetch failure
+    return { state: 'unknown' };
   }
-  return { url: null, fromAccount: false };
+}
+
+/**
+ * Finds the workspace's database: this browser's cookie, then the account, then
+ * the older cookie that was shared by every workspace in the browser (used only
+ * when that database really holds this workspace).
+ */
+async function resolveConnectionUrl(
+  request: NextRequest,
+  checkAccount = false,
+): Promise<{ url: string | null; saveCookie: boolean; retry: boolean }> {
+  const name = cookieName(request);
+  const own = decryptUrl(request.cookies.get(name)?.value);
+  if (own && !checkAccount) return { url: own, saveCookie: false, retry: false };
+
+  const account = await readAccountCloudDb(request);
+  if (account.state === 'saved') return { url: account.url, saveCookie: account.url !== own, retry: false };
+
+  let url = own;
+  let retry = account.state === 'unknown';
+  if (!url && name !== COOKIE_NAME) {
+    const shared = decryptUrl(request.cookies.get(COOKIE_NAME)?.value);
+    if (shared) {
+      try {
+        if (await databaseHasWorkspace(shared, name.slice(COOKIE_NAME.length + 1))) url = shared;
+      } catch {
+        retry = true;
+      }
+    }
+  }
+  // This browser knows the database but the account lost it: save it back, so the
+  // client's other browsers and devices connect on their own.
+  if (url && account.state === 'none') await syncAccountCloudDb(request, 'PUT', url);
+  return { url, saveCookie: Boolean(url) && url !== own, retry };
 }
 
 async function syncAccountCloudDb(request: NextRequest, method: 'PUT' | 'DELETE', connectionString?: string): Promise<void> {
@@ -342,19 +394,20 @@ export async function POST(request: NextRequest) {
     const action = String(body.action || '');
 
     if (action === 'status') {
-      const { url: saved, fromAccount } = await resolveConnectionUrl(request);
+      const { url: saved, saveCookie, retry } = await resolveConnectionUrl(request, true);
       const meta = saved ? parsePgMeta(saved) : null;
       if (!saved || !meta) {
-        return NextResponse.json({ ok: true, configured: false });
+        return NextResponse.json({ ok: true, configured: false, retry });
       }
       const res = NextResponse.json({ ok: true, configured: true, host: meta.host, database: meta.database });
-      if (fromAccount) setDbCookie(res, saved);
+      if (saveCookie) setDbCookie(request, res, saved);
       return res;
     }
 
     if (action === 'disconnect') {
       await syncAccountCloudDb(request, 'DELETE');
       const res = NextResponse.json({ ok: true, configured: false });
+      res.cookies.delete(cookieName(request));
       res.cookies.delete(COOKIE_NAME);
       return res;
     }
@@ -379,11 +432,11 @@ export async function POST(request: NextRequest) {
       }
       await syncAccountCloudDb(request, 'PUT', connectionString);
       const res = NextResponse.json({ ok: true, configured: true, host: meta.host, database: meta.database });
-      setDbCookie(res, connectionString);
+      setDbCookie(request, res, connectionString);
       return res;
     }
 
-    const { url: savedUrl, fromAccount: urlFromAccount } = await resolveConnectionUrl(request);
+    const { url: savedUrl, saveCookie } = await resolveConnectionUrl(request);
     if (!savedUrl) {
       return NextResponse.json({ ok: false, error: 'Setting Cloud database is not connected.' }, { status: 400 });
     }
@@ -452,7 +505,7 @@ export async function POST(request: NextRequest) {
             ...(availableWorkspaces.length ? { availableWorkspaces } : {}),
           },
         });
-        if (urlFromAccount) setDbCookie(res, savedUrl);
+        if (saveCookie) setDbCookie(request, res, savedUrl);
         return res;
       } catch (err) {
         return NextResponse.json(

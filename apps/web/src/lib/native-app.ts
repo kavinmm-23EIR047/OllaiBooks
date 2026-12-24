@@ -25,6 +25,8 @@ export interface CloudDbCompressionStats {
 
 export interface CloudDbStatus {
   configured: boolean;
+  /** Web: the account could not be checked yet, so ask again shortly. */
+  retry?: boolean;
   host?: string;
   database?: string;
   connectedAt?: string;

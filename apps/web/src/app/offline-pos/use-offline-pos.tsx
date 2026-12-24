@@ -3823,18 +3823,39 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     }
   }, [cloudDb?.configured, cloudDb?.host, cloudDb?.database, cloudBusy, cloudDbWorkspaceId, activeTenantId, notify, mergeRemoteCopy]);
 
+  // Web: each workspace has its own database, so check again when the workspace
+  // changes, and when an offline login turns online.
+  const cloudStatusKey = webMode ? `${activeTenantId}|${posSessionMode || ''}` : '';
+  const cloudStatusTenant = React.useRef(activeTenantId);
+  React.useEffect(() => {
+    if (!webMode || cloudStatusTenant.current === activeTenantId) return;
+    cloudStatusTenant.current = activeTenantId;
+    setCloudDb(null);
+  }, [webMode, activeTenantId]);
+
   React.useEffect(() => {
     const api = getCloudDbApi();
     if (!api) return;
-    void api.status().then((st) => {
+    let cancelled = false;
+    let timer: number | undefined;
+    const check = async (attempt: number) => {
+      const st: (CloudDbStatus & { ok?: boolean }) | null = await api.status().catch(() => null);
+      if (cancelled) return;
       if (st?.ok || st?.configured) {
-        setCloudDb(st);
+        // A database connected by hand while this check was running stays connected.
+        setCloudDb((prev) => (webMode && prev?.configured && !st.configured ? prev : st));
         if (webMode && st.configured) {
           setShop((prev) => (prev.cloudStorage === 'cloud' && prev.cloudSync === 'auto' ? prev : { ...prev, cloudStorage: 'cloud', cloudSync: 'auto' }));
         }
       }
-    });
-  }, [getCloudDbApi, webMode]);
+      // The API may still be waking up: a new browser depends on it to find the database.
+      if (webMode && !st?.configured && (!st?.ok || st.retry) && attempt < 4) {
+        timer = window.setTimeout(() => { void check(attempt + 1); }, 4000 * (attempt + 1));
+      }
+    };
+    void check(0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [getCloudDbApi, webMode, cloudStatusKey]);
 
   // Internet back after a failed sync: retry only when Local + Cloud + Automatic sync are active.
   const pushRef = React.useRef<() => void>(() => {});
