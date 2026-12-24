@@ -5,6 +5,8 @@ import {
 import { isAndroidApp, saveMobileDocumentFile, shareMobileDocumentOrText } from '@/lib/native-app';
 import { customerLabel, money } from '../pos-shared';
 import { dayLabel } from '@/lib/software-business';
+import { whatsAppNumber } from '@/lib/whatsapp-messages';
+import { WhatsAppBillButton } from '../whatsapp-bill-button';
 import type { Pos } from '../use-offline-pos';
 
 /** After a sale: print the bill and the KOT. */
@@ -174,7 +176,7 @@ export function CompletedSaleModal({ pos }: { pos: Pos }) {
                   const html = buildInvoiceHtml(completedSale, shop, { template: invoiceTemplate, paperWidth, autoPrint: false });
                   const shared = await shareMobileDocumentOrText({ title: `Invoice ${completedSale.number}`, text, fileName: `${completedSale.number}.html`, fileData: html, business: shop.name });
                   if (!shared.ok) {
-                    const phoneClean = (completedSale.phone || '').replace(/\D/g, '');
+                    const phoneClean = whatsAppNumber(completedSale.phone);
                     window.open(`https://wa.me/${phoneClean}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
                   }
                 }}
@@ -182,6 +184,7 @@ export function CompletedSaleModal({ pos }: { pos: Pos }) {
               >
                 <Share2 size={14} /> Share
               </button>
+              <WhatsAppBillButton pos={pos} sale={completedSale} />
             </div>
           </div>
 

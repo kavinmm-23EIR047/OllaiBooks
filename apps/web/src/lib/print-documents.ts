@@ -164,7 +164,7 @@ function resolveSupplierState(shop: PrintableShop) {
   return (shop.state ? detectGstState(shop.state) : null) || detectGstState(shop.gstin) || detectGstState(shop.address);
 }
 
-function resolvePlaceOfSupply(sale: PrintableSale, shop: PrintableShop): string {
+export function resolvePlaceOfSupply(sale: PrintableSale, shop: PrintableShop): string {
   if (sale.placeOfSupply) {
     const detected = detectGstState(sale.placeOfSupply);
     return detected ? `${detected.name} (${detected.code})` : sale.placeOfSupply;
@@ -178,7 +178,7 @@ function resolvePlaceOfSupply(sale: PrintableSale, shop: PrintableShop): string 
 }
 
 /** What document title the law expects for this seller + sale. */
-function documentKind(sale: PrintableSale, shop: PrintableShop) {
+export function documentKind(sale: PrintableSale, shop: PrintableShop) {
   if (shop.gstRegistration === 'composition') {
     return {
       title: 'BILL OF SUPPLY',

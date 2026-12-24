@@ -45,6 +45,7 @@ const IntegrationsSection = dynamic(() => import('./sections/integrations').then
 const SettingsSection = dynamic(() => import('./sections/settings').then(module => module.SettingsSection), { loading: PanelLoading });
 const SalarySection = dynamic(() => import('./sections/salary').then(module => module.SalarySection), { loading: PanelLoading });
 const ClientAccountsSection = dynamic(() => import('./sections/client-accounts').then(module => module.ClientAccountsSection), { loading: PanelLoading });
+const WhatsAppSection = dynamic(() => import('./sections/whatsapp').then(module => module.WhatsAppSection), { loading: PanelLoading });
 const ContractsSection = dynamic(() => import('./sections/contracts').then(module => module.ContractsSection), { loading: PanelLoading });
 const ImportProductsModal = dynamic(() => import('./modals/import-products').then(module => module.ImportProductsModal), { loading: PanelLoading });
 const AiCopilotModal = dynamic(() => import('@/components/ai/ai-copilot-modal').then(module => module.AiCopilotModal), { ssr: false });
@@ -62,6 +63,7 @@ const warmPanels = [
   () => import('./sections/salary'),
   () => import('./sections/client-accounts'),
   () => import('./sections/contracts'),
+  () => import('./sections/whatsapp'),
   () => import('./modals/import-products'),
 ];
 
@@ -405,6 +407,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
 
         {tab === 'client-accounts' && <ClientAccountsSection pos={pos} />}
         {tab === 'contracts' && <ContractsSection pos={pos} />}
+        {tab === 'whatsapp' && pos.whatsapp.connection.enabled && <WhatsAppSection key={pos.activeTenantId} pos={pos} />}
         {tab === 'salary' && <SalarySection pos={pos} />}
 
         {/* Global Footer */}

@@ -22,9 +22,9 @@ export function WhatsAppPage() {
   const [configOpen, setConfigOpen] = React.useState(false);
   const [sendOpen, setSendOpen] = React.useState(false);
   const [form, setForm] = React.useState({
-    phoneNumberId: '1463989560130663',
-    wabaId: '2622101091587273',
-    accessToken: 'EAAljSIe4uVwBSzKCDCJKRBdZCGcnHDAUX4ugIHPNDCasN0iTdlMNCnLvSEFMWbnT26dgJJ3RkTmmpc2vJdJfxqLZCP7rPT1Xe28pz16LR0T7wwcZBYpHXdlZBKvUdsqbRvUDOt5wjS9y0CVTjsNcZAbaFZBeytDndHBxk8RMYo7yNaBCZAGYWa3Yq2PzpAnnQ9AIV0KUVXZAdWAmZBgzKVRzNHktlb81PvoBetUU93MUnNf1uhQ2Jgxh2XdPYJ9ikPUB5ZCuq5bZBoehYDy9NfJBoZBZCuRSZCDwZDZD',
+    phoneNumberId: '',
+    wabaId: '',
+    accessToken: '',
     invoiceTemplateName: 'hello_world',
     templateLanguage: 'en_US',
   });

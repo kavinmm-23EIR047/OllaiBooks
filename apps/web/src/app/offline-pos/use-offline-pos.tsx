@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import {
   Activity, ArrowDownToLine, CircleHelp, FileSpreadsheet, Package, Settings2, ShoppingBag,
   ShoppingCart, X, CheckCircle2, AlertCircle, RefreshCw, Boxes, Receipt, ShieldCheck, Database,
-  Plug, HandCoins, Users, CalendarClock,
+  Plug, HandCoins, Users, CalendarClock, MessageCircle,
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { capitalizeFirst } from '@/lib/text-case';
@@ -55,6 +55,7 @@ import {
   billedPeriods, instalmentProblem, localDate, mergeLatest, nextPeriod, receiptProblem, receiptsOf,
   streamOfOrderType, withReceipts, type Instalment, type PaymentReceipt, type ServiceContract,
 } from '@/lib/software-business';
+import { useWhatsApp } from './use-whatsapp';
 import { useCurrentAppVersion } from '@/lib/app-version';
 import { fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
@@ -317,7 +318,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [query, setQuery] = React.useState('');
   const deferredProductQuery = React.useDeferredValue(query);
   const [category, setCategory] = React.useState('All items');
-  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'client-accounts' | 'contracts' | 'salary' | 'settings' | 'integrations' | 'help'>('dashboard');
+  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'client-accounts' | 'contracts' | 'salary' | 'settings' | 'integrations' | 'whatsapp' | 'help'>('dashboard');
   const [purchases, setPurchases] = React.useState<PurchaseRecord[]>([]);
   const [salaryPayments, setSalaryPayments] = React.useState<SalaryPayment[]>([]);
   // Software companies: subscriptions and maintenance agreements invoiced every cycle
@@ -4441,6 +4442,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     F10: () => setDayEndOpen(true),
   }, authReady && ready);
 
+  const whatsapp = useWhatsApp({ tenantId: activeTenantId, ready: authReady && ready && loadedTenantId === activeTenantId, online, shop, notify });
+
   // Sidebar: grouped, merged tabs filtered by Admin feature toggles.
   const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = [
     { label: 'SELL', items: ([
@@ -4460,6 +4463,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       { id: 'client-accounts' as const, label: 'Client Accounts', icon: Users, visible: industry.key === 'software' },
       { id: 'contracts' as const, label: 'Subscriptions & AMC', icon: CalendarClock, visible: industry.key === 'software' },
       { id: 'salary' as const, label: 'Salary Payments', icon: HandCoins, visible: industry.key === 'software' },
+      { id: 'whatsapp' as const, label: 'WhatsApp', icon: MessageCircle, visible: whatsapp.connection.enabled },
     ]).filter(item => item.visible) },
     { label: 'SETUP', items: ([
       { id: 'settings' as const, label: 'Settings', icon: Settings2, visible: features.settings },
@@ -4604,6 +4608,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     renderOwnCloudDbCard, autoRestoreTried, lastAutoPullAt, restoreFromCloudRef,
     currentResetOnApril1, oldBillPreview, applyOldLastBill, applyCustomBillSeries, importOldBills,
     importBackup, printReceipt, navGroups, navItems, navIdFor, isOrderTab,
+    whatsapp,
   };
 }
 

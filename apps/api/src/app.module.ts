@@ -7,6 +7,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { AdminBridgeModule } from './modules/admin-bridge/admin-bridge.module';
 import { BusinessProfileModule } from './modules/business-profile/business-profile.module';
+import { WhatsAppModule } from './modules/whatsapp/whatsapp.module';
 import { HealthModule } from './modules/health/health.module';
 
 @Module({
@@ -19,6 +20,7 @@ import { HealthModule } from './modules/health/health.module';
     IntegrationsModule,
     OrdersModule,
     AdminBridgeModule,
+    WhatsAppModule,
     HealthModule,
   ],
 })

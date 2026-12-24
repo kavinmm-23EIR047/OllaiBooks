@@ -2,6 +2,8 @@ import { Download, Printer, X, Share2 } from 'lucide-react';
 import { buildKotHtml, buildInvoiceShareText, buildInvoiceHtml } from '@/lib/print-documents';
 import { isAndroidApp, saveMobileDocumentFile, shareMobileDocumentOrText } from '@/lib/native-app';
 import { customerLabel, money } from '../pos-shared';
+import { whatsAppNumber } from '@/lib/whatsapp-messages';
+import { WhatsAppBillButton } from '../whatsapp-bill-button';
 import type { Pos } from '../use-offline-pos';
 
 /** In-app invoice and KOT viewer with print and share actions. */
@@ -134,7 +136,7 @@ export function InvoiceViewerModal({ pos }: { pos: Pos }) {
                   business: shop.name,
                 });
                 if (!shared.ok) {
-                  const phoneClean = (invoiceViewer.sale.phone || '').replace(/\D/g, '');
+                  const phoneClean = whatsAppNumber(invoiceViewer.sale.phone);
                   window.open(`https://wa.me/${phoneClean}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
                 }
               }}
@@ -142,6 +144,7 @@ export function InvoiceViewerModal({ pos }: { pos: Pos }) {
             >
               <Share2 size={14} /> Share / WhatsApp
             </button>
+            <WhatsAppBillButton pos={pos} sale={invoiceViewer.sale} />
           </div>
           <button
             type="button"

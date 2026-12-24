@@ -30,7 +30,7 @@ export class ApiClient {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `API Error: ${response.status} ${response.statusText}`);
+      throw Object.assign(new Error(errorData.message || `API Error: ${response.status} ${response.statusText}`), { status: response.status, code: errorData.error });
     }
 
     if (response.status === 204) return undefined as T;
