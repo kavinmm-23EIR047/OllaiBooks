@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { receiptsOf, type PaymentReceipt } from '@/lib/software-business';
 import { Banknote, Clock, CreditCard, Minus, Plus, Printer, QrCode, Utensils, X } from 'lucide-react';
 import { displayName as formatDisplayName } from '@/lib/display-name';
 
@@ -819,6 +820,7 @@ interface ReportSale {
   balanceDue?: number;
   method: string;
   payments?: PaymentPart[];
+  receipts?: PaymentReceipt[];
   orderType?: string;
   status?: 'void';
   voidReason?: string;
@@ -831,7 +833,16 @@ export function summariseDay(sales: ReportSale[], day: string) {
   const voided = sameDay.filter((sale) => sale.status === 'void');
   const sum = (list: ReportSale[], pick: (sale: ReportSale) => number) => round2(list.reduce((total, sale) => total + (Number(pick(sale)) || 0), 0));
   const byPayment = new Map<string, number>();
+  // Part-paid bills keep dated payments: count each on the day the money came in,
+  // including today's payment on an older bill.
+  for (const sale of sales) {
+    if (sale.status === 'void' || !sale.receipts?.length) continue;
+    for (const part of receiptsOf({ ...sale, id: sale.number, customer: '', phone: '', paid: sale.paid ?? 0, items: [] })) {
+      if (part.date === day) byPayment.set(part.method, round2((byPayment.get(part.method) || 0) + part.amount));
+    }
+  }
   for (const sale of live) {
+    if (sale.receipts?.length) continue;
     const collected = Number(sale.paid ?? sale.total) || 0;
     if (collected <= 0) continue;
     const parts = sale.payments?.length ? sale.payments : [{ method: sale.method || 'Other', amount: collected }];

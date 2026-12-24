@@ -7,6 +7,7 @@ import type { CalendarEventKind } from '@/components/pos/business-calendar';
 import type { BillSeries } from '@/lib/bill-series';
 import type { InventoryItem } from '@/lib/inventory';
 import type { GstRegistrationType } from '@/lib/print-documents';
+import { streamOfOrderType, type Instalment, type PaymentReceipt, type WorkStream } from '@/lib/software-business';
 import type { ChoiceGroup, ItemOption, PaymentPart } from './restaurant-tools';
 
 /** Types, constants and helpers shared by the offline POS hook, screens and popups. */
@@ -57,6 +58,8 @@ export interface LineItem {
   note?: string;
   /** Quantity already sent to the kitchen (running tables print only the new items). */
   kotQty?: number;
+  /** Subscription / maintenance agreement this line bills one period of. */
+  contractId?: string;
 }
 
 export interface Sale {
@@ -77,6 +80,8 @@ export interface Sale {
   convenienceFee?: number;
   total: number;
   paid: number;
+  /** Calendar date when the latest payment was collected. */
+  paymentDate?: string;
   advanceAmount?: number;
   balanceDue?: number;
   method: string;
@@ -99,6 +104,12 @@ export interface Sale {
   websiteOrderId?: string;
   /** Split payment parts, e.g. Cash ₹200 + UPI ₹150. */
   payments?: PaymentPart[];
+  /** Every payment received on this bill (read it with receiptsOf: older bills have none). */
+  receipts?: PaymentReceipt[];
+  /** Agreed instalments for a client who pays in parts. */
+  instalments?: Instalment[];
+  /** Software companies: the kind of work this invoice is for. */
+  workStream?: WorkStream;
   /** Cancelled bills stay in history for audit but are excluded from sales totals. */
   status?: 'void';
   voidReason?: string;
@@ -126,6 +137,24 @@ export interface HeldOrder {
   discount: number;
   discountMode?: 'flat' | 'percent';
   websiteOrderId?: string;
+}
+
+export interface SalaryPayment {
+  id: string;
+  employeeName: string;
+  role?: string;
+  amount: number;
+  paymentDate: string;
+  paymentMethod: string;
+  note?: string;
+  /** Month the salary is for (YYYY-MM); it is often paid in the next month. */
+  salaryMonth?: string;
+  /** Work the salary was for. Empty = shared / office. */
+  workStream?: WorkStream;
+  /** Client invoice (project) the salary was for. */
+  saleId?: string;
+  createdAt: string;
+  deletedAt?: string;
 }
 
 export interface PendingWebsiteUpdate {
@@ -425,6 +454,13 @@ export const makeId = () => typeof crypto !== 'undefined' && 'randomUUID' in cry
   ? crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+/** Accounts set up earlier saved a shorter list of invoice types: add any kind of work it lacks. */
+function withAllWorkTypes(saved: string[] | undefined, defaults: string[]) {
+  const own = saved?.length ? saved : defaults;
+  const covered = new Set(own.map(streamOfOrderType));
+  return [...own, ...defaults.filter(type => !covered.has(streamOfOrderType(type)))];
+}
+
 export function getIndustryProfile(businessType: string, adminConfig?: TenantAppConfig | null) {
   const { config, preset, hasAdminOverride } = resolveTenantAppConfig(adminConfig, businessType);
   return {
@@ -435,7 +471,9 @@ export function getIndustryProfile(businessType: string, adminConfig?: TenantApp
     dateLabel: config.labels?.dateLabel || preset.dateLabel,
     notesLabel: config.labels?.notesLabel || preset.notesLabel,
     notesPlaceholder: config.labels?.notesPlaceholder || preset.notesPlaceholder,
-    orderTypes: config.labels?.orderTypes?.length ? config.labels.orderTypes : preset.orderTypes,
+    orderTypes: preset.id === 'software'
+      ? withAllWorkTypes(config.labels?.orderTypes, preset.orderTypes)
+      : config.labels?.orderTypes?.length ? config.labels.orderTypes : preset.orderTypes,
     features: config.features,
     extraCategories: config.labels?.extraCategories || [],
     hiddenCategories: config.labels?.hiddenCategories || [],

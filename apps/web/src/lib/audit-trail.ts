@@ -10,6 +10,7 @@
 
 export type AuditAction =
   | 'sale.created'
+  | 'sale.updated'
   | 'sale.printed'
   | 'sale.voided'
   | 'website_order.deleted'
@@ -27,6 +28,10 @@ export type AuditAction =
   | 'stock.moved'
   | 'purchase.recorded'
   | 'purchase.deleted'
+  | 'salary.recorded'
+  | 'salary.deleted'
+  | 'contract.saved'
+  | 'contract.deleted'
   | 'settings.updated'
   | 'logo.updated'
   | 'backup.exported'
@@ -105,14 +110,15 @@ export function verifyAuditChain(log: AuditEntry[] | undefined): { ok: boolean; 
 }
 
 export function auditSeverity(action: AuditAction): AuditSeverity {
-  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'website_order.deleted' || action === 'purchase.deleted' || action === 'product.deleted') return 'danger';
+  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'website_order.deleted' || action === 'purchase.deleted' || action === 'salary.deleted' || action === 'contract.deleted' || action === 'product.deleted') return 'danger';
   if (action === 'sync.blocked_offline' || action === 'network.offline' || action === 'product.archived') return 'warning';
-  if (action === 'sync.success' || action === 'sale.created' || action === 'purchase.recorded' || action === 'network.online') return 'success';
+  if (action === 'sync.success' || action === 'sale.created' || action === 'purchase.recorded' || action === 'salary.recorded' || action === 'network.online') return 'success';
   return 'info';
 }
 
 export const AUDIT_LABELS: Record<AuditAction, string> = {
   'sale.created': 'Bill saved',
+  'sale.updated': 'Bill payment edited',
   'sale.printed': 'Printed',
   'sale.voided': 'Bill cancelled',
   'website_order.deleted': 'Website order deleted',
@@ -130,6 +136,10 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'stock.moved': 'Stock movement',
   'purchase.recorded': 'Purchase recorded',
   'purchase.deleted': 'Purchase deleted',
+  'salary.recorded': 'Salary payment recorded',
+  'salary.deleted': 'Salary payment deleted',
+  'contract.saved': 'Subscription / AMC saved',
+  'contract.deleted': 'Subscription / AMC deleted',
   'settings.updated': 'Settings changed',
   'logo.updated': 'Logo updated',
   'backup.exported': 'Backup exported',

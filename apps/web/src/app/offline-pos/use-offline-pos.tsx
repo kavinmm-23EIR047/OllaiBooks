@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import {
   Activity, ArrowDownToLine, CircleHelp, FileSpreadsheet, Package, Settings2, ShoppingBag,
   ShoppingCart, X, CheckCircle2, AlertCircle, RefreshCw, Boxes, Receipt, ShieldCheck, Database,
-  Plug,
+  Plug, HandCoins, Users, CalendarClock,
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { capitalizeFirst } from '@/lib/text-case';
@@ -51,6 +51,10 @@ import {
   type DesktopPaths, type CloudDbStatus, type MobileSavedFile,
 } from '@/lib/native-app';
 import { webCloudDb } from '@/lib/web-cloud-db';
+import {
+  billedPeriods, instalmentProblem, localDate, mergeLatest, nextPeriod, receiptProblem, receiptsOf,
+  streamOfOrderType, withReceipts, type Instalment, type PaymentReceipt, type ServiceContract,
+} from '@/lib/software-business';
 import { useCurrentAppVersion } from '@/lib/app-version';
 import { fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
@@ -60,7 +64,7 @@ import {
   type OptionRow, type PaymentPart, type RunningTable,
 } from './restaurant-tools';
 import {
-  type Product, type LineItem, type Sale, type HeldOrder, type PendingWebsiteUpdate,
+  type Product, type LineItem, type Sale, type HeldOrder, type PendingWebsiteUpdate, type SalaryPayment,
   type PosReminder, type Shop, STORAGE_CONSENT_KEY, LEGACY_STORAGE_CONSENT_KEY,
   moveLegacyPurchaseProducts, canWriteDeviceFiles, safeHex, mixHex, BRAND_ACCENT, luminance,
   GSTIN_PATTERN, sanitizeIntDigits, customerLabel, resizeCustomisationImage, type WorkspaceItem,
@@ -313,8 +317,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [query, setQuery] = React.useState('');
   const deferredProductQuery = React.useDeferredValue(query);
   const [category, setCategory] = React.useState('All items');
-  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'settings' | 'integrations' | 'help'>('dashboard');
+  const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'client-accounts' | 'contracts' | 'salary' | 'settings' | 'integrations' | 'help'>('dashboard');
   const [purchases, setPurchases] = React.useState<PurchaseRecord[]>([]);
+  const [salaryPayments, setSalaryPayments] = React.useState<SalaryPayment[]>([]);
+  // Software companies: subscriptions and maintenance agreements invoiced every cycle
+  const [contracts, setContracts] = React.useState<ServiceContract[]>([]);
   // Raw materials, parts & tools (from purchase bills) — kept separate from sellable products
   const [inventory, setInventory] = React.useState<InventoryItem[]>([]);
 
@@ -335,6 +342,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [customisationImage, setCustomisationImage] = React.useState('');
   const [advanceAmount, setAdvanceAmount] = React.useState<number | ''>('');
   const [collectBalanceSale, setCollectBalanceSale] = React.useState<Sale | null>(null);
+  const [editPaymentSale, setEditPaymentSale] = React.useState<Sale | null>(null);
   // Order details window (owner view): items, customisation design, payment.
   const [orderDetails, setOrderDetails] = React.useState<Sale | null>(null);
   const [websiteOrderDetails, setWebsiteOrderDetails] = React.useState<any | null>(null);
@@ -353,6 +361,13 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   };
   const [collectBalanceMethod, setCollectBalanceMethod] = React.useState('UPI');
   const [collectBalanceAmount, setCollectBalanceAmount] = React.useState<number | ''>('');
+  const [collectBalanceDate, setCollectBalanceDate] = React.useState(() => localDate(new Date()));
+  const [collectBalanceReference, setCollectBalanceReference] = React.useState('');
+  const collectBalanceSaleId = collectBalanceSale?.id;
+  React.useEffect(() => {
+    setCollectBalanceDate(localDate(new Date()));
+    setCollectBalanceReference('');
+  }, [collectBalanceSaleId]);
   const [method, setMethod] = React.useState('UPI');
   const [discount, setDiscount] = React.useState(0);
   const [discountMode, setDiscountMode] = React.useState<'flat' | 'percent'>('flat');
@@ -745,13 +760,16 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       products: features.products,
       'sales-report': features.reports,
       'purchase-report': features.reports,
+      'client-accounts': industry.key === 'software',
+      contracts: industry.key === 'software',
+      salary: industry.key === 'software',
       settings: features.settings,
       integrations: features.websiteOrders,
     };
     if (allowedByTab[tab] === false) {
       setTab(features.billing ? 'billing' : 'dashboard');
     }
-  }, [tab, features]);
+  }, [tab, features, industry.key]);
 
   // 2. Load Tenant-specific Offline Data from IndexedDB. Never filter or rewrite
   // user records here: names can match sample data and must still be preserved.
@@ -783,6 +801,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         setSales([]);
       }
       setPurchases(Array.isArray(data?.purchases) ? data.purchases as PurchaseRecord[] : []);
+      setSalaryPayments(Array.isArray(data?.salaryPayments) ? data.salaryPayments as SalaryPayment[] : []);
+      setContracts(Array.isArray(data?.contracts) ? data.contracts as ServiceContract[] : []);
       const moved = moveLegacyPurchaseProducts(storedProducts, Array.isArray(data?.inventory) ? data.inventory as InventoryItem[] : []);
       if (moved.count) setProducts(moved.products);
       setInventory(moved.inventory);
@@ -837,7 +857,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
 
   // 3. Auto-save State to IndexedDB on Changes (debounced to keep 10k+ bill counters responsive)
   const latestPosPayloadRef = React.useRef<Parameters<typeof saveOfflinePosData>[0] | null>(null);
-  latestPosPayloadRef.current = { products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt };
+  latestPosPayloadRef.current = { products, deletedProductIds, sales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt };
   React.useEffect(() => {
     if (!ready || !activeTenantId || loadedTenantId !== activeTenantId || storageLocked) return;
     const tenantToSave = activeTenantId;
@@ -866,7 +886,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onHide);
     };
-  }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
+  }, [products, deletedProductIds, sales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, ready, loadedTenantId, activeTenantId, storageLocked, notify]);
 
   // Record settings edits in the audit trail (debounced so typing doesn't flood the log)
   const settingsSnapshot = React.useRef<string | null>(null);
@@ -2255,9 +2275,17 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       ...(taxInclusive ? { taxInclusive: true } : {}),
       total,
       paid: amountCollectedNow,
+      ...(amountCollectedNow > 0 ? { paymentDate: localDate(date) } : {}),
       ...(usesAdvancePayment ? { advanceAmount: effectiveAdvance, balanceDue: preorderBalance } : {}),
       method: amountCollectedNow === 0 ? 'Unpaid (Book)' : isSplit ? 'Split' : method,
       ...(isSplit && amountCollectedNow > 0 ? { payments: splitParts } : {}),
+      // Part-paid bills keep every payment with its own date, starting with this one.
+      ...(usesAdvancePayment && amountCollectedNow > 0 ? {
+        receipts: (isSplit ? splitParts.filter(part => part.amount > 0) : [{ method, amount: amountCollectedNow }]).map(part => ({
+          id: makeId(), date: localDate(date), amount: roundMoney(part.amount), method: part.method, recordedBy: auditActor, recordedAt: date,
+        })),
+      } : {}),
+      ...(isSoftwareBilling ? { workStream: streamOfOrderType(orderType) } : {}),
       note: note.trim(),
       pickup: deliveryDate || pickup,
       orderType,
@@ -2285,7 +2313,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     const nextProducts = products;
 
     const persistSale = () => {
-      void saveOfflinePosData({ products: nextProducts, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
+      void saveOfflinePosData({ products: nextProducts, deletedProductIds, sales: nextSales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId)
         .then(mode => setStorageMode(mode))
         .catch(error => notify('error', 'This bill wasn’t saved', error instanceof Error ? error.message : 'Device storage refused the bill. Free some space and try again.'));
     };
@@ -2391,25 +2419,32 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       notify('warning', 'Enter payment amount', 'Enter an amount greater than zero.');
       return;
     }
-    const nextPaid = roundMoney(collectBalanceSale.paid + collected);
-    const nextBalance = roundMoney(Math.max(0, collectBalanceSale.total - nextPaid));
+    const at = new Date();
+    const receivedOn = collectBalanceDate || localDate(at);
+    if (receivedOn > localDate(at)) {
+      notify('warning', 'Check the payment date', 'A payment can’t be dated in the future.');
+      return;
+    }
+    const receipt: PaymentReceipt = {
+      id: makeId(), date: receivedOn, amount: collected, method: collectBalanceMethod,
+      ...(collectBalanceReference.trim() ? { reference: collectBalanceReference.trim() } : {}),
+      recordedBy: auditActor, recordedAt: at.toISOString(),
+    };
     const updatedSale: Sale = {
-      ...collectBalanceSale,
+      ...withReceipts(collectBalanceSale, [...receiptsOf(collectBalanceSale), receipt]),
       customer: customerLabel(collectBalanceSale.customer),
-      paid: nextPaid,
-      balanceDue: nextBalance,
-      method: collectBalanceSale.paid === 0 ? collectBalanceMethod : `${collectBalanceSale.method} + ${collectBalanceMethod}`,
       sync: 'pending',
     };
+    const nextBalance = updatedSale.balanceDue || 0;
     const nextSales = sales.map(s => (s.id === collectBalanceSale.id ? updatedSale : s));
     const nextAudit = appendAudit(auditLog, {
-      action: 'sale.created',
-      summary: `Balance payment ${money(collected)} via ${collectBalanceMethod} on ${collectBalanceSale.number} (Balance left: ${money(nextBalance)})`,
+      action: 'sale.updated',
+      summary: `Balance payment ${money(collected)} via ${collectBalanceMethod} (received ${receivedOn}) on ${collectBalanceSale.number} (Balance left: ${money(nextBalance)})`,
       actor: auditActor,
       ref: collectBalanceSale.number,
       amount: collected,
     });
-    const mode = await saveOfflinePosData({ products, deletedProductIds, sales: nextSales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    const mode = await saveOfflinePosData({ products, deletedProductIds, sales: nextSales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
     setStorageMode(mode);
     setSales(nextSales);
     setAuditLog(nextAudit);
@@ -2417,6 +2452,132 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setCollectBalanceAmount('');
     setCompletedSale(updatedSale);
     notify('success', `Collected ${money(collected)}`, nextBalance === 0 ? `${updatedSale.number} is now fully paid.` : `Remaining balance: ${money(nextBalance)}.`);
+  };
+
+  /** Saves a bill's full payment history and its planned instalments. */
+  const saveEditedPayment = async (saleId: string, receipts: PaymentReceipt[], instalments: Instalment[]) => {
+    const target = sales.find(sale => sale.id === saleId);
+    if (!target) return;
+    const problem = receiptProblem(target.total, receipts, localDate(new Date())) || instalmentProblem(target.total, instalments);
+    if (problem) { notify('warning', 'Check the payments', problem); return; }
+    const at = new Date().toISOString();
+    const before = new Map(receiptsOf(target).map(item => [item.id, item]));
+    const same = (a: PaymentReceipt, b: PaymentReceipt) => a.amount === b.amount && a.date === b.date && a.method === b.method
+      && (a.reference || '') === (b.reference || '') && (a.note || '') === (b.note || '');
+    // Only entries that really changed are stamped with who changed them.
+    const stamped = receipts.map(item => {
+      const old = before.get(item.id);
+      return old && same(old, item) ? old : { ...item, amount: roundMoney(item.amount), recordedBy: auditActor, recordedAt: at };
+    });
+    const describe = (item: PaymentReceipt) => `${money(item.amount)} ${item.method} ${item.date}`;
+    const keptIds = new Set(stamped.map(item => item.id));
+    const changes = [
+      ...stamped.filter(item => !before.has(item.id)).map(item => `added ${describe(item)}`),
+      ...stamped.filter(item => before.has(item.id) && !same(before.get(item.id)!, item)).map(item => `changed ${describe(before.get(item.id)!)} to ${describe(item)}`),
+      ...Array.from(before.values()).filter(item => !keptIds.has(item.id)).map(item => `removed ${describe(item)}`),
+    ];
+    if (JSON.stringify(target.instalments || []) !== JSON.stringify(instalments)) changes.push(instalments.length ? `instalment plan: ${instalments.map(i => `${i.label} ${money(i.amount)} by ${i.dueDate}`).join(', ')}` : 'instalment plan removed');
+    if (!changes.length) { setEditPaymentSale(null); return; }
+    const updatedSale: Sale = { ...withReceipts(target, stamped), instalments, sync: 'pending' };
+    if (!instalments.length) delete updatedSale.instalments;
+    const nextSales = sales.map(sale => sale.id === saleId ? updatedSale : sale);
+    const nextAudit = appendAudit(auditLog, {
+      action: 'sale.updated',
+      summary: `${target.number} payments: ${changes.join('; ')} · balance ${money(updatedSale.balanceDue || 0)}`,
+      actor: auditActor,
+      ref: target.number,
+      amount: updatedSale.paid,
+    });
+    const mode = await saveOfflinePosData({ products, deletedProductIds, sales: nextSales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    setStorageMode(mode);
+    setSales(nextSales);
+    setAuditLog(nextAudit);
+    setOrderDetails(current => current?.id === saleId ? updatedSale : current);
+    setEditPaymentSale(null);
+    notify('success', 'Payments updated', `${target.number} · Paid ${money(updatedSale.paid)} · Balance ${money(updatedSale.balanceDue || 0)}.`);
+  };
+
+  /** Adds or updates a subscription / maintenance agreement. */
+  const saveContract = (input: Omit<ServiceContract, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+    const at = new Date().toISOString();
+    const existing = input.id ? contracts.find(item => item.id === input.id) : undefined;
+    const record: ServiceContract = { ...existing, ...input, id: existing?.id || makeId(), createdAt: existing?.createdAt || at, updatedAt: at };
+    setContracts(current => (existing ? current.map(item => item.id === record.id ? record : item) : [record, ...current]));
+    recordAudit('contract.saved', `${record.client} · ${record.title} · ${money(record.amount)} ${record.cycle} · ${record.status}`, { ref: record.id, amount: record.amount });
+    notify('success', existing ? 'Agreement updated' : 'Agreement added', `${record.client} · ${record.title}`);
+  };
+
+  /** Kept as a marked record, so the deletion also reaches the client's other devices. */
+  const deleteContract = (id: string) => {
+    const target = contracts.find(item => item.id === id);
+    if (!target) return;
+    const at = new Date().toISOString();
+    setContracts(current => current.map(item => item.id === id ? { ...item, deletedAt: at, updatedAt: at } : item));
+    recordAudit('contract.deleted', `Removed ${target.client} · ${target.title}`, { ref: id, amount: target.amount });
+    notify('info', 'Agreement removed', 'Invoices already made from it are kept.');
+  };
+
+  /** Loads the next period of an agreement into billing. It counts as billed once the invoice is saved. */
+  const billContract = (contract: ServiceContract) => {
+    if (cart.length && !window.confirm('Start this invoice? The items in the current invoice will be cleared.')) return;
+    const period = nextPeriod(contract, billedPeriods(sales).get(contract.id) || 0);
+    const label = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    setCart([{
+      productId: contract.id, lineId: `contract:${contract.id}`, contractId: contract.id,
+      name: `${contract.title} (${label(period.from)} – ${label(period.to)})`,
+      quantity: 1, price: contract.amount, unit: 'nos',
+    }]);
+    setCustomer(contract.client);
+    setPhone(contract.phone);
+    setCustomerGstin(contract.gstin || '');
+    setCustomerState('');
+    setCustomerAddress('');
+    setNote('');
+    setDiscount(0);
+    setAdvanceAmount('');
+    setSplitParts([]);
+    setCashTendered('');
+    setBillingWebsiteOrderId(null);
+    setBillingWebsiteOrderNumber(null);
+    setOrderType(industry.orderTypes.find(type => streamOfOrderType(type) === contract.kind) || (contract.kind === 'subscription' ? 'Subscription renewal' : 'Support / maintenance'));
+    setTab('billing');
+  };
+
+  const saveSalaryPayment = async (input: Omit<SalaryPayment, 'id' | 'createdAt'>) => {
+    const record: SalaryPayment = { ...input, id: makeId(), createdAt: new Date().toISOString() };
+    const nextSalaryPayments = [record, ...salaryPayments];
+    const nextAudit = appendAudit(auditLog, {
+      action: 'salary.recorded',
+      summary: `Salary paid to ${record.employeeName}: ${money(record.amount)} on ${record.paymentDate}`,
+      actor: auditActor,
+      ref: record.id,
+      amount: record.amount,
+    });
+    const mode = await saveOfflinePosData({ products, deletedProductIds, sales, purchases, salaryPayments: nextSalaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    setStorageMode(mode);
+    setSalaryPayments(nextSalaryPayments);
+    setAuditLog(nextAudit);
+    notify('success', 'Salary payment saved', `${record.employeeName} · ${money(record.amount)}.`);
+  };
+
+  const deleteSalaryPayment = async (salaryId: string) => {
+    const target = salaryPayments.find(payment => payment.id === salaryId);
+    if (!target) return;
+    const deletedAt = new Date().toISOString();
+    // Marked, not dropped: otherwise the cloud copy would bring the payment back.
+    const nextSalaryPayments = salaryPayments.map(payment => payment.id === salaryId ? { ...payment, deletedAt } : payment);
+    const nextAudit = appendAudit(auditLog, {
+      action: 'salary.deleted',
+      summary: `Removed salary payment for ${target.employeeName}: ${money(target.amount)}`,
+      actor: auditActor,
+      ref: target.id,
+      amount: target.amount,
+    });
+    const mode = await saveOfflinePosData({ products, deletedProductIds, sales, purchases, salaryPayments: nextSalaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+    setStorageMode(mode);
+    setSalaryPayments(nextSalaryPayments);
+    setAuditLog(nextAudit);
+    notify('info', 'Salary payment removed', target.employeeName);
   };
 
   const resetProductForm = () => {
@@ -2574,7 +2735,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     });
     try {
       const mode = await saveOfflinePosData(
-        { products: nextProducts, deletedProductIds: nextDeletedIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+        { products: nextProducts, deletedProductIds: nextDeletedIds, sales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
         activeTenantId,
       );
       setStorageMode(mode);
@@ -2644,7 +2805,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       stockMovements: [...(item.stockMovements || []), movement],
     } : item);
     try {
-      const mode = await saveOfflinePosData({ products: nextProducts, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
+      const mode = await saveOfflinePosData({ products: nextProducts, deletedProductIds, sales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt }, activeTenantId);
       setStorageMode(mode);
       setProducts(nextProducts);
       setToast(`${stockDirection === 'IN' ? 'Stock received' : 'Stock removed'} · ${product.name}: ${stockChange} ${product.stockUnit || 'units'}`);
@@ -2921,7 +3082,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     });
 
     const mode = await saveOfflinePosData(
-      { products, deletedProductIds, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+      { products, deletedProductIds, sales, purchases: nextPurchases, salaryPayments, contracts, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
       activeTenantId,
     );
     setStorageMode(mode);
@@ -2933,7 +3094,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       ? ` Inventory updated (${updatedCount} updated, ${addedCount} new).`
       : '';
     notify('success', `Purchase saved · ${record.shopName}`, `${money(record.totalAmount)} recorded.${stockNote}`);
-  }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
+  }, [products, deletedProductIds, sales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
 
   const handleDeletePurchase = React.useCallback(async (id: string) => {
     const target = purchases.find((p) => p.id === id);
@@ -2948,7 +3109,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       amount: target.totalAmount,
     });
     const mode = await saveOfflinePosData(
-      { products, deletedProductIds, sales, purchases: nextPurchases, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
+      { products, deletedProductIds, sales, purchases: nextPurchases, salaryPayments, contracts, inventory: nextInventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog: nextAudit, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt },
       activeTenantId,
     );
     setStorageMode(mode);
@@ -2956,7 +3117,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     if (nextInventory !== inventory) setInventory(nextInventory);
     setAuditLog(nextAudit);
     notify('info', 'Purchase removed', target.shopName);
-  }, [products, deletedProductIds, sales, purchases, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
+  }, [products, deletedProductIds, sales, purchases, salaryPayments, contracts, inventory, heldOrders, pendingWebsiteUpdates, shop, taxEnabled, taxRate, auditLog, reminders, cloudBackupAt, lastSyncedAt, lastBackupAt, activeTenantId, auditActor, notify]);
 
   const handleInventoryChange = React.useCallback((next: InventoryItem[], summary: string) => {
     setInventory(next);
@@ -2964,7 +3125,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   }, [recordAudit]);
 
   // Full Device Backup & Restore (JSON)
-  const backupData = () => ({ tenantId: activeTenantId, shop, products, deletedProductIds, deletedWebsiteOrderIds, sales, purchases, inventory, reminders, heldOrders, pendingWebsiteUpdates, websiteOrders: remoteWebsiteOrders, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
+  const backupData = () => ({ tenantId: activeTenantId, shop, products, deletedProductIds, deletedWebsiteOrderIds, sales, purchases, salaryPayments, contracts, inventory, reminders, heldOrders, pendingWebsiteUpdates, websiteOrders: remoteWebsiteOrders, importedWebsiteOrders, taxEnabled, taxRate, auditLog, lastSyncedAt, cloudBackupAt });
   const backupFileName = () => `olaibooks-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
 
   const cloudDbWorkspaceId = activeTenantId || safeSegment(shop.name, 'My Business');
@@ -2978,7 +3139,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   // Bills are never changed in place, so an edited bill is a new object and is sent again.
   const pushedSalesRef = React.useRef(new WeakSet<Sale>());
   const fullSalesPushKeyRef = React.useRef('');
-  const pushToOwnDatabase = React.useCallback(async (manual = false): Promise<boolean> => {
+  const pushToOwnDatabase = React.useCallback(async (manual = false, cloudSettings?: { salaryPayments?: unknown; contracts?: unknown } | null): Promise<boolean> => {
     if (cloudReplacementInProgress.current) return false;
     if (storageChoice === 'local') {
       if (manual) notify('info', 'Local device only mode', 'Switch to Local + Cloud in Backup & Help to upload to Setting Cloud.');
@@ -3006,6 +3167,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
         ...remoteWebsiteOrdersRef.current,
         ...importedWebsiteOrdersRef.current.filter(o => !seenWebOrderIds.has(String(o?.id))),
       ];
+      const salaryToSend = mergeLatest(salaryPayments, cloudSettings?.salaryPayments);
+      const contractsToSend = mergeLatest(contracts, cloudSettings?.contracts);
       const payload = {
         workspaceId: cloudDbWorkspaceId,
         settings: {
@@ -3014,6 +3177,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           taxRate,
           reminders,
           heldOrders,
+          // Joined with the copy just downloaded, so another device's entries are not replaced.
+          ...(salaryToSend.length ? { salaryPayments: salaryToSend } : {}),
+          ...(contractsToSend.length ? { contracts: contractsToSend } : {}),
           auditLog: auditLog.slice(-5000),
           pendingWebsiteUpdates,
           deletedProductIds,
@@ -3093,7 +3259,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     } finally {
       if (manual) setCloudDbBusy('idle');
     }
-  }, [cloudDbWorkspaceId, cloudDb?.host, cloudDb?.database, storageChoice, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, inventory, notify]);
+  }, [cloudDbWorkspaceId, cloudDb?.host, cloudDb?.database, storageChoice, shop, taxEnabled, taxRate, reminders, heldOrders, auditLog, pendingWebsiteUpdates, deletedProductIds, sales, products, purchases, salaryPayments, contracts, inventory, notify]);
   pushToOwnDatabaseRef.current = pushToOwnDatabase;
 
   const exportBackup = async (options?: { silent?: boolean; skipCloud?: boolean }) => {
@@ -3453,16 +3619,19 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     setCloudBusy('backup');
     try {
       const api = getCloudDbApi();
+      let cloudSettings: { salaryPayments?: unknown; contracts?: unknown } | null = null;
       if (api) {
         const pulled = await api.pull(cloudDbWorkspaceId).catch(() => null);
         if (pulled?.ok && pulled.data) {
           const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [] } = pulled.data;
+          cloudSettings = settings;
           const localSaleIds = new Set(sales.map((s) => s.id));
           const localProdIds = new Set(products.map((p) => p.id));
           const localWebOrderIds = new Set(websiteOrders.map((o) => String(o.id)));
           const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
             || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
             || (dbWebsiteOrders as any[]).some((o) => o?.id && !localWebOrderIds.has(String(o.id)))
+            || Boolean(settings?.salaryPayments?.length || settings?.contracts?.length)
             || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || Boolean(settings)));
           if (hasIncoming) {
             mergeRemoteCopy(
@@ -3474,7 +3643,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           }
         }
       }
-      const ok = await pushToOwnDatabase(true);
+      const ok = await pushToOwnDatabase(true, cloudSettings);
       if (ok) recordAudit('sync.success', 'Setting Cloud backup: sales, invoices, reports & workspace synced compressed');
     } finally {
       setCloudBusy('idle');
@@ -3511,7 +3680,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       const deletedWebSet = new Set(mergedDeletedWebIds);
       const cloudWebsiteOrders: any[] = (Array.isArray(data.websiteOrders) ? data.websiteOrders : [])
         .filter((o: any) => o?.id && !deletedWebSet.has(String(o.id)));
-      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudHeldOrders.length && !cloudPendingWebsiteUpdates.length && !cloudWebsiteOrders.length && !data.shop) {
+      if (!cloudSales.length && !visibleCloudProducts.length && !cloudDeletedProductIds.length && !cloudPurchases.length && !cloudReminders.length && !cloudHeldOrders.length && !cloudPendingWebsiteUpdates.length && !cloudWebsiteOrders.length && !data.salaryPayments?.length && !data.contracts?.length && !data.shop) {
         if (!automatic) notify('info', `Nothing in ${sourceLabel} yet`, 'Sync once to make the first copy.');
         return;
       }
@@ -3577,6 +3746,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           });
         });
       }
+      setSalaryPayments(current => mergeLatest(current, data.salaryPayments));
+      setContracts(current => mergeLatest(current, data.contracts));
       setAuditLog(current => addMissing(current, cloudAudit));
       if (data.shop) {
         setShop(prev => {
@@ -3677,10 +3848,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   // Auto-sync changed workspace data (compressed) only when Local + Cloud AND Automatic sync are enabled
   React.useEffect(() => {
     if (!cloudAuto || !online || !ready || loadedTenantId !== activeTenantId) return;
-    if (!sales.length && !products.length && !purchases.length && !inventory.length && !remoteWebsiteOrders.length && !importedWebsiteOrders.length && !deletedWebsiteOrderIds.length && !shop.phone && !shop.address && !shop.logo) return;
+    if (!sales.length && !products.length && !purchases.length && !inventory.length && !salaryPayments.length && !contracts.length && !remoteWebsiteOrders.length && !importedWebsiteOrders.length && !deletedWebsiteOrderIds.length && !shop.phone && !shop.address && !shop.logo) return;
     const timer = window.setTimeout(() => { void pushToOwnDatabase(false); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, remoteWebsiteOrders.length, websiteOrdersRevision, importedWebsiteOrders.length, deletedWebsiteOrderIds.length, shop, taxEnabled, taxRate]);
+  }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pushToOwnDatabase, sales.length, products.length, purchases.length, inventory.length, salaryPayments, contracts, remoteWebsiteOrders.length, websiteOrdersRevision, importedWebsiteOrders.length, deletedWebsiteOrderIds.length, shop, taxEnabled, taxRate]);
 
   const connectOwnDatabase = async () => {
     const api = getCloudDbApi();
@@ -3707,6 +3878,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
         const hasIncoming = (dbSales as Sale[]).some((s) => s.id && !localSaleIds.has(s.id))
           || (dbProducts as Product[]).some((p) => p.id && !localProdIds.has(p.id))
           || (dbWebsiteOrders as any[]).some((o) => o?.id && !localWebOrderIds.has(String(o.id)))
+          || Boolean(settings?.salaryPayments?.length || settings?.contracts?.length)
           || (!sales.length && !products.length && (dbPurchases.length > 0 || stock.length > 0 || hasSettings));
         if (hasIncoming) {
           mergeRemoteCopy(
@@ -3732,7 +3904,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
         }
       } else if (syncMode === 'auto') {
         notify('success', 'Database connected', `${result.host} · syncing your data now…`);
-        await pushToOwnDatabase(true);
+        await pushToOwnDatabase(true, pulled?.data?.settings);
       } else {
         notify('success', 'Database connected', `${result.host} · synced existing database records. Click "Sync now" anytime to upload changes.`);
       }
@@ -3818,7 +3990,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       if (!await exportBackup({ silent: true, skipCloud: true })) throw new Error('The local backup could not be saved. Nothing was replaced.');
       const after = latestPosPayloadRef.current;
       const fields = ['sales', 'products', 'deletedProductIds', 'purchases', 'inventory', 'heldOrders',
-        'pendingWebsiteUpdates', 'shop', 'taxEnabled', 'taxRate', 'auditLog', 'reminders'] as const;
+        'pendingWebsiteUpdates', 'shop', 'taxEnabled', 'taxRate', 'auditLog', 'reminders', 'salaryPayments', 'contracts'] as const;
       if (!before || !after || replacementTenantRef.current !== tenant ||
           fields.some(key => before[key] !== after[key]) || webBefore !== remoteWebsiteOrdersRef.current ||
           importsBefore !== importedWebsiteOrdersRef.current || deletedBefore !== deletedWebsiteOrderIdsRef.current ||
@@ -3838,7 +4010,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       const cloudHeld = Array.isArray(settings.heldOrders) ? settings.heldOrders as HeldOrder[] : [];
       const cloudReminders = Array.isArray(settings.reminders) ? settings.reminders as PosReminder[] : [];
       const cloudAudit = Array.isArray(settings.auditLog) ? settings.auditLog as AuditEntry[] : after.auditLog;
-      const next = { ...after, sales: cloudSales, products: cloudProducts, purchases: cloudPurchases,
+      // A copy uploaded by an older app version has no salary or agreements: keep what is here.
+      const cloudSalaries = mergeLatest((after.salaryPayments || []) as SalaryPayment[], settings.salaryPayments);
+      const cloudContracts = mergeLatest((after.contracts || []) as ServiceContract[], settings.contracts);
+      const next = { ...after, salaryPayments: cloudSalaries, contracts: cloudContracts, sales: cloudSales, products: cloudProducts, purchases: cloudPurchases,
         inventory: cloudStock, shop: cloudShop, deletedProductIds: cloudDeleted, heldOrders: cloudHeld,
         reminders: cloudReminders, auditLog: cloudAudit, pendingWebsiteUpdates: [], taxEnabled: Boolean(settings.taxEnabled),
         taxRate: typeof settings.taxRate === 'number' ? settings.taxRate : after.taxRate };
@@ -3846,6 +4021,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       setSales(cloudSales); setProducts(cloudProducts); setPurchases(cloudPurchases); setInventory(cloudStock);
       setShop(cloudShop); setDeletedProductIds(cloudDeleted); setHeldOrders(cloudHeld); setReminders(cloudReminders);
       if (Array.isArray(cloudAudit)) setAuditLog(cloudAudit as AuditEntry[]);
+      setSalaryPayments(cloudSalaries); setContracts(cloudContracts);
       setPendingWebsiteUpdates([]); setTaxEnabled(next.taxEnabled);
       if (typeof next.taxRate === 'number') setTaxRate(next.taxRate);
       setWebsiteOrders(cloudWeb); setImportedWebsiteOrders(cloudImports); setDeletedWebsiteOrderIds(cloudDeletedWeb);
@@ -4200,6 +4376,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       if (Array.isArray(data.inventory)) setInventory(current => mergeById(current, data.inventory));
       if (Array.isArray(data.reminders)) setReminders(current => mergeById(current, data.reminders));
       if (Array.isArray(data.heldOrders)) setHeldOrders(current => mergeById(current, data.heldOrders));
+      setSalaryPayments(current => mergeLatest(current, data.salaryPayments));
+      setContracts(current => mergeLatest(current, data.contracts));
       if (Array.isArray(data.websiteOrders)) setWebsiteOrders(current => mergeById(current, data.websiteOrders));
       if (Array.isArray(data.deletedWebsiteOrderIds)) setDeletedWebsiteOrderIds(prev => Array.from(new Set([...prev, ...data.deletedWebsiteOrderIds])).slice(-5000));
       if (Array.isArray(data.importedWebsiteOrders)) setImportedWebsiteOrders(current => mergeById(current, data.importedWebsiteOrders));
@@ -4257,6 +4435,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     { label: 'INSIGHTS', items: ([
       { id: 'sales-report' as const, label: 'Reports', icon: FileSpreadsheet, visible: features.reports },
     ]).filter(item => item.visible) },
+    { label: 'MANAGE', items: ([
+      { id: 'client-accounts' as const, label: 'Client Accounts', icon: Users, visible: industry.key === 'software' },
+      { id: 'contracts' as const, label: 'Subscriptions & AMC', icon: CalendarClock, visible: industry.key === 'software' },
+      { id: 'salary' as const, label: 'Salary Payments', icon: HandCoins, visible: industry.key === 'software' },
+    ]).filter(item => item.visible) },
     { label: 'SETUP', items: ([
       { id: 'settings' as const, label: 'Settings', icon: Settings2, visible: features.settings },
       { id: 'integrations' as const, label: 'Integrations', icon: Plug, visible: features.websiteOrders },
@@ -4279,7 +4462,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     && !customer && !phone && !note && !pickup && !customerAddress && !customerGstin && !customerState
     && !tableNumber && !advanceAmount && !discount && !cashTendered && !splitParts.length
     && !customisationDescription && !customisationImage && !customisationCharge && !deliveryDate
-    && !billingWebsiteOrderId && !orderDetails && !websiteOrderDetails && !collectBalanceSale
+    && !billingWebsiteOrderId && !orderDetails && !websiteOrderDetails && !collectBalanceSale && !editPaymentSale
     && !completedSale && !invoiceViewer && !optionsProduct && !dayEndOpen
     && !orderImportOpen && !addProductModalOpen && !importExcelModalOpen && !nativeModalOpen
     && !workspaceMenuOpen && !calculatorOpen && !stockModalProduct
@@ -4304,13 +4487,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     orderSearch, setOrderSearch, reminders, setReminders,
     reminderTitle, setReminderTitle, reminderDate, setReminderDate, reminderNote, setReminderNote,
     cart, setCart, query, setQuery, deferredProductQuery, category, setCategory, tab, setTab, purchases, setPurchases,
-    inventory, setInventory, customer, setCustomer, phone, setPhone, note, setNote, pickup,
+    inventory, setInventory, salaryPayments, setSalaryPayments, customer, setCustomer, phone, setPhone, note, setNote, pickup,
     setPickup, orderType, setOrderType, tableNumber, setTableNumber, customerState,
     setCustomerState, customerGstin, setCustomerGstin, customerAddress, setCustomerAddress,
     todayIsoDate, deliveryDate, setDeliveryDate, customisationDescription,
     setCustomisationDescription, customisationCharge, setCustomisationCharge, customisationImage,
     setCustomisationImage, advanceAmount, setAdvanceAmount, collectBalanceSale,
-    setCollectBalanceSale, orderDetails, setOrderDetails, websiteOrderDetails,
+    setCollectBalanceSale, editPaymentSale, setEditPaymentSale, orderDetails, setOrderDetails, websiteOrderDetails,
     setWebsiteOrderDetails, oldLastBill, setOldLastBill, billFormatInput, setBillFormatInput,
     billStartNextInput, setBillStartNextInput, importingOldBills, setImportingOldBills,
     customerOpen, setCustomerOpen, checkoutOpen, setCheckoutOpen, checkoutStep, setCheckoutStep,
@@ -4382,7 +4565,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     legacyDeleteCleaned, deleteWebsiteOrder, selectedWebsiteOrderIds, setSelectedWebsiteOrderIds,
     deleteWebsiteOrdersBatch, voidSale, runningTables, openTable, updateWebsiteOrderStatus,
     generateWebsiteCloudInvoice, billWebsiteOrderInPos, openCheckout, finishSale,
-    settlePreorderBalance, resetProductForm, openEditProduct, handleAddProductSubmit,
+    settlePreorderBalance, saveEditedPayment, saveSalaryPayment, deleteSalaryPayment, contracts, saveContract, deleteContract, billContract,
+    collectBalanceDate, setCollectBalanceDate, collectBalanceReference, setCollectBalanceReference, resetProductForm, openEditProduct, handleAddProductSubmit,
     toggleArchiveProduct, confirmDeleteProduct, handlePurchaseBillUpload,
     handleCustomisationFileChange, saveStockMovement, download, exportSales, exportOrderTabCsv,
     exportOrderTabPdf, exportProductsCatalog, downloadSampleTemplate, closeImportModal,

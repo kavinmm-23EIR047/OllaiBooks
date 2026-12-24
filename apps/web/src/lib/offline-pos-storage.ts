@@ -12,6 +12,8 @@ export type OfflinePosData = {
   businessType?: string;
   auditLog?: unknown[];
   reminders?: unknown[];
+  salaryPayments?: unknown[];
+  contracts?: unknown[];
   heldOrders?: unknown[];
   pendingWebsiteUpdates?: unknown[];
   cloudBackupAt?: string | null;

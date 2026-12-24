@@ -27,6 +27,7 @@ import { StockMovementModal } from './modals/stock-movement';
 import { DeleteProductModal } from './modals/delete-product';
 import { OrderDetailsModal } from './modals/order-details';
 import { CollectBalanceModal } from './modals/collect-balance';
+import { EditPaymentModal } from './modals/edit-payment';
 import { buildDailyBillingTotals, calendarDate, isFinancialSale, saleBalance } from '@/lib/ai-billing-context';
 
 import * as React from 'react';
@@ -42,6 +43,9 @@ const ProductsSection = dynamic(() => import('./sections/products').then(module 
 const BackupHelpSection = dynamic(() => import('./sections/backup-help').then(module => module.BackupHelpSection), { loading: PanelLoading });
 const IntegrationsSection = dynamic(() => import('./sections/integrations').then(module => module.IntegrationsSection), { loading: PanelLoading });
 const SettingsSection = dynamic(() => import('./sections/settings').then(module => module.SettingsSection), { loading: PanelLoading });
+const SalarySection = dynamic(() => import('./sections/salary').then(module => module.SalarySection), { loading: PanelLoading });
+const ClientAccountsSection = dynamic(() => import('./sections/client-accounts').then(module => module.ClientAccountsSection), { loading: PanelLoading });
+const ContractsSection = dynamic(() => import('./sections/contracts').then(module => module.ContractsSection), { loading: PanelLoading });
 const ImportProductsModal = dynamic(() => import('./modals/import-products').then(module => module.ImportProductsModal), { loading: PanelLoading });
 const AiCopilotModal = dynamic(() => import('@/components/ai/ai-copilot-modal').then(module => module.AiCopilotModal), { ssr: false });
 
@@ -55,6 +59,9 @@ const warmPanels = [
   () => import('./sections/backup-help'),
   () => import('./sections/integrations'),
   () => import('./sections/settings'),
+  () => import('./sections/salary'),
+  () => import('./sections/client-accounts'),
+  () => import('./sections/contracts'),
   () => import('./modals/import-products'),
 ];
 
@@ -236,7 +243,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   }, [pos.ready]);
   const {
     activeTenantId, shop, industry, features, sales, orderImportOpen, tab, setTab,
-    collectBalanceSale, orderDetails, websiteOrderDetails, setWebsiteOrderDetails, checkoutOpen,
+    collectBalanceSale, editPaymentSale, orderDetails, websiteOrderDetails, setWebsiteOrderDetails, checkoutOpen,
     optionsProduct, setOptionsProduct, dayEndOpen, setDayEndOpen, online, ready, loadedTenantId,
     authReady, toasts, dismissToast, setToast, mobileMenu, setMobileMenu, sidebarCollapsed,
     storageMode, storageLocked, storageConsent, calculatorOpen, lastBackupAt, addProductModalOpen,
@@ -282,6 +289,9 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           {([
             { id: 'billing', label: industry.key === 'software' ? 'Client Invoices' : 'New Bill', visible: features.billing },
             { id: 'all-orders', label: `Orders (${scopedOrderBook.length})`, visible: features.orders || features.websiteOrders },
+            { id: 'client-accounts', label: 'Client Accounts', visible: industry.key === 'software' },
+            { id: 'contracts', label: 'Subscriptions & AMC', visible: industry.key === 'software' },
+            { id: 'salary', label: 'Salary', visible: industry.key === 'software' },
             { id: 'purchases', label: 'Purchases', visible: features.purchases },
             { id: 'inventory', label: 'Stock', visible: features.inventory },
             { id: 'products', label: industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', visible: features.products },
@@ -393,6 +403,10 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         {/* TAB 4: Store & Tax Settings */}
         {tab === 'settings' && <SettingsSection pos={pos} />}
 
+        {tab === 'client-accounts' && <ClientAccountsSection pos={pos} />}
+        {tab === 'contracts' && <ContractsSection pos={pos} />}
+        {tab === 'salary' && <SalarySection pos={pos} />}
+
         {/* Global Footer */}
         <footer className="pos-footer">
           <span>
@@ -465,6 +479,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       )}
 
       {collectBalanceSale && <CollectBalanceModal pos={pos} />}
+      {editPaymentSale && <EditPaymentModal pos={pos} />}
       {optionsProduct && (
         <ItemOptionsModal product={optionsProduct} money={money} onAdd={chosen => addConfiguredLine(optionsProduct, chosen)} onClose={() => setOptionsProduct(null)} />
       )}

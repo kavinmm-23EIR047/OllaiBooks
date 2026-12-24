@@ -65,6 +65,9 @@ export interface PrintableSale {
   note?: string;
   pickup?: string;
   orderType?: string;
+  receipts?: Array<{ date: string; amount: number; method: string; reference?: string }>;
+  /** Set on client invoices of software companies. */
+  workStream?: string;
   tableNumber?: string;
   placeOfSupply?: string;
   isInterstate?: boolean;
@@ -123,6 +126,8 @@ function saleBalanceDue(sale: PrintableSale): number {
 }
 
 function isPreorderSale(sale: PrintableSale): boolean {
+  // A part-paid client invoice is an invoice, not a booking.
+  if (sale.workStream) return false;
   return Boolean(
     /preorder|pre-order/i.test(sale.orderType || '') ||
       sale.deliveryDate ||
@@ -566,7 +571,10 @@ function buildThermalReceiptBodyHtml(sale: PrintableSale, shop: PrintableShop) {
         ` : `
           <div><span>Paid (${escapeHtml(sale.method)})</span><span>${num(sale.paid || sale.total)}</span></div>
           <div><span>Balance Due</span><span>0.00</span></div>
-        `) : `
+        `) : sale.workStream ? `
+          <div><span>Received (${escapeHtml(sale.method)})</span><span>${num(sale.paid)}</span></div>
+          <div><span>Balance Due</span><span>${num(balanceDue)}</span></div>
+        ` : `
           <div><span>Paid via</span><span>${escapeHtml(sale.method)}</span></div>
         `}
       </div>
@@ -799,6 +807,7 @@ function buildStandardGstInvoiceHtml(
     `<div class="grand"><span>${preorder ? 'Order Total' : 'Grand Total'}</span><span>${formatInr(displayTotal)}</span></div>`,
     simpleGst ? `<div class="mut" style="justify-content:flex-end;font-weight:600;margin-top:-2px">(Inclusive of GST)</div>` : '',
     `<div><span>${preorder ? 'Advance Paid' : 'Received'} (${escapeHtml(sale.method)})</span><span>${formatInr(sale.paid)}</span></div>`,
+    ...(sale.receipts && sale.receipts.length > 1 ? sale.receipts.map((r) => `<div class="mut"><span>${escapeHtml(formatDate(r.date))} · ${escapeHtml(r.method)}${r.reference ? ` · ${escapeHtml(r.reference)}` : ''}</span><span>${formatInr(r.amount)}</span></div>`) : []),
     balance > 0.004 ? `<div class="due"><span>Balance Due</span><span>${formatInr(balance)}</span></div>` : '',
   ].filter(Boolean).join('');
 
@@ -1129,8 +1138,8 @@ export function buildInvoiceShareText(sale: PrintableSale, shop: PrintableShop):
     Number(sale.deliveryCharge || 0) > 0 ? `Delivery Charge: ${formatInr(Number(sale.deliveryCharge || 0))}` : '',
     Number(sale.convenienceFee || 0) > 0 ? `Convenience Fee: ${formatInr(Number(sale.convenienceFee || 0))}` : '',
     `*Total: ${formatInr(sale.total)}${shop.hideGstBreakup ? ' (Inclusive of GST)' : ''}*`,
-    preorder ? `Advance Paid (${sale.method}): ${formatInr(sale.paid)}` : `Payment: ${sale.method}`,
-    preorder ? `*Balance Due: ${formatInr(balance)}*` : '',
+    preorder ? `Advance Paid (${sale.method}): ${formatInr(sale.paid)}` : sale.workStream ? `Received (${sale.method}): ${formatInr(sale.paid)}` : `Payment: ${sale.method}`,
+    preorder || (sale.workStream && balance > 0) ? `*Balance Due: ${formatInr(balance)}*` : '',
     shop.upiId ? `UPI ID: ${shop.upiId}` : '',
     '',
     shop.footerNote || 'Thank you for your business!',

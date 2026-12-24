@@ -2,7 +2,7 @@ import * as React from 'react';
 import {
   BadgeIndianRupee, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Download, Globe,
   FileSpreadsheet, Printer, Search, ShoppingCart, Trash2, Upload, FileText, RefreshCw,
-  Receipt, Eye, Ban, MoreHorizontal, Plug,
+  Receipt, Eye, Ban, MoreHorizontal, Plug, Pencil,
 } from 'lucide-react';
 import { printKitchenOrderTicket, websiteOrderToPrintableSale } from '@/lib/print-documents';
 import { type Sale, shortOrderNumber, webStatusClass, roundMoney, money, dateLabel } from '../pos-shared';
@@ -20,7 +20,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
     scopedOrderBook,
     scopedWebsiteCount, scopedShopCount, visibleOrderBook, ORDERS_PAGE_SIZE, setOrderPage,
     orderPageCount, safeOrderPage, pagedOrderBook, orderMenu, setOrderMenu, todayWebsiteOrders,
-    deleteSale, deleteWebsiteOrder, selectedWebsiteOrderIds, setSelectedWebsiteOrderIds,
+    deleteSale, deleteWebsiteOrder, selectedWebsiteOrderIds, setSelectedWebsiteOrderIds, setEditPaymentSale,
     deleteWebsiteOrdersBatch, voidSale, updateWebsiteOrderStatus, generateWebsiteCloudInvoice,
     billWebsiteOrderInPos, exportOrderTabCsv, exportOrderTabPdf, exportBackup, isOrderTab,
   } = pos;
@@ -279,6 +279,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                 { label: 'GST invoice (A4)', icon: <FileText size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${label}` })) },
                 features.kot ? { label: 'Print KOT', icon: <Printer size={14} />, onClick: run(() => { try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }) } : null,
                 { label: 'Order details', icon: <Receipt size={14} />, onClick: run(() => (sale ? openOrderDetails(sale) : setWebsiteOrderDetails(order.raw))) },
+                sale && sale.status !== 'void' ? { label: 'Payments & instalments', icon: <Pencil size={14} />, onClick: run(() => setEditPaymentSale(sale)) } : null,
                 sale && sale.status !== 'void' && balance > 0.01 ? { label: `Collect balance (${money(balance)})`, icon: <BadgeIndianRupee size={14} />, divider: true, onClick: run(() => { setCollectBalanceSale(sale); setCollectBalanceAmount(roundMoney(balance)); setCollectBalanceMethod('UPI'); }) } : null,
                 order.source === 'website' ? { label: 'Bill in POS', icon: <ShoppingCart size={14} />, divider: true, onClick: run(() => billWebsiteOrderInPos(order.raw)) } : null,
                 order.source === 'website' ? { label: '1-Click bill', icon: <Receipt size={14} />, onClick: run(() => void generateWebsiteCloudInvoice(order.raw)) } : null,

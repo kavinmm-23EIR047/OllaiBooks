@@ -1,5 +1,5 @@
 import {
-  Banknote, Check, ChevronDown, IndianRupee, X, Upload, FileText, QrCode, CreditCard, Layers,
+  Banknote, Check, ChevronDown, IndianRupee, X, Upload, FileText, QrCode, Landmark, CreditCard, Layers,
   MapPin, Image as ImageIcon,
 } from 'lucide-react';
 import * as React from 'react';
@@ -367,6 +367,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                               { id: 'UPI', label: 'UPI', icon: QrCode },
                               { id: 'Cash', label: 'Cash', icon: Banknote },
                               { id: 'Card', label: 'Card', icon: CreditCard },
+                              ...(industry.key === 'software' ? [{ id: 'Bank transfer', label: 'Bank', icon: Landmark }] : []),
                               { id: 'Split', label: 'Split', icon: Layers },
                             ].map(m => {
                               const Icon = m.icon;

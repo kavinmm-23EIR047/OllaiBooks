@@ -341,7 +341,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     dateTitle: 'Invoice payment due date',
     notesLabel: 'Project / client notes',
     notesPlaceholder: 'Project scope, subscription plan, support notes or payment terms',
-    orderTypes: ['Project invoice', 'Subscription renewal', 'Support / maintenance'],
+    orderTypes: ['Project invoice', 'Product sale', 'Subscription renewal', 'Support / maintenance'],
     customerLabel: 'Client',
     searchPlaceholder: 'Search service, software product, or code…',
     suggestedCategories: ['Software Licenses', 'Web Development', 'App Development', 'Subscriptions', 'Support & Maintenance'],

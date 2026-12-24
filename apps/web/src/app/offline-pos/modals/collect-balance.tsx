@@ -2,11 +2,12 @@ import { X } from 'lucide-react';
 import { customerLabel, money } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
-/** Collect the balance due on a pre-order. */
+/** Collect part or all of the balance due on a bill. */
 export function CollectBalanceModal({ pos }: { pos: Pos }) {
   const {
     collectBalanceSale, setCollectBalanceSale, collectBalanceMethod, setCollectBalanceMethod,
     collectBalanceAmount, setCollectBalanceAmount, settlePreorderBalance,
+    collectBalanceDate, setCollectBalanceDate, collectBalanceReference, setCollectBalanceReference,
   } = pos;
   if (!collectBalanceSale) return null;
   return (
@@ -19,12 +20,12 @@ export function CollectBalanceModal({ pos }: { pos: Pos }) {
         onSubmit={settlePreorderBalance}
         role="dialog"
         aria-modal="true"
-        aria-label="Collect preorder balance"
+        aria-label="Collect balance"
         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 text-xs"
       >
         <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">Collect Preorder Balance</h3>
+            <h3 className="text-sm font-extrabold text-slate-900">Collect Balance</h3>
             <p className="text-slate-500">{collectBalanceSale.number} · {customerLabel(collectBalanceSale.customer)}</p>
           </div>
           <button type="button" onClick={() => setCollectBalanceSale(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
@@ -59,7 +60,7 @@ export function CollectBalanceModal({ pos }: { pos: Pos }) {
           />
         </label>
         <div className="grid grid-cols-3 gap-1.5">
-          {['UPI', 'Cash', 'Card'].map(m => (
+          {['UPI', 'Cash', 'Card', 'Bank transfer', 'Cheque'].map(m => (
             <button
               key={m}
               type="button"
@@ -69,6 +70,16 @@ export function CollectBalanceModal({ pos }: { pos: Pos }) {
               {m}
             </button>
           ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="font-bold text-slate-700">Received on</span>
+            <input type="date" required value={collectBalanceDate} onChange={e => setCollectBalanceDate(e.target.value)} className="h-9 w-full rounded-lg border border-slate-300 px-2 text-slate-900" />
+          </label>
+          <label className="block space-y-1">
+            <span className="font-bold text-slate-700">Reference</span>
+            <input value={collectBalanceReference} onChange={e => setCollectBalanceReference(e.target.value)} placeholder="UTR / cheque no." className="h-9 w-full rounded-lg border border-slate-300 px-2 text-slate-900" />
+          </label>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button type="button" onClick={() => setCollectBalanceSale(null)} className="rounded-lg border border-slate-300 px-3 py-2 font-bold text-slate-700">Cancel</button>

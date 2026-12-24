@@ -67,6 +67,8 @@ export function createLocalBackupArchive(data: Record<string, any>): Uint8Array 
     products: Array.isArray(data.products) ? data.products : [],
     reminders: Array.isArray(data.reminders) ? data.reminders : [],
     heldOrders: Array.isArray(data.heldOrders) ? data.heldOrders : [],
+    salaryPayments: Array.isArray(data.salaryPayments) ? data.salaryPayments : [],
+    contracts: Array.isArray(data.contracts) ? data.contracts : [],
     pendingWebsiteUpdates: Array.isArray(data.pendingWebsiteUpdates) ? data.pendingWebsiteUpdates : [],
     auditLog: Array.isArray(data.auditLog) ? data.auditLog : [],
   };
@@ -81,6 +83,8 @@ export function createLocalBackupArchive(data: Record<string, any>): Uint8Array 
     sqlTable('products', entities.products),
     sqlTable('reminders', entities.reminders),
     sqlTable('held_orders', entities.heldOrders),
+    sqlTable('salary_payments', entities.salaryPayments),
+    sqlTable('contracts', entities.contracts),
     sqlTable('pending_website_updates', entities.pendingWebsiteUpdates),
     sqlTable('audit_log', entities.auditLog),
     sqlTable('workspace', [{ tenantId: data.tenantId, shop: data.shop, taxEnabled: data.taxEnabled, taxRate: data.taxRate, exportedAt }]),

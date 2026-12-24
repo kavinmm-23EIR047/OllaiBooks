@@ -1,6 +1,7 @@
 import { Download, Printer, X, Eye } from 'lucide-react';
 import { printKitchenOrderTicket } from '@/lib/print-documents';
 import { displayName } from '@/lib/display-name';
+import { instalmentStatus, localDate, receiptsOf } from '@/lib/software-business';
 import { money } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
 
@@ -12,6 +13,9 @@ export function OrderDetailsModal({ pos }: { pos: Pos }) {
   } = pos;
   if (!orderDetails) return null;
   const o = orderDetails;
+  const day = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const receipts = receiptsOf(o);
+  const plan = instalmentStatus(o, localDate(new Date()));
   const balance = Math.max(0, o.balanceDue ?? (o.total - o.paid));
   const isCustomOnly = o.items.length === 0 && Boolean(o.customisationDescription || o.customisationImage || o.customisationCharge);
   const itemCount = o.items.length + (isCustomOnly ? 1 : 0);
@@ -97,7 +101,18 @@ export function OrderDetailsModal({ pos }: { pos: Pos }) {
           <div className="space-y-2 rounded-xl border border-slate-200 px-4 py-3 text-sm">
             <div className="flex justify-between"><span className="text-slate-500">Bill total</span><b className="tabular-nums">{money(o.total)}</b></div>
             <div className="flex justify-between"><span className="text-slate-500">Paid ({o.method})</span><b className="tabular-nums text-emerald-700">{money(o.paid)}</b></div>
+            {receipts.map(r => (
+              <div key={r.id} className="flex justify-between gap-3 pl-3 text-xs"><span className="text-slate-500">{day(r.date)} · {r.method}{r.reference ? ` · ${r.reference}` : ''}{r.note ? ` · ${r.note}` : ''}</span><span className="tabular-nums text-slate-700">{money(r.amount)}</span></div>
+            ))}
             <div className="flex justify-between"><span className="text-slate-500">Balance due</span><b className={`tabular-nums ${balance > 0.01 ? 'text-amber-700' : 'text-emerald-700'}`}>{money(balance)}</b></div>
+            {plan.length > 0 && (
+              <div className="space-y-1.5 border-t border-slate-100 pt-2">
+                <b className="text-xs text-slate-700">Instalments</b>
+                {plan.map(i => (
+                  <div key={i.id} className="flex justify-between gap-3 text-xs"><span className="text-slate-500">{i.label} · due {day(i.dueDate)}</span><span className={`tabular-nums ${i.state === 'overdue' ? 'font-bold text-rose-700' : i.state === 'paid' ? 'text-emerald-700' : 'text-slate-700'}`}>{i.state === 'paid' ? `${money(i.amount)} paid` : `${money(i.pending)} ${i.state === 'overdue' ? 'overdue' : 'pending'}`}</span></div>
+                ))}
+              </div>
+            )}
             {o.status === 'void' && <p className="text-xs font-bold text-rose-700">Cancelled{o.voidReason ? ` · ${o.voidReason}` : ''}</p>}
           </div>
         )}
