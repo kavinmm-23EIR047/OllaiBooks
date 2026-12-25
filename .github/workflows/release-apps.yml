@@ -1,21 +1,11 @@
 name: Release Apps (Windows, macOS, Android, iOS)
 
+# Apps are built only when the owner asks: pushing code to main never builds them.
+# To build: GitHub > Actions > "Release Apps" > Run workflow, on branch main.
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
-    # Only rebuild the apps when something that goes into them changed
-    # (API-only or docs changes deploy on Render and need no new installers).
-    paths:
-      - 'apps/web/**'
-      - 'apps/desktop/**'
-      - 'apk/**'
-      - 'scripts/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/release-apps.yml'
   workflow_dispatch:
     inputs:
       build_macos:
