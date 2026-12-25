@@ -1,11 +1,16 @@
 name: Release Apps (Windows, macOS, Android, iOS)
 
 # Apps are built only when the owner asks: pushing code to main never builds them.
-# To build: GitHub > Actions > "Release Apps" > Run workflow, on branch main.
+# To build: GitHub > Actions > "Release Apps" > Run workflow, on branch main,
+# or add a line to .github/app-build-requests.md and push it.
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+    paths:
+      - '.github/app-build-requests.md'
   workflow_dispatch:
     inputs:
       build_macos:
