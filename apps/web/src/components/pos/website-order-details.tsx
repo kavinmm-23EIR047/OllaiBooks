@@ -1,5 +1,6 @@
 'use client';
 
+import { isFailedWebsiteOrder } from '@/lib/failed-orders';
 import * as React from 'react';
 import { AlertCircle, Globe, Trash2, X } from 'lucide-react';
 import { displayName } from '@/lib/display-name';
@@ -144,7 +145,7 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
           <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">Payment</h3>
           {raw.paymentMethod && <Row k="Method (website)" v={raw.paymentMethod} />}
           {raw.paymentStatus && <Row k="Website says" v={raw.paymentStatus} />}
-          <Row k="Status here" v={`${order?.paymentStatus || 'PENDING'} · ${order?.orderStatus || 'PENDING'}`} />
+          <Row k="Status here" v={isFailedWebsiteOrder(order) ? 'FAILED · not counted as a sale' : `${order?.paymentStatus || 'PENDING'} · ${order?.orderStatus || 'PENDING'}`} />
           {order?.invoice?.invoiceNumber && <Row k="Invoice" v={order.invoice.invoiceNumber} />}
         </section>
 
@@ -187,7 +188,7 @@ export function WebsiteOrderDetails({ order, money, onClose, onBill, onDelete }:
           </div>
           <div className="flex gap-2">
             <button type="button" className="pos-secondary-action" onClick={onClose}>Close</button>
-            <button type="button" className="pos-primary-action" onClick={onBill}>Bill in POS</button>
+            {!isFailedWebsiteOrder(order) && <button type="button" className="pos-primary-action" onClick={onBill}>Bill in POS</button>}
           </div>
         </div>
       </div>

@@ -3525,6 +3525,7 @@
 .pos-int-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
 .pos-int-wide { grid-column: 1 / -1; }
 .pos-int-alert { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; }
+.pos-int-alert.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
 .pos-int-alert.warn { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
 .pos-int-alert.error { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
 .pos-int-secret { margin-bottom: 16px; border-color: #fcd34d !important; background: #fffbeb !important; }
@@ -4914,3 +4915,17 @@ html[data-pos-scroll] { scroll-behavior: smooth; overscroll-behavior-y: none; }
     padding: 18px 16px max(18px, env(safe-area-inset-bottom)) !important;
   }
 }
+
+/* WhatsApp message preview: WhatsApp's own colours, so it looks like the real chat. */
+.wa-chat { padding: 20px 16px; border-radius: 14px; background: #efeae2; }
+.wa-bubble { position: relative; width: 100%; max-width: 360px; padding: 4px; border-radius: 0 10px 10px 10px; background: #fff; box-shadow: 0 1px 1px rgba(11, 20, 26, .16); color: #111b21; }
+.wa-bubble::before { content: ''; position: absolute; top: 0; left: -8px; border-top: 9px solid #fff; border-left: 8px solid transparent; }
+.wa-card { display: block; width: 100%; height: auto; border-radius: 8px; }
+.wa-file { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 8px; background: #f5f6f6; color: #c2372c; }
+.wa-file span { min-width: 0; }
+.wa-file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #111b21; font-size: 13.5px; }
+.wa-file small { color: #667781; font-size: 11.5px; }
+.wa-text { margin: 0; padding: 8px 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.wa-text i { color: #667781; }
+.wa-time { display: flex; align-items: center; justify-content: flex-end; gap: 3px; padding: 2px 8px 4px; color: #667781; font-size: 11px; }
+.wa-time svg { color: #53bdeb; }

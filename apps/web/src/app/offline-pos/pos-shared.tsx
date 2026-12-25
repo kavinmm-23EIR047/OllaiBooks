@@ -1,3 +1,5 @@
+import type { OutreachSettings } from '@/lib/whatsapp-customers';
+import type { WhatsAppAuto } from '@/lib/whatsapp-automation';
 import * as React from 'react';
 import {
   Package, ShoppingBag, ShoppingCart, Building2, Laptop, Shirt, Coffee, Tag, Layers, Smartphone,
@@ -226,6 +228,10 @@ export interface Shop {
   cloudSync?: 'auto' | 'manual';
   /** Bill number format; restarts at 1 every 1 April. Default INV/{FY}/{N}. */
   billSeries?: BillSeries;
+  /** Automatic WhatsApp bills and reminders. */
+  whatsappAuto?: WhatsAppAuto;
+  /** Offers, reviews, enquiries and who agreed to get them. */
+  whatsappCustomers?: OutreachSettings;
   [key: string]: unknown;
 }
 

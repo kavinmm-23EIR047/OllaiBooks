@@ -28,6 +28,7 @@ import { DeleteProductModal } from './modals/delete-product';
 import { OrderDetailsModal } from './modals/order-details';
 import { CollectBalanceModal } from './modals/collect-balance';
 import { EditPaymentModal } from './modals/edit-payment';
+import { isFailedWebsiteOrder } from '@/lib/failed-orders';
 import { buildDailyBillingTotals, calendarDate, isFinancialSale, offsetCalendarDate, saleBalance } from '@/lib/ai-billing-context';
 
 import * as React from 'react';
@@ -95,7 +96,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     const salesList = (pos.sales || []).filter(isFinancialSale);
     const productsList = pos.products || [];
     const purchasesList = pos.purchases || [];
-    const webOrders = pos.websiteOrders || [];
+    // Failed website orders are leads, not orders: the assistant must not count them.
+    const webOrders = (pos.websiteOrders || []).filter((o: any) => !isFailedWebsiteOrder(o));
     const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
     const datedSales = salesList.map((sale) => ({ sale, date: calendarDate(sale.date) }));
@@ -222,6 +224,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       },
       websiteOrdersSummary: {
         totalCount: webOrders.length,
+        failedNotCounted: (pos.websiteOrders || []).length - webOrders.length,
         recentOrders: webOrders.slice(0, 10).map((o: any) => ({
           orderNumber: o.orderNumber || o.id,
           date: calendarDate(o.createdAt || o.date),

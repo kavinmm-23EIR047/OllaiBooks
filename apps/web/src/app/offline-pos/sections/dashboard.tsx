@@ -23,6 +23,7 @@ export function DashboardSection({ pos }: { pos: Pos }) {
     pinnedUpcomingCount, upcomingReminders, exportBackup, autoDeviceBackup,
   } = pos;
   if (tab !== 'dashboard') return null;
+  const recentOrders = orderBook.filter(order => !order.failed).slice(0, 6);
   return (
     <section className="pos-section">
       <div className="w-full space-y-5">
@@ -232,9 +233,9 @@ export function DashboardSection({ pos }: { pos: Pos }) {
             <div className="pos-data-card">
               <div className="pos-data-heading"><div><h2>Current order book</h2><span>Combined view · shop and website orders stay labelled by source</span></div><button className="pos-secondary-action" onClick={() => openOrderTab('all-orders')}>View all <span>→</span></button></div>
               <div className="pos-card-body">
-                {orderBook.slice(0, 6).length ? (
+                {recentOrders.length ? (
                   <div className="divide-y divide-slate-100">
-                    {orderBook.slice(0, 6).map(order => (
+                    {recentOrders.map(order => (
                       <div key={`${order.source}:${order.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
                         <div className="min-w-0">
                           <b className="text-slate-900" title={order.orderNumber}>{shortOrderNumber(order.orderNumber)}</b>

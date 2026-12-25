@@ -1,4 +1,5 @@
 import { WebsiteOrderImportModal } from '@/components/pos/website-order-import-modal';
+import { isFailedWebsiteOrder } from '@/lib/failed-orders';
 import { shopImportKey } from '@/lib/website-order-import';
 import {
   DEFAULT_BILL_SERIES, billSequenceOf, financialYearStart, seriesFromLastBill,
@@ -81,7 +82,7 @@ export function OrderImportModal({ pos }: { pos: Pos }) {
               note: order.notes || '',
               pickup: '',
               orderType: 'Counter sale',
-              ...(order.orderStatus === 'CANCELLED' ? { status: 'void' as const, voidReason: 'Cancelled in import' } : {}),
+              ...(isFailedWebsiteOrder(order) ? { status: 'void' as const, voidReason: 'Payment failed' } : order.orderStatus === 'CANCELLED' ? { status: 'void' as const, voidReason: 'Cancelled in import' } : {}),
               sync: 'pending',
             };
           });

@@ -410,6 +410,61 @@ describe('website order webhook', () => {
     });
   });
 
+  describe('failed orders', () => {
+    const secret = 'whsec-test-secret';
+    const run = async (body: any, options: { existing?: any } = {}) => {
+      const saved: any = {};
+      const tx: any = {
+        tenant: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'INR' }) },
+        order: { create: jest.fn().mockImplementation(({ data }: any) => { saved.created = data; return { id: 'o', orderNumber: data.orderNumber, items: [] }; }) },
+        webhookEvent: { create: jest.fn() }, connectedWebsite: { update: jest.fn() }, auditLog: { create: jest.fn() },
+      };
+      const prisma: any = {
+        connectedWebsite: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+        webhookEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+        order: { findFirst: jest.fn().mockResolvedValue(options.existing || null), update: jest.fn().mockImplementation(({ data }: any) => { saved.updated = data; return data; }) },
+        $transaction: jest.fn((fn: any) => fn(tx)),
+      };
+      const config: any = { get: jest.fn((key: string) => key === 'INTEGRATION_ENCRYPTION_KEY' ? 'ab'.repeat(32) : undefined) };
+      const service = new IntegrationsService(prisma, config);
+      prisma.connectedWebsite.findFirst.mockResolvedValue({
+        id: 'w', tenantId: 't', status: 'ACTIVE', webhookSecretEncrypted: (service as any).encryptSecret(secret),
+      });
+      const payload = WebsiteOrderSchema.parse(body);
+      const rawBody = Buffer.from(JSON.stringify(payload));
+      await service.processWebhookOrder('w', `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`, rawBody, payload);
+      return saved;
+    };
+    const order = { externalOrderId: 'F-1', customer: { name: 'A', phone: '9000000001' }, items: [{ name: 'Cake', quantity: 1, unitPrice: 500 }] };
+
+    it.each([
+      [{ status: 'FAILED' }, 'PENDING', 'FAILED'],
+      [{ orderStatus: 'payment_failed', paymentStatus: 'PENDING' }, 'PENDING', 'FAILED'],
+      [{ paymentStatus: 'declined' }, 'PENDING', 'FAILED'],
+      [{ orderStatus: 'failed', paymentStatus: 'PAID' }, 'CONFIRMED', 'PAID'],
+      [{ orderStatus: 'DELIVERY_FAILED' }, 'CONFIRMED', 'PENDING'],
+      [{}, 'CONFIRMED', 'PENDING'],
+    ])('stores %j as %s / %s', async (status, orderStatus, paymentStatus) => {
+      const { created } = await run({ ...order, ...status });
+      expect(created).toMatchObject({ orderStatus, paymentStatus, customerPhone: '9000000001' });
+      expect(Number(created.total)).toBe(500);
+    });
+
+    it('becomes a normal order when the website accepts or is paid for it later', async () => {
+      const existing = { id: 'o', orderStatus: 'PENDING', paymentStatus: 'FAILED', rawPayload: {} };
+      const update = { externalOrderId: 'F-1', eventType: 'order.status_updated' };
+      expect((await run({ ...update, orderStatus: 'CONFIRMED' }, { existing })).updated).toMatchObject({ orderStatus: 'CONFIRMED', paymentStatus: 'PENDING' });
+      expect((await run({ ...update, paymentStatus: 'PAID' }, { existing })).updated).toMatchObject({ paymentStatus: 'PAID' });
+      expect((await run({ ...update, orderStatus: 'CONFIRMED' }, { existing: { ...existing, paymentStatus: 'PAID' } })).updated.paymentStatus).toBeUndefined();
+    });
+
+    it('never applies a default of PAID to a failed order', () => {
+      const { mapIncomingWebhookOrder } = jest.requireActual('./webhook-mapper');
+      const config = { webhook: { billingRules: { defaultPaymentStatus: 'PAID' } } };
+      expect(mapIncomingWebhookOrder({ ...order, status: 'failed' }, config).paymentStatus).toBe('FAILED');
+    });
+  });
+
   it('queues an order.status_updated WebhookEvent when the order was already drained to local POS', async () => {
     const secretKey = 'ab'.repeat(32);
     const secret = 'whsec-test-secret';

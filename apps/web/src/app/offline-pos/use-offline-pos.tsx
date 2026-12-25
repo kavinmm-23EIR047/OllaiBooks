@@ -59,6 +59,10 @@ import {
 } from '@/lib/software-business';
 import { useBusinessBooks } from './use-business-books';
 import { useWhatsApp } from './use-whatsapp';
+import { useWhatsAppAuto, withMergedAuto } from './use-whatsapp-auto';
+import { isFailedWebsiteOrder, paymentAfterUpdate, withoutRetried } from '@/lib/failed-orders';
+import { dueReminders } from '@/lib/whatsapp-messages';
+import { sendKey } from '@/lib/whatsapp-automation';
 import { useCurrentAppVersion } from '@/lib/app-version';
 import { fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
@@ -308,9 +312,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
 
   const websiteOrders = React.useMemo(() => {
     const remoteIds = new Set(remoteWebsiteOrders.map(o => String(o.id)));
-    return [...remoteWebsiteOrders, ...importedWebsiteOrders.filter(o => !remoteIds.has(o.id))]
-      .map(o => enrichWebsiteOrder(o, products));
+    return withoutRetried([...remoteWebsiteOrders, ...importedWebsiteOrders.filter(o => !remoteIds.has(o.id))]
+      .map(o => enrichWebsiteOrder(o, products)));
   }, [remoteWebsiteOrders, importedWebsiteOrders, products, enrichWebsiteOrder]);
+  /** Website orders that count. Failed ones are kept only as WhatsApp leads. */
+  const realWebsiteOrders = React.useMemo(() => websiteOrders.filter(order => !isFailedWebsiteOrder(order)), [websiteOrders]);
   const [orderBookTab, setOrderBookTab] = React.useState<OrderBookTab>('all');
   const [orderSearch, setOrderSearch] = React.useState('');
   const [reminders, setReminders] = React.useState<PosReminder[]>([]);
@@ -1007,7 +1013,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
                 || (targetNum && (num === targetNum || strippedNum === targetNum.replace(/^web-/, '')));
               if (!match) continue;
               const nextOrderStatus = upd?.orderStatus || existing.orderStatus;
-              const nextPaymentStatus = upd?.paymentStatus || existing.paymentStatus;
+              const newPayment = paymentAfterUpdate(existing, upd);
+              const nextPaymentStatus = newPayment || existing.paymentStatus;
               if (nextOrderStatus !== existing.orderStatus || nextPaymentStatus !== existing.paymentStatus) {
                 statusChangedCount += 1;
                 statusChangeSummaries.push(`${existing.orderNumber || existing.externalOrderId || id} -> ${[upd?.orderStatus, upd?.paymentStatus].filter(Boolean).join(' · ')}`);
@@ -1015,11 +1022,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
               byId.set(id, {
                 ...existing,
                 ...(upd?.orderStatus ? { orderStatus: upd.orderStatus } : {}),
-                ...(upd?.paymentStatus ? { paymentStatus: upd.paymentStatus } : {}),
+                ...(newPayment ? { paymentStatus: newPayment } : {}),
                 rawPayload: {
                   ...(existing.rawPayload && typeof existing.rawPayload === 'object' ? existing.rawPayload : {}),
                   ...(upd?.paymentMethod ? { paymentMethod: upd.paymentMethod } : {}),
-                  ...(upd?.paymentStatus ? { paymentStatus: upd.paymentStatus } : {}),
+                  ...(newPayment ? { paymentStatus: newPayment } : {}),
                 },
                 statusUpdatedAt: upd?.updatedAt || savedAt,
               });
@@ -1191,10 +1198,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   // Alert (sound + message) when a new website order comes in.
   const knownWebsiteOrders = React.useRef<{ tenant: string; ids: Set<string> } | null>(null);
   React.useEffect(() => {
-    const ids = new Set(websiteOrders.map(order => String(order.id)));
+    // Failed orders are not announced; one that goes through later is announced then.
+    const ids = new Set(realWebsiteOrders.map(order => String(order.id)));
     const known = knownWebsiteOrders.current;
     if (known && known.tenant === activeTenantId) {
-      const fresh = websiteOrders.filter(order => !known.ids.has(String(order.id)) && String(order.orderStatus || 'PENDING').toUpperCase() === 'PENDING');
+      const fresh = realWebsiteOrders.filter(order => !known.ids.has(String(order.id)) && String(order.orderStatus || 'PENDING').toUpperCase() === 'PENDING');
       if (fresh.length) {
         playNewOrderChime();
         notify('info', `${fresh.length} new website order${fresh.length === 1 ? '' : 's'}`, fresh.map(order => order.orderNumber || order.id).slice(0, 5).join(', '), {
@@ -1204,7 +1212,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       }
     }
     knownWebsiteOrders.current = { tenant: activeTenantId, ids };
-  }, [websiteOrders, activeTenantId, notify]);
+  }, [realWebsiteOrders, activeTenantId, notify]);
 
   React.useEffect(() => {
     const refreshOnReconnect = () => { void refreshWebsiteOrders(); };
@@ -1594,6 +1602,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     () => filterOrderBook(orderBook, { tab: 'all', query: '', dateScope: 'current-financial-year' }).filter(o => !(o.source === 'shop' && (o.raw as Sale)?.deletedAt)),
     [orderBook],
   );
+  const failedOrderCount = React.useMemo(() => filterOrderBook(orderBook, { tab: 'failed', query: '', dateScope: 'current-financial-year' }).length, [orderBook]);
   const scopedWebsiteCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'website').length, [scopedOrderBook]);
   const scopedShopCount = React.useMemo(() => scopedOrderBook.filter(o => o.source === 'shop').length, [scopedOrderBook]);
   // Typing stays instant: the 16k-order filter follows the search box in the background.
@@ -1610,8 +1619,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const pagedOrderBook = visibleOrderBook.slice(safeOrderPage * ORDERS_PAGE_SIZE, (safeOrderPage + 1) * ORDERS_PAGE_SIZE);
   /** Open "⋯" menu of the orders table: row key + screen position. */
   const [orderMenu, setOrderMenu] = React.useState<{ key: string; x: number; y: number; up: boolean } | null>(null);
-  const todayWebsiteOrders = React.useMemo(() => websiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today), [websiteOrders, today]);
-  const dashWebsiteOrders = React.useMemo(() => websiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0)), [websiteOrders, dashPeriod]); // eslint-disable-line react-hooks/exhaustive-deps
+  const todayWebsiteOrders = React.useMemo(() => realWebsiteOrders.filter(order => new Date(order.orderDate || order.createdAt || 0).toDateString() === today), [realWebsiteOrders, today]);
+  const dashWebsiteOrders = React.useMemo(() => realWebsiteOrders.filter(order => inDashPeriod(order.orderDate || order.createdAt || 0)), [realWebsiteOrders, dashPeriod]); // eslint-disable-line react-hooks/exhaustive-deps
   const lowStockProducts = React.useMemo(() => inventory
     .filter(item => item.stock <= (item.lowStockAt ?? (item.unit?.toLowerCase() === 'kg' ? 2 : 5)))
     .map(item => ({ id: item.id, name: item.name, category: item.lastSupplier || 'Catalog & Stock', stock: item.stock, stockUnit: item.unit }))
@@ -1630,7 +1639,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         itemCount: sale.items.reduce((n, item) => n + item.quantity, 0),
         source: 'shop' as const,
       })),
-    ...websiteOrders
+    ...realWebsiteOrders
       .filter(order => order?.deliveryDate && !/CANCEL/i.test(String(order.orderStatus || '')))
       .map(order => ({
         id: `web:${order.id}`,
@@ -1642,7 +1651,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         itemCount: Array.isArray(order.items) ? order.items.reduce((n: number, item: any) => n + (Number(item.quantity) || 0), 0) : 0,
         source: 'website' as const,
       })),
-  ], [sales, websiteOrders]);
+  ], [sales, realWebsiteOrders]);
   const todayYmd = new Date().toLocaleDateString('en-CA');
   const upcomingDeliveryCount = calendarDeliveries.filter(d => d.date >= todayYmd && d.date <= new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-CA')).length;
   const pinnedUpcomingCount = reminders.filter(r => (r.important || r.kind === 'important') && new Date(r.startsAt).getTime() >= new Date(new Date().setHours(0, 0, 0, 0)).getTime()).length;
@@ -3785,7 +3794,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
         const cloudRemoteWeb = cloudWebsiteOrders.filter((o: any) => !String(o?.id).startsWith('imp-'));
         setImportedWebsiteOrders(current => addMissing(without(current, o => deletedWebSet.has(o.id)), cloudImported));
         setWebsiteOrders(current => {
-          const next = addMissing(without(current, (o: any) => deletedWebSet.has(String(o.id))), cloudRemoteWeb);
+          // A failed order that went through on another device is a normal order here too.
+          const recovered = new Map(cloudRemoteWeb.filter((o: any) => !isFailedWebsiteOrder(o)).map((o: any) => [String(o.id), o]));
+          const isStale = (o: any) => isFailedWebsiteOrder(o) && recovered.has(String(o.id));
+          const next = addMissing(without(current, (o: any) => deletedWebSet.has(String(o.id)) || isStale(o)), cloudRemoteWeb);
           return next === current ? current : next.sort((a, b) => {
             const da = Date.parse(String(a?.orderDate || a?.createdAt || 0)) || 0;
             const db = Date.parse(String(b?.orderDate || b?.createdAt || 0)) || 0;
@@ -3799,12 +3811,13 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       setAuditLog(current => addMissing(current, cloudAudit));
       if (data.shop) {
         setShop(prev => {
-          if (deviceWasEmpty) return { ...prev, ...data.shop };
+          const incomingShop = withMergedAuto(data.shop as Record<string, unknown>, prev);
+          if (deviceWasEmpty) return { ...prev, ...incomingShop };
           if (webMode) {
             // In web cloud-only mode, Setting Cloud is the source of truth for shop details.
             const next = { ...prev } as Record<string, unknown>;
             let changed = false;
-            for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
+            for (const [key, value] of Object.entries(incomingShop)) {
               if (value !== undefined && value !== null && value !== '' && JSON.stringify(next[key]) !== JSON.stringify(value)) {
                 next[key] = value;
                 changed = true;
@@ -3814,9 +3827,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           }
           const mine = prev as Record<string, unknown>;
           let filled: Record<string, unknown> | null = null;
-          for (const [key, value] of Object.entries(data.shop as Record<string, unknown>)) {
+          for (const [key, value] of Object.entries(incomingShop)) {
             const own = mine[key];
-            if ((own === undefined || own === '' || own === null) && value !== own) {
+            if (key === 'whatsappAuto' || key === 'whatsappCustomers' ? JSON.stringify(own) !== JSON.stringify(value) : (own === undefined || own === '' || own === null) && value !== own) {
               filled = filled || { ...mine };
               filled[key] = value;
             }
@@ -3835,11 +3848,11 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   // Newest cloud change time among the bills downloaded so far (per database), so the
   // check on returning to the window downloads only bills changed since, not every bill.
   const pullCursorRef = React.useRef<{ key: string; cursor: string | null }>({ key: '', cursor: null });
-  const restoreFromCloud = React.useCallback(async (automatic = false, onlyChanges = false) => {
+  const restoreFromCloud = React.useCallback(async (automatic = false, onlyChanges = false): Promise<boolean> => {
     const api = getCloudDbApi();
     if (!api || !cloudDb?.configured || cloudBusy !== 'idle') {
       if (!automatic) notify('info', 'Connect Setting Cloud first', 'Main cloud stores login & subscription only. Connect your Postgres database in Settings to restore sales, invoices & reports.');
-      return;
+      return false;
     }
     setCloudBusy('restore');
     try {
@@ -3850,7 +3863,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       const result = await api.pull(cloudDbWorkspaceId, salesSince ? { salesSince } : undefined);
       if (!result.ok || !result.data) {
         if (!automatic) notify('error', 'Couldn’t restore from Setting Cloud', result.error || 'Check your internet and database connection.');
-        return;
+        return false;
       }
       const { settings, sales: dbSales, products: dbProducts, purchases: dbPurchases, stock, website_orders: dbWebsiteOrders = [], salesCursor = null } = result.data;
       pullCursorRef.current = {
@@ -3864,8 +3877,10 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
         automatic,
         'Setting Cloud',
       );
+      return true;
     } catch {
       if (!automatic) notify('error', 'Couldn’t restore from Setting Cloud', 'Check your internet and try again. Nothing on this device was changed.');
+      return false;
     } finally {
       setCloudBusy('idle');
     }
@@ -4491,7 +4506,18 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     F10: () => setDayEndOpen(true),
   }, authReady && ready);
 
-  const whatsapp = useWhatsApp({ tenantId: activeTenantId, ready: authReady && ready && loadedTenantId === activeTenantId, online, shop, notify });
+  const whatsappReady = authReady && ready && loadedTenantId === activeTenantId;
+  const gstExtra = effectiveTaxEnabled && !taxInclusive;
+  const whatsapp = useWhatsApp({
+    tenantId: activeTenantId, ready: whatsappReady, online, shop, setShop, notify,
+    unpaidRefs: () => new Set(dueReminders({ sales, contracts, shopName: shop.name, gstExtra, today: localDate(new Date()) }).map(item => sendKey(item.kind, item.ref))),
+  });
+  const whatsappAuto = useWhatsAppAuto({
+    whatsapp, tenantId: activeTenantId, ready: whatsappReady, online, shop, setShop, sales, contracts, gstExtra,
+    heldOrders, websiteOrders, websiteOrdersSavedAt, category: industry.key,
+    // Without a cloud database every payment is recorded on this device already.
+    freshen: async () => (cloudActive ? restoreFromCloudRef.current(true, true) : !webMode || cloudDb?.configured === false),
+  });
 
   // Sidebar: grouped, merged tabs filtered by Admin feature toggles.
   const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = [
@@ -4632,7 +4658,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     topSellingItems, storageChoice, syncMode, cloudActive, cloudAuto, pendingSales, pendingCount,
     pushToOwnDatabaseRef, syncPendingSales, requestSync, upgradeHandlers, orderBook, liveSalesCount,
     printAuditReport, auditShop,
-    scopedOrderBook, scopedWebsiteCount, scopedShopCount, deferredOrderSearch, visibleOrderBook,
+    scopedOrderBook, failedOrderCount, scopedWebsiteCount, scopedShopCount, deferredOrderSearch, visibleOrderBook,
     ORDERS_PAGE_SIZE, orderPage, setOrderPage, orderPageCount, safeOrderPage, pagedOrderBook,
     orderMenu, setOrderMenu, todayWebsiteOrders, dashWebsiteOrders, lowStockProducts,
     calendarDeliveries, todayYmd, upcomingDeliveryCount, pinnedUpcomingCount, upcomingReminders,
@@ -4659,7 +4685,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     renderOwnCloudDbCard, autoRestoreTried, lastAutoPullAt, restoreFromCloudRef,
     currentResetOnApril1, oldBillPreview, applyOldLastBill, applyCustomBillSeries, importOldBills,
     importBackup, printReceipt, navGroups, navItems, navIdFor, isOrderTab,
-    whatsapp,
+    whatsapp, whatsappAuto,
   };
 }
 

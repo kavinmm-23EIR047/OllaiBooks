@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { printKitchenOrderTicket, websiteOrderToPrintableSale } from '@/lib/print-documents';
 import { type Sale, shortOrderNumber, webStatusClass, roundMoney, money, dateLabel } from '../pos-shared';
+import type { OrderBookEntry } from '@/lib/order-book';
 import type { Pos } from '../use-offline-pos';
 
 /** Orders screens: Website Orders, Shop Orders and All Orders. */
@@ -17,7 +18,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
     setCollectBalanceMethod, setCollectBalanceAmount, online, notify, setToast,
     exportingOrdersPdf, paperWidth, setInvoiceViewer, workingWebsiteOrderId,
     openOrderTab, websiteOrdersSavedAt, refreshWebsiteOrders, todaySales, todayRevenue,
-    scopedOrderBook,
+    scopedOrderBook, failedOrderCount, setOrderBookTab,
     scopedWebsiteCount, scopedShopCount, visibleOrderBook, ORDERS_PAGE_SIZE, setOrderPage,
     orderPageCount, safeOrderPage, pagedOrderBook, orderMenu, setOrderMenu, todayWebsiteOrders,
     deleteSale, deleteWebsiteOrder, selectedWebsiteOrderIds, setSelectedWebsiteOrderIds, setEditPaymentSale,
@@ -25,6 +26,9 @@ export function OrdersSection({ pos }: { pos: Pos }) {
     billWebsiteOrderInPos, exportOrderTabCsv, exportOrderTabPdf, exportBackup, isOrderTab,
   } = pos;
   if (!isOrderTab) return null;
+  const acceptFailed = (order: OrderBookEntry) => {
+    if (window.confirm(`Did you receive ${money(order.total)} for this order?\n\nIt will become a normal, paid website order.`)) void updateWebsiteOrderStatus(order.id, 'CONFIRMED', 'PAID');
+  };
   return (
     <section className="pos-section">
       <div className="pos-page-heading">
@@ -84,8 +88,8 @@ export function OrdersSection({ pos }: { pos: Pos }) {
       <div className="pos-data-card">
         <div className="pos-data-heading">
           <div>
-            <h2>{tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
-            <span>Showing the current financial year. Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
+            <h2>{orderBookTab === 'failed' ? 'Failed Website Orders' : tab === 'website-orders' ? 'Website Orders' : tab === 'shop-orders' ? 'Shop Orders' : 'All Orders'}</h2>
+            <span>{orderBookTab === 'failed' ? 'Payment or checkout failed on your website. These are not sales and are never counted. Follow them up in WhatsApp → Customers. ' : ''}Showing the current financial year. Shop bills live on this device. Website orders show the copy saved {websiteOrdersSavedAt ? new Date(websiteOrdersSavedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'when you were last online'}{online ? '' : ' (offline view)'}.</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {tab === 'website-orders' && selectedWebsiteOrderIds.length > 0 && (
@@ -137,6 +141,16 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                 {item.label}
               </button>
             ))}
+            {(features.websiteOrders || failedOrderCount > 0) && (
+              <button
+                role="tab"
+                aria-selected={orderBookTab === 'failed'}
+                onClick={() => { openOrderTab('website-orders'); setOrderBookTab('failed'); }}
+                className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition whitespace-nowrap ${orderBookTab === 'failed' ? 'border-rose-700 bg-rose-700 text-white shadow-sm' : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'}`}
+              >
+                Failed ({failedOrderCount})
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="pos-search sm:w-64"><Search size={15} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order, customer, item…" /></label>
@@ -179,6 +193,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                       ? sale.status === 'void' ? { label: 'Cancelled', cls: 'bad' }
                         : balance > 0.01 ? { label: 'Balance due', cls: 'wait' }
                         : { label: 'Paid', cls: 'done' }
+                      : order.failed ? { label: 'Failed', cls: 'bad' }
                       : { label: webStatus.charAt(0) + webStatus.slice(1).toLowerCase(), cls: webStatusClass(webStatus).replace('pos-status-chip ', '') };
                     const subtitle = [
                       order.source === 'website' ? (order.sourceLabel || 'Website') : sale?.websiteOrderId ? 'Website bill' : 'Shop',
@@ -187,7 +202,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                     ].filter(Boolean).join(' · ');
                     const isChecked = order.source === 'website' && selectedWebsiteOrderIds.includes(order.id);
                     return (
-                      <tr key={key} className={sale?.status === 'void' ? 'is-void' : ''} onDoubleClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
+                      <tr key={key} className={sale?.status === 'void' ? 'is-void' : ''} onDoubleClick={() => order.failed ? setWebsiteOrderDetails(order.raw) : setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
                         <td className="muted num-left">
                           {tab === 'website-orders' && order.source === 'website' ? (
                             <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -234,11 +249,12 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                           </div>
                         </td>
                         <td className="num">
-                          <div className="cell-main amount">{money(order.total)}</div>
+                          <div className={order.failed ? 'cell-main amount text-slate-500 line-through' : 'cell-main amount'}>{money(order.total)}</div>
+                          {order.failed && <div className="cell-sub">Not counted</div>}
                           {balance > 0.01 && <div className="cell-sub due">Bal {money(balance)}</div>}
                         </td>
                         <td className="actions">
-                          <button type="button" className="pos-icon-btn" title="View bill" onClick={() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
+                          <button type="button" className="pos-icon-btn" title={order.failed ? 'Order details' : 'View bill'} onClick={() => order.failed ? setWebsiteOrderDetails(order.raw) : setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${shortOrderNumber(order.orderNumber)}` })}>
                             <Eye size={15} />
                           </button>
                           <button
@@ -274,7 +290,11 @@ export function OrdersSection({ pos }: { pos: Pos }) {
               const label = shortOrderNumber(order.orderNumber);
               const close = () => setOrderMenu(null);
               const run = (fn: () => void) => () => { close(); fn(); };
-              const items: Array<{ label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; divider?: boolean } | null> = [
+              const items: Array<{ label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; divider?: boolean } | null> = order.failed ? [
+                { label: 'Order details', icon: <Receipt size={14} />, onClick: run(() => setWebsiteOrderDetails(order.raw)) },
+                { label: 'Payment received', icon: <Check size={14} />, onClick: run(() => acceptFailed(order)) },
+                { label: 'Delete order', icon: <Trash2 size={14} />, danger: true, divider: true, onClick: run(() => { void deleteWebsiteOrder(order.id, label, order.total); }) },
+              ] : [
                 { label: 'View bill', icon: <Eye size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'thermal', title: `Bill · ${label}` })) },
                 { label: 'GST invoice (A4)', icon: <FileText size={14} />, onClick: run(() => setInvoiceViewer({ sale: printable, mode: 'modern-gst', title: `GST Invoice · ${label}` })) },
                 features.kot ? { label: 'Print KOT', icon: <Printer size={14} />, onClick: run(() => { try { printKitchenOrderTicket(order.raw, { paperWidth, shopName: shop.name }); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not open kitchen ticket.'); } }) } : null,
@@ -328,7 +348,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                           </span>
                           {order.source === 'shop' && (order.raw as Sale).status === 'void' && <span className="pos-void-chip" title={(order.raw as Sale).voidReason}>CANCELLED</span>}
                           {order.source === 'website' && (
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{webStatus}</span>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${order.failed ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-700'}`}>{order.failed ? 'FAILED' : webStatus}</span>
                           )}
                         </div>
                         <p className="mt-0.5 text-xs font-semibold text-slate-700">{order.customerName}{order.customerPhone ? ` · ${order.customerPhone}` : ''}</p>
@@ -358,7 +378,8 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                         )}
                       </div>
                       <div className="text-right">
-                        <b className="text-base font-extrabold text-slate-900 tabular-nums">{money(order.total)}</b>
+                        <b className={`text-base font-extrabold tabular-nums ${order.failed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{money(order.total)}</b>
+                        {order.failed && <span className="block text-[11px] text-slate-600">Not counted</span>}
                         {order.source === 'shop' && ((order.raw as Sale).advanceAmount !== undefined || Math.max(0, order.total - ((order.raw as Sale).paid ?? order.total)) > 0.01) && (
                           <span className="block text-[11px] text-slate-600 tabular-nums">
                             Adv {money((order.raw as Sale).paid)} ·{' '}
@@ -369,7 +390,11 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                         )}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    {order.failed ? <div className="flex flex-wrap gap-2">
+                      <button type="button" className="pos-secondary-action" onClick={() => setWebsiteOrderDetails(order.raw)}><Receipt size={14} /> Order details</button>
+                      <button type="button" className="pos-secondary-action" disabled={isBusy} onClick={() => acceptFailed(order)}><Check size={14} /> Payment received</button>
+                      <button type="button" className="pos-secondary-action" disabled={isBusy} onClick={() => void deleteWebsiteOrder(order.id, shortOrderNumber(order.orderNumber), order.total)}><Trash2 size={14} /> Delete</button>
+                    </div> : <div className="flex flex-wrap gap-2">
                       {order.source === 'shop' && (order.raw as Sale).status !== 'void' && Math.max(0, (order.raw as Sale).balanceDue ?? order.total - (order.raw as Sale).paid) > 0.01 && (
                         <button
                           type="button"
@@ -447,7 +472,7 @@ export function OrdersSection({ pos }: { pos: Pos }) {
                           </button>
                         </>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 );
               })}

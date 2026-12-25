@@ -154,6 +154,12 @@ function unwrapDate(val: unknown): string | undefined {
   return undefined;
 }
 
+/** "failed", "payment_failed", "declined"… A failed delivery is a real order, not a failed one. */
+export function saysFailed(value: unknown): boolean {
+  const text = String(value || '');
+  return /fail|declined|unsuccessful|abandoned/i.test(text) && !/deliver|shipment|dispatch/i.test(text);
+}
+
 /**
  * Normalizes any website webhook JSON (OlaiBooks standard, raw MongoDB store order,
  * WooCommerce/Shopify payload, or custom admin-configured dot paths) into one clean shape.
@@ -332,7 +338,8 @@ export function mapIncomingWebhookOrder(
     ...(orderDateRaw ? { orderDate: String(orderDateRaw) } : {}),
     currency: String(payload.currency || 'INR').trim().toUpperCase().slice(0, 3) || 'INR',
     orderStatus: orderStatusRaw,
-    paymentStatus: paymentStatusRaw ?? rules.defaultPaymentStatus,
+    // The shop's default (often PAID) must never turn a failed order into a paid one.
+    paymentStatus: paymentStatusRaw ?? (saysFailed(orderStatusRaw) ? 'FAILED' : rules.defaultPaymentStatus),
     ...(paymentMethodRaw !== undefined
       ? { paymentMethod: String(paymentMethodRaw).trim() }
       : rules.defaultPaymentMethod

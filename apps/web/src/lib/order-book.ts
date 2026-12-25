@@ -1,5 +1,8 @@
+import { isFailedWebsiteOrder } from './failed-orders';
+
 export type OrderBookSource = 'shop' | 'website';
-export type OrderBookTab = 'all' | OrderBookSource;
+/** 'failed' lists failed website orders; every other tab leaves them out. */
+export type OrderBookTab = 'all' | 'failed' | OrderBookSource;
 export type OrderBookDateScope = 'current-financial-year' | 'previous-financial-year' | 'last-and-current-month' | 'current-month' | 'last-month' | 'last-7-days' | 'all';
 
 export type OrderBookEntry = {
@@ -19,6 +22,8 @@ export type OrderBookEntry = {
   serialNo: number;
   /** For a shop bill made from a website order: that website order (shown as one row, not two). */
   linkedWebsiteOrder?: any;
+  /** Payment or checkout failed on the website: a lead, never a sale. */
+  failed?: boolean;
 };
 
 const NUMERIC_COLLATOR = new Intl.Collator(undefined, { numeric: true });
@@ -75,6 +80,7 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
     if (!order?.id) continue;
     const id = String(order.id);
     if (billedWebsiteIds.has(id)) continue;
+    const failed = isFailedWebsiteOrder(order);
     entries.set(`website:${id}`, {
       id,
       source: 'website',
@@ -84,7 +90,8 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
       customerName: String(order.customer?.name || 'Website customer'),
       customerPhone: String(order.customer?.phone || order.customer?.mobile || ''),
       total: Number(order.total) || 0,
-      paymentStatus: String(order.paymentStatus || 'PENDING').toUpperCase(),
+      paymentStatus: failed ? 'FAILED' : String(order.paymentStatus || 'PENDING').toUpperCase(),
+      ...(failed ? { failed } : {}),
       paymentMethod: String(order.paymentMethod || order.payment?.method || 'Online'),
       items: Array.isArray(order.items) ? order.items : [],
       raw: order,
@@ -100,7 +107,10 @@ export function buildOrderBook(shopOrders: any[], websiteOrders: any[]): OrderBo
     || (a.entry.source < b.entry.source ? -1 : a.entry.source > b.entry.source ? 1 : 0)
     || NUMERIC_COLLATOR.compare(a.entry.orderNumber, b.entry.orderNumber)
     || (a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0));
-  return keyed.map(({ entry }, index) => ({ ...entry, serialNo: index + 1 })).reverse();
+  // Failed orders are numbered on their own, so they leave no gaps in the real list.
+  let real = 0;
+  let failed = 0;
+  return keyed.map(({ entry }) => ({ ...entry, serialNo: entry.failed ? ++failed : ++real })).reverse();
 }
 
 export function getOrderDateBounds(scope: OrderBookDateScope, referenceDate = new Date()): { startMs: number; endMs: number } | null {
@@ -156,7 +166,8 @@ export function filterOrderBook(
   const query = options.query.trim().toLocaleLowerCase();
   const bounds = options.dateScope ? getOrderDateBounds(options.dateScope, options.referenceDate) : null;
   return entries.filter((entry) => {
-    if (options.tab !== 'all' && entry.source !== options.tab) return false;
+    if (Boolean(entry.failed) !== (options.tab === 'failed')) return false;
+    if ((options.tab === 'shop' || options.tab === 'website') && entry.source !== options.tab) return false;
     if (options.status && options.status !== 'ALL' && entry.paymentStatus !== options.status) return false;
     if (bounds) {
       let ts = ENTRY_TS.get(entry);

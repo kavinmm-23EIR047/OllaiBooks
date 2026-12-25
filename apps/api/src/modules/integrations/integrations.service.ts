@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, 
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { OrdersEventsService } from '../orders/orders-events.service';
-import { mapIncomingWebhookOrder } from './webhook-mapper';
+import { mapIncomingWebhookOrder, saysFailed } from './webhook-mapper';
 
 const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const amount = (value: string | number | Prisma.Decimal | undefined) => new Prisma.Decimal(String(value ?? 0));
@@ -29,7 +29,7 @@ function normalizePaymentStatus(raw: unknown, isPaid?: boolean): ValidPaymentSta
   const s = String(raw || '').trim().toUpperCase();
   if (s === 'PAID' || s === 'CAPTURED' || s === 'SUCCESS' || s === 'SUCCEEDED' || s === 'COMPLETED' || s === 'SETTLED') return 'PAID';
   if (s === 'PARTIALLY_PAID' || s === 'PARTIAL') return 'PARTIALLY_PAID';
-  if (s === 'FAILED' || s === 'DECLINED') return 'FAILED';
+  if (saysFailed(s)) return 'FAILED';
   if (s === 'REFUNDED') return 'REFUNDED';
   if (s === 'OVERDUE') return 'OVERDUE';
   if (s === 'PENDING' || s === 'UNPAID' || s === 'COD') return 'PENDING';
@@ -299,7 +299,12 @@ export class IntegrationsService {
     const site = `"${website.name || website.domain || website.id}"`;
     const itemsList = Array.isArray(payload.items) ? payload.items : [];
     const nextOrderStatus = normalizeOrderStatus(payload.orderStatus);
-    const nextPaymentStatus = normalizePaymentStatus(payload.paymentStatus, payload.isPaid);
+    const sentPaymentStatus = normalizePaymentStatus(payload.paymentStatus, payload.isPaid);
+    // A failed order is kept as payment FAILED, so it is never taken for a confirmed sale.
+    const nextPaymentStatus = saysFailed(payload.orderStatus) && (!sentPaymentStatus || sentPaymentStatus === 'PENDING') ? 'FAILED' : sentPaymentStatus;
+    // An order accepted after a failed payment is a normal order again.
+    const paymentAfter = (before?: string | null) => nextPaymentStatus
+      || (before === 'FAILED' && nextOrderStatus && ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(nextOrderStatus) ? 'PENDING' as const : undefined);
     const isStatusOnly = !itemsList.length || Boolean(payload.eventType && /status|update/i.test(String(payload.eventType)));
 
     const rawKeys = rawInput && typeof rawInput === 'object' ? Object.keys(rawInput).join(',') : '';
@@ -331,9 +336,10 @@ export class IntegrationsService {
           : { id: duplicate.externalEventId, orderStatus: undefined, paymentStatus: undefined, rawPayload: null };
         if (existingOrder) {
           // If the same externalOrderId arrived with an updated status/payment, apply it instead of ignoring.
+          const paymentNow = paymentAfter(existingOrder.paymentStatus);
           const statusChanged = Boolean(
             (nextOrderStatus && nextOrderStatus !== existingOrder.orderStatus)
-            || (nextPaymentStatus && nextPaymentStatus !== existingOrder.paymentStatus),
+            || (paymentNow && paymentNow !== existingOrder.paymentStatus),
           );
           if (statusChanged && this.prisma.order?.update) {
             const prevRaw = existingOrder.rawPayload && typeof existingOrder.rawPayload === 'object' ? existingOrder.rawPayload as Record<string, any> : {};
@@ -341,11 +347,11 @@ export class IntegrationsService {
               where: { id: existingOrder.id },
               data: {
                 ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
-                ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+                ...(paymentNow ? { paymentStatus: paymentNow } : {}),
                 rawPayload: {
                   ...prevRaw,
                   ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
-                  ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+                  ...(paymentNow ? { paymentStatus: paymentNow } : {}),
                   ...(payload.deliveryDate ? { deliveryDate: payload.deliveryDate } : {}),
                   ...(payload.deliverySlot ? { deliverySlot: payload.deliverySlot } : {}),
                   ...(payload.notes ? { notes: payload.notes } : {}),
@@ -361,9 +367,9 @@ export class IntegrationsService {
               orderId: existingOrder.id,
               externalOrderId: ext,
               orderStatus: nextOrderStatus || existingOrder.orderStatus,
-              paymentStatus: nextPaymentStatus || existingOrder.paymentStatus,
+              paymentStatus: paymentNow || existingOrder.paymentStatus,
             });
-            return { status: 'STATUS_UPDATED', orderId: existingOrder.id, orderStatus: nextOrderStatus || existingOrder.orderStatus, paymentStatus: nextPaymentStatus || existingOrder.paymentStatus };
+            return { status: 'STATUS_UPDATED', orderId: existingOrder.id, orderStatus: nextOrderStatus || existingOrder.orderStatus, paymentStatus: paymentNow || existingOrder.paymentStatus };
           }
           this.logger.log(`[website-order] DUPLICATE ext=${ext} site=${site}: already received, ignored`);
           return { status: 'DUPLICATE_IGNORED', orderId: duplicate.externalEventId };
@@ -391,16 +397,17 @@ export class IntegrationsService {
         : null);
 
       if (targetOrder && this.prisma.order?.update) {
+        const paymentNow = paymentAfter(targetOrder.paymentStatus);
         const prevRaw = targetOrder.rawPayload && typeof targetOrder.rawPayload === 'object' ? targetOrder.rawPayload as Record<string, any> : {};
         await this.prisma.order.update({
           where: { id: targetOrder.id },
           data: {
             ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
-            ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+            ...(paymentNow ? { paymentStatus: paymentNow } : {}),
             rawPayload: {
               ...prevRaw,
               ...(nextOrderStatus ? { orderStatus: nextOrderStatus } : {}),
-              ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
+              ...(paymentNow ? { paymentStatus: paymentNow } : {}),
               ...(payload.deliveryDate ? { deliveryDate: payload.deliveryDate } : {}),
               ...(payload.deliverySlot ? { deliverySlot: payload.deliverySlot } : {}),
               ...(payload.notes ? { notes: payload.notes } : {}),
@@ -416,10 +423,10 @@ export class IntegrationsService {
           orderId: targetOrder.id,
           externalOrderId: ext,
           orderStatus: nextOrderStatus || targetOrder.orderStatus,
-          paymentStatus: nextPaymentStatus || targetOrder.paymentStatus,
+          paymentStatus: paymentNow || targetOrder.paymentStatus,
         });
-        this.logger.log(`[website-order] STATUS_UPDATED ext=${ext} site=${site} -> orderStatus=${nextOrderStatus || targetOrder.orderStatus} paymentStatus=${nextPaymentStatus || targetOrder.paymentStatus}`);
-        return { status: 'STATUS_UPDATED', orderId: targetOrder.id, orderStatus: nextOrderStatus || targetOrder.orderStatus, paymentStatus: nextPaymentStatus || targetOrder.paymentStatus };
+        this.logger.log(`[website-order] STATUS_UPDATED ext=${ext} site=${site} -> orderStatus=${nextOrderStatus || targetOrder.orderStatus} paymentStatus=${paymentNow || targetOrder.paymentStatus}`);
+        return { status: 'STATUS_UPDATED', orderId: targetOrder.id, orderStatus: nextOrderStatus || targetOrder.orderStatus, paymentStatus: paymentNow || targetOrder.paymentStatus };
       }
 
       // Order already drained to POS / Client DB -> queue status patch for next POS sync
@@ -566,7 +573,7 @@ export class IntegrationsService {
           total = sentTotal;
         }
         const resolvedPaymentStatus = nextPaymentStatus || 'PENDING';
-        const resolvedOrderStatus = nextOrderStatus || 'CONFIRMED';
+        const resolvedOrderStatus = nextOrderStatus || (resolvedPaymentStatus === 'FAILED' ? 'PENDING' : 'CONFIRMED');
 
         const contact = payload.customer || {};
         const orderDate = payload.orderDate && !Number.isNaN(Date.parse(payload.orderDate)) ? new Date(payload.orderDate) : undefined;

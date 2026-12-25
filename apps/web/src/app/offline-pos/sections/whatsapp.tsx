@@ -1,13 +1,18 @@
-import { AlertCircle, BellRing, CheckCheck, FileText, MessageCircle, RefreshCw, Send, Smartphone, WifiOff } from 'lucide-react';
+import { AlertCircle, BellRing, Bot, CheckCheck, FileText, MessageCircle, RefreshCw, Send, Smartphone, Sparkles, Users, WifiOff } from 'lucide-react';
 import * as React from 'react';
 import { PageTabs } from '@/components/pos/page-tabs';
 import { ApiClient } from '@/lib/api-client';
 import { dayLabel, localDate } from '@/lib/software-business';
 import { dueReminders, previewTemplate, type WhatsAppKind, type WhatsAppLogEntry } from '@/lib/whatsapp-messages';
+import { aiDraftPrompt, checkAiDraft, planReminders, seenSends, type ReminderDecision } from '@/lib/whatsapp-automation';
+import { sectorWords } from '@/lib/whatsapp-customers';
 import type { Pos } from '../use-offline-pos';
 import type { WhatsAppConnection } from '../use-whatsapp';
+import { WhatsAppPreview } from '../whatsapp-preview';
+import { WhatsAppCustomers } from './whatsapp-customers';
+import { WhatsAppAutomation } from './whatsapp-automation';
 
-type View = 'connect' | 'reminders' | 'templates' | 'sent';
+type View = 'connect' | 'auto' | 'reminders' | 'customers' | 'templates' | 'sent';
 const PAGE = 50;
 
 /** WhatsApp: link the shop's number, send reminders, edit messages and see what was sent. */
@@ -20,6 +25,8 @@ export function WhatsAppSection({ pos }: { pos: Pos }) {
     () => dueReminders({ sales, contracts, shopName: shop.name, upiId: shop.upiId, gstExtra: effectiveTaxEnabled && !taxInclusive, today }),
     [sales, contracts, shop.name, shop.upiId, effectiveTaxEnabled, taxInclusive, today],
   );
+  const { auto } = pos.whatsappAuto;
+  const plan = React.useMemo(() => planReminders(due, auto, seenSends(auto, whatsapp.log), today), [due, auto, whatsapp.log, today]);
   return (
     <section className="pos-section space-y-4">
       <div className="pos-page-heading">
@@ -34,14 +41,18 @@ export function WhatsAppSection({ pos }: { pos: Pos }) {
       </div>
       <PageTabs ariaLabel="WhatsApp sections" value={view} onChange={setView} tabs={[
         { id: 'connect', label: 'Connection', icon: Smartphone },
+        { id: 'auto', label: 'Automatic', icon: Bot },
         { id: 'reminders', label: 'Reminders', icon: BellRing, badge: due.filter(item => !whatsapp.remindedToday(item)).length, warn: true },
+        { id: 'customers', label: 'Customers', icon: Users },
         { id: 'templates', label: 'Messages', icon: FileText },
         { id: 'sent', label: 'Sent', icon: CheckCheck },
       ]} />
       {!online && <div className="pos-int-alert warn"><WifiOff size={16} /> You’re offline. WhatsApp needs internet; billing keeps working.</div>}
       {connection.problem && <div className="pos-int-alert error"><AlertCircle size={16} /> {connection.problem}</div>}
       {view === 'connect' && <Connection pos={pos} />}
-      {view === 'reminders' && <Reminders pos={pos} due={due} />}
+      {view === 'auto' && <WhatsAppAutomation pos={pos} plan={plan} />}
+      {view === 'reminders' && <Reminders pos={pos} due={due} plan={auto.reminders ? plan : []} />}
+      {view === 'customers' && <WhatsAppCustomers pos={pos} />}
       {view === 'templates' && <Templates pos={pos} />}
       {view === 'sent' && <Sent pos={pos} />}
     </section>
@@ -73,10 +84,10 @@ function Connection({ pos }: { pos: Pos }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- notify changes every render
   }, [waiting, online, refresh]);
 
-  const run = async (path: 'connect' | 'disconnect') => {
+  const run = async (path: 'connect' | 'disconnect', differentNumber = false) => {
     if (path === 'disconnect' && connection.state === 'connected' && !window.confirm('Disconnect this WhatsApp number? Bills and reminders stop until you scan again.')) return;
     setBusy(true); setError('');
-    try { setConnection(await ApiClient.post<WhatsAppConnection>(`/whatsapp/${path}`)); }
+    try { setConnection(await ApiClient.post<WhatsAppConnection>(`/whatsapp/${path}`, path === 'connect' ? { differentNumber } : undefined)); }
     catch (reason: any) { setError(reason?.message || 'WhatsApp did not answer. Try again.'); }
     finally { setBusy(false); }
   };
@@ -108,8 +119,9 @@ function Connection({ pos }: { pos: Pos }) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="max-w-xl"><b className="text-base text-slate-900">Connect your shop’s WhatsApp</b><p className="mt-1 text-sm text-slate-600">You’ll scan a QR code once. Bills then go out from your number, even when this phone is off.</p></div>
-            <button type="button" className="pos-primary-action" disabled={busy || !online} onClick={() => void run('connect')}>{busy ? 'Connecting…' : 'Connect WhatsApp'}</button>
+            <div className="max-w-xl"><b className="text-base text-slate-900">Connect your shop’s WhatsApp</b><p className="mt-1 text-sm text-slate-600">You’ll scan a QR code once. Bills then go out from your number, even when this phone is off.</p>{connection.linkedBefore && <p className="mt-2 text-sm font-semibold text-slate-800">Is it the number you used last time? Choose correctly: each number has its own daily message limit.</p>}</div>
+            {connection.linkedBefore && <button type="button" className="pos-secondary-action" disabled={busy || !online} onClick={() => void run('connect', true)}>Different number</button>}
+            <button type="button" className="pos-primary-action" disabled={busy || !online} onClick={() => void run('connect')}>{busy ? 'Connecting…' : connection.linkedBefore ? 'Same number' : 'Connect WhatsApp'}</button>
           </div>
         )}
       </div>
@@ -120,7 +132,8 @@ function Connection({ pos }: { pos: Pos }) {
   );
 }
 
-function Reminders({ pos, due }: { pos: Pos; due: ReturnType<typeof dueReminders> }) {
+function Reminders({ pos, due, plan }: { pos: Pos; due: ReturnType<typeof dueReminders>; plan: ReminderDecision[] }) {
+  const decisions = new Map(plan.map(decision => [decision.item, decision]));
   const { whatsapp, online } = pos;
   const [limit, setLimit] = React.useState(PAGE);
   const canSend = whatsapp.connection.state === 'connected' && online;
@@ -133,7 +146,7 @@ function Reminders({ pos, due }: { pos: Pos; due: ReturnType<typeof dueReminders
           const done = whatsapp.remindedToday(item);
           return (
             <div key={`${item.kind}:${item.ref}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <span className="min-w-0 flex-1"><b className="block truncate text-sm text-slate-900">{item.customer}</b><small className="text-xs text-slate-500">{item.label} · {item.phone}</small></span>
+              <span className="min-w-0 flex-1"><b className="block truncate text-sm text-slate-900">{item.customer}</b><small className="text-xs text-slate-500">{item.label} · {item.phone}</small>{decisions.has(item) && <small className={`block text-xs ${decisions.get(item)!.action === 'stop' ? 'text-rose-700' : decisions.get(item)!.action === 'send' ? 'text-emerald-700' : 'text-slate-500'}`}>Automatic: {decisions.get(item)!.reason}</small>}</span>
               <span className="text-right text-sm tabular-nums"><b className="block text-slate-900">{item.amountText}</b><small className={item.overdue ? 'text-rose-700' : 'text-slate-500'}>{item.overdue ? 'Overdue since' : item.kind === 'renewal_reminder' ? 'Renews' : 'Due'} {dayLabel(item.dueDate)}</small></span>
               <button type="button" className="pos-secondary-action" disabled={!canSend || done || Boolean(whatsapp.sending)} onClick={() => void whatsapp.sendReminder(item)}>
                 <Send size={14} /> {done ? 'Sent today' : whatsapp.sending === item.ref ? 'Sending…' : 'Send reminder'}
@@ -148,14 +161,21 @@ function Reminders({ pos, due }: { pos: Pos; due: ReturnType<typeof dueReminders
 }
 
 type Template = { kind: WhatsAppKind; body: string; defaultBody: string; variables: string[] };
-const TEMPLATE_NAMES: Record<WhatsAppKind, string> = { bill: 'Bill', payment_reminder: 'Payment reminder', renewal_reminder: 'Renewal reminder' };
-const SAMPLE: Record<string, string> = { customer: 'Priya', bill_no: 'INV-101', date: '24 Dec 2026', total: '₹1,500', paid: '₹1,000', balance: '₹500', amount: '₹500', due_date: '27 Dec 2026', plan: 'Website AMC' };
+const TEMPLATE_NAMES: Record<WhatsAppKind, string> = { bill: 'Bill', payment_reminder: 'Payment reminder', renewal_reminder: 'Renewal reminder', offer: 'Offer', review: 'Review request', winback: 'Not seen lately', enquiry: 'Enquiry follow-up' };
+const SAMPLE: Record<string, string> = { customer: 'Priya', bill_no: 'INV-101', date: '24 Dec 2026', total: '₹1,500', paid: '₹1,000', balance: '₹500', amount: '₹500', due_date: '27 Dec 2026', plan: 'Website AMC', offer: '10% off this weekend', details: 'On bills above ₹1,000', valid_until: '31 Dec 2026', review_link: 'https://g.page/r/your-shop/review', interest: 'Product they asked about' };
 
 function Templates({ pos }: { pos: Pos }) {
-  const { shop, online, notify } = pos;
+  const { shop, online, notify, industry } = pos;
+  const sampleFor = (kind: WhatsAppKind): Record<string, string> => ({
+    ...SAMPLE, shop: shop.name, upi: shop.upiId || '',
+    ...(kind === 'offer' || kind === 'review' || kind === 'winback' || kind === 'enquiry' ? { message: sectorWords(industry.key)[kind] } : {}),
+  });
   const [templates, setTemplates] = React.useState<Template[]>([]);
   const [drafts, setDrafts] = React.useState<Partial<Record<WhatsAppKind, string>>>({});
   const [saving, setSaving] = React.useState('');
+  const [writing, setWriting] = React.useState('');
+  const [tone, setTone] = React.useState('friendly');
+  const [language, setLanguage] = React.useState('English');
   const [error, setError] = React.useState('');
   React.useEffect(() => {
     if (!online) return;
@@ -164,6 +184,25 @@ function Templates({ pos }: { pos: Pos }) {
       .catch((reason: any) => { if (live) setError(reason?.message || 'Could not load the messages.'); });
     return () => { live = false; };
   }, [online]);
+  const writeWithAi = async (template: Template) => {
+    setWriting(template.kind); setError('');
+    try {
+      const ask = async () => {
+        const response = await fetch('/api/ai-assistant', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: aiDraftPrompt(template.kind, template.variables, tone, language) }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.answer) throw new Error('AI did not answer. Try again in a minute.');
+        return checkAiDraft(template.kind, String(result.answer), template.variables);
+      };
+      let checked = await ask();
+      if ('problem' in checked) checked = await ask();
+      if ('problem' in checked) throw new Error(`The AI draft was not used: ${checked.problem}. Press Write with AI again.`);
+      setDrafts(current => ({ ...current, [template.kind]: checked.body }));
+    } catch (reason: any) { setError(reason?.message || 'AI did not answer. Try again.'); }
+    finally { setWriting(''); }
+  };
   const save = async (kind: WhatsAppKind, body: string) => {
     setSaving(kind); setError('');
     try {
@@ -177,6 +216,13 @@ function Templates({ pos }: { pos: Pos }) {
     <div className="space-y-4">
       {error && <div role="alert" className="pos-int-alert error"><AlertCircle size={16} /> {error}</div>}
       {!templates.length && !error && <p role="status" className="p-4 text-sm text-slate-600">Loading…</p>}
+      {templates.length > 0 && (
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <p className="min-w-[220px] flex-1 text-sm text-slate-600"><b className="block text-slate-900">Write with AI</b>AI writes the wording. Amounts, dates and names always come from your bills. Check the preview, then save.</p>
+          <label className="text-xs font-bold text-slate-700">Tone<select className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={tone} onChange={event => setTone(event.target.value)}><option value="friendly">Friendly</option><option value="short and professional">Professional</option><option value="firm but respectful">Firm</option></select></label>
+          <label className="text-xs font-bold text-slate-700">Language<select className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={language} onChange={event => setLanguage(event.target.value)}>{['English', 'Tamil', 'Hindi', 'Telugu', 'Malayalam', 'Kannada'].map(name => <option key={name}>{name}</option>)}</select></label>
+        </div>
+      )}
       {templates.map(template => {
         const body = drafts[template.kind] ?? template.body;
         return (
@@ -184,13 +230,14 @@ function Templates({ pos }: { pos: Pos }) {
             <div>
               <label className="text-sm font-bold text-slate-900" htmlFor={`wa-${template.kind}`}>{TEMPLATE_NAMES[template.kind]}</label>
               <textarea id={`wa-${template.kind}`} rows={9} maxLength={2000} value={body} onChange={event => setDrafts(current => ({ ...current, [template.kind]: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900" />
-              <p className="mt-1 text-xs text-slate-600">Words you can use: {template.variables.map(name => `{{${name}}}`).join('  ')}</p>
+              <p className="mt-1 text-xs text-slate-600">Put *stars* around bold text and _underscores_ around italic. Words you can use: {template.variables.map(name => `{{${name}}}`).join('  ')}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" className="pos-primary-action" disabled={!online || Boolean(saving) || !body.trim() || body === template.body} onClick={() => void save(template.kind, body)}>{saving === template.kind ? 'Saving…' : 'Save message'}</button>
+                <button type="button" className="pos-secondary-action" disabled={!online || Boolean(writing)} onClick={() => void writeWithAi(template)}><Sparkles size={14} /> {writing === template.kind ? 'Writing…' : 'Write with AI'}</button>
                 {body !== template.defaultBody && <button type="button" className="pos-secondary-action" onClick={() => setDrafts(current => ({ ...current, [template.kind]: template.defaultBody }))}>Use original text</button>}
               </div>
             </div>
-            <div><span className="text-xs font-bold text-slate-600">Preview</span><p className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-emerald-50 p-4 text-sm text-slate-900">{previewTemplate(body, { ...SAMPLE, shop: shop.name, upi: shop.upiId || '' })}</p></div>
+            <div><span className="mb-2 block text-xs font-bold text-slate-600">What the customer sees</span><WhatsAppPreview kind={template.kind} shop={shop} vars={sampleFor(template.kind)} text={previewTemplate(body, sampleFor(template.kind))} /></div>
           </div>
         );
       })}

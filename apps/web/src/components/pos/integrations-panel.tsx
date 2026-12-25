@@ -137,7 +137,7 @@ async function syncOrderStatusToOlaiBooks(order) {
     eventType: 'order.status_updated',
     externalOrderId: String(order.id),
     orderStatus: order.orderStatus,     // PENDING | CONFIRMED | PACKED | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
-    paymentStatus: order.paymentStatus, // PENDING | PAID | REFUNDED | FAILED
+    paymentStatus: order.paymentStatus, // PENDING | PAID | REFUNDED | FAILED (kept as a lead, never counted as a sale)
     paymentMethod: order.paymentMethod,
   });
 }`;
@@ -446,6 +446,7 @@ export function IntegrationsPanel({
               <li><b>Verify the connection (Ping)</b><span>From your website backend, send a signed POST (empty JSON <code>{'{}'}</code>) to the <b>Test Ping URL</b> with header <code>x-billpilot-signature</code>. Once accepted, the status turns green (<b>Connected &amp; Verified</b>).</span></li>
               <li><b>Match product codes &amp; send full order details</b><span>Include item <code>name</code>, <code>unitPrice</code>, <code>paymentStatus</code>, <code>shipping</code>, and <code>convenienceFee</code> (or keep SKUs matching OlaiBooks Products so prices fill automatically). Post with <code>x-billpilot-signature: sha256=&lt;HMAC-SHA256&gt;</code>.</span></li>
               <li><b>Auto-sync website status changes</b><span>Whenever your website updates an order&apos;s delivery or payment status, POST <code>orderStatus</code> / <code>paymentStatus</code> to <code>&lt;Webhook URL&gt;/status</code> (or the main Webhook URL with <code>eventType: &quot;order.status_updated&quot;</code>) and OlaiBooks updates automatically.</span></li>
+              <li><b>Send failed orders too</b><span>When a payment fails, send the full order (items, customer name and phone) with <code>paymentStatus: &quot;FAILED&quot;</code>. It is saved under Orders → Failed for WhatsApp follow-up and is never counted as a sale. If the customer pays later, send the same <code>externalOrderId</code> with <code>PAID</code>.</span></li>
             </ol>
             <p className="px-4 pb-4 text-xs text-slate-500">Keep the secret only on the website server (environment variable), never in the website’s browser code.</p>
           </div>

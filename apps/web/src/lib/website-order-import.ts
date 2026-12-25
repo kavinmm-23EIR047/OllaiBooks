@@ -6,6 +6,7 @@
  * grouped into one order (Shopify exports one row per line item).
  */
 import { strFromU8, unzipSync } from 'fflate';
+import { saysFailed } from './failed-orders';
 
 export interface ImportedWebsiteOrder {
   id: string;
@@ -19,7 +20,7 @@ export interface ImportedWebsiteOrder {
   items: Array<{ name: string; quantity: number; unitPrice: number; sku?: string; note?: string }>;
   total: number;
   shipping?: number;
-  paymentStatus: 'PAID' | 'PENDING' | 'REFUNDED';
+  paymentStatus: 'PAID' | 'PENDING' | 'REFUNDED' | 'FAILED';
   orderStatus: 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   paymentMethod: string;
   notes?: string;
@@ -262,6 +263,7 @@ function toLocalYmd(value: unknown): string {
 }
 
 function paymentStatusOf(value: string): ImportedWebsiteOrder['paymentStatus'] {
+  if (saysFailed(value)) return 'FAILED';
   if (/refund/i.test(value)) return 'REFUNDED';
   if (/^(paid|yes|true|success|successful|completed?|captured|settled)$/i.test(value.trim()) || /\bpaid\b|captured|success/i.test(value)) return /unpaid|not paid/i.test(value) ? 'PENDING' : 'PAID';
   return 'PENDING';
@@ -402,6 +404,7 @@ export function normaliseOrders(input: Row[], fileName: string): ImportResult {
         orderSource: orderSourceOf(text(get(row, 'orderSource'))),
         website: { name: 'Imported' },
       };
+      if (order.paymentStatus === 'PENDING' && saysFailed(get(row, 'orderStatus'))) order.paymentStatus = 'FAILED';
       groups.set(id, order);
     }
     const rowTotal = money(get(row, 'total'));

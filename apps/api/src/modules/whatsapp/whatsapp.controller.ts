@@ -6,7 +6,7 @@ import { PermissionsGuard, RequirePermissions } from '../../auth/permissions.gua
 import { TenantGuard } from '../../auth/tenant.guard';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import {
-  MessageStatusSchema, SaveTemplateSchema, SendBillInput, SendBillSchema, SendReminderInput, SendReminderSchema, TEMPLATE_KINDS, TemplateKind,
+  ConnectSchema, MessageStatusSchema, SaveTemplateSchema, SendBillInput, SendBillSchema, SendReminderInput, SendReminderSchema, TEMPLATE_KINDS, TemplateKind,
 } from './whatsapp.schema';
 import { WhatsAppService } from './whatsapp.service';
 
@@ -30,7 +30,9 @@ export class WhatsAppController {
   @Post('connect')
   @HttpCode(200)
   @RequirePermissions('integration:manage')
-  connect(@CurrentTenantId() tenantId: string) { return this.whatsapp.connect(tenantId); }
+  connect(@CurrentTenantId() tenantId: string, @Body(new ZodValidationPipe(ConnectSchema)) body: { differentNumber?: boolean }) {
+    return this.whatsapp.connect(tenantId, body.differentNumber === true);
+  }
 
   @Post('disconnect')
   @HttpCode(200)

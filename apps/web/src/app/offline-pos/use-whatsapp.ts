@@ -5,7 +5,10 @@ import type { PrintableSale } from '@/lib/print-documents';
 import { loadEncryptedCache, saveEncryptedCache } from '@/lib/offline-pos-storage';
 import { localDate } from '@/lib/software-business';
 import { billVars, earlierSends, whatsAppNumber, type DueReminder, type WhatsAppKind, type WhatsAppLogEntry } from '@/lib/whatsapp-messages';
+import { drawWhatsAppCard } from '@/lib/whatsapp-card';
+import { readAuto, sendKey } from '@/lib/whatsapp-automation';
 import type { Shop } from './pos-shared';
+import { recordSend, recordStop } from './use-whatsapp-auto';
 
 export interface WhatsAppConnection {
   enabled: boolean;
@@ -14,21 +17,34 @@ export interface WhatsAppConnection {
   name?: string;
   qrCode?: string;
   problem?: string;
+  /** A number was linked here before, so ask whether this is the same one. */
+  linkedBefore?: boolean;
 }
 
 const OFF: WhatsAppConnection = { enabled: false, state: 'off' };
 const LOG_NAME = 'whatsapp-log';
 const LOG_LIMIT = 500;
 
+export type SendResult = { ok: true } | { ok: false; code?: string; status?: number; message: string };
+
+/** True only for the "unknown field: image" answer, which comes before any message is sent. */
+export const isCardRefused = (reason: any) => reason?.status === 400 && /unrecognized key/i.test(String(reason?.message || '')) && /'image'/.test(String(reason?.message || ''));
+
 /** WhatsApp for the open workspace: connection, sending, and what this device sent. Hidden unless the server has it switched on. */
-export function useWhatsApp({ tenantId, ready, online, shop, notify }: {
+export function useWhatsApp({ tenantId, ready, online, shop, setShop, unpaidRefs, notify }: {
   tenantId: string; ready: boolean; online: boolean; shop: Shop;
+  setShop: React.Dispatch<React.SetStateAction<Shop>>;
+  /** Reminder keys still waiting for payment: their count is kept. */
+  unpaidRefs: () => Set<string>;
   notify: (kind: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }) {
   const [connection, setConnection] = React.useState<WhatsAppConnection>(OFF);
   const [log, setLog] = React.useState<WhatsAppLogEntry[]>([]);
   const [sending, setSending] = React.useState<string | null>(null);
   const logRef = React.useRef<WhatsAppLogEntry[]>([]);
+  const logReady = React.useRef(false);
+  const shopRef = React.useRef(shop);
+  shopRef.current = shop;
   const sendingRef = React.useRef(false);
   const tenantRef = React.useRef(tenantId);
   tenantRef.current = tenantId;
@@ -50,12 +66,14 @@ export function useWhatsApp({ tenantId, ready, online, shop, notify }: {
   }, []);
 
   React.useEffect(() => {
-    setConnection(OFF); setLog([]); logRef.current = [];
+    setConnection(OFF); setLog([]); logRef.current = []; logReady.current = false;
     if (!ready || !tenantId) return;
     let live = true;
     void loadEncryptedCache<WhatsAppLogEntry[]>(LOG_NAME, [], tenantId).then(saved => {
-      if (live && Array.isArray(saved)) { logRef.current = saved; setLog(saved); }
-    });
+      if (!live) return;
+      if (Array.isArray(saved)) { logRef.current = saved; setLog(saved); }
+      logReady.current = true;
+    }).catch(() => undefined);
     return () => { live = false; };
   }, [tenantId, ready]);
 
@@ -65,24 +83,47 @@ export function useWhatsApp({ tenantId, ready, online, shop, notify }: {
     void refresh().catch(() => undefined);
   }, [tenantId, ready, online, refresh]);
 
-  const send = async (kind: WhatsAppKind, item: { ref: string; label: string; customer: string; phone: string; vars: Record<string, string> }, pdf?: { filename: string; base64: string } | null) => {
+  const post = async (kind: WhatsAppKind, item: { ref: string; label: string; customer: string; phone: string; vars: Record<string, string> }, pdf?: { filename: string; base64: string } | null): Promise<SendResult> => {
     const forTenant = tenantRef.current;
-    const attempt = Math.min(99, earlierSends(logRef.current, kind, item.ref).length);
+    const attempt = Math.min(99, Math.max(earlierSends(logRef.current, kind, item.ref).length, readAuto(shopRef.current.whatsappAuto).history[sendKey(kind, item.ref)]?.count || 0));
+    const remember = () => {
+      if (tenantRef.current === forTenant) recordSend(setShop, { kind, ref: item.ref, phone: item.phone, at: entry.at, count: attempt + 1 }, unpaidRefs());
+    };
     const entry: WhatsAppLogEntry = {
       id: `${Date.now()}-${kind}-${item.ref}`, kind, ref: item.ref, label: item.label, customer: item.customer, phone: item.phone, at: new Date().toISOString(), status: 'sent',
     };
     try {
+      // The PDF is the bill's own header; everything else gets the shop's card on top.
+      const card = pdf ? null : await drawWhatsAppCard(kind, item.vars, shopRef.current);
       const body = { ref: item.ref, attempt, phone: item.phone, vars: item.vars };
-      const result = kind === 'bill'
-        ? await ApiClient.post<{ messageId: string }>('/whatsapp/send-bill', { ...body, ...(pdf ? { pdf } : {}) })
-        : await ApiClient.post<{ messageId: string }>('/whatsapp/send-reminder', { ...body, kind });
+      const request = (extra: { image?: string }) => (kind === 'bill'
+        ? ApiClient.post<{ messageId: string }>('/whatsapp/send-bill', { ...body, ...extra, ...(pdf ? { pdf } : {}) })
+        : ApiClient.post<{ messageId: string }>('/whatsapp/send-reminder', { ...body, ...extra, kind }));
+      // An API that is not updated yet refuses the card before sending anything: send the text alone.
+      const result = card
+        ? await request({ image: card.slice(card.indexOf(',') + 1) }).catch(reason => { if (isCardRefused(reason)) return request({}); throw reason; })
+        : await request({});
       saveLog([{ ...entry, messageId: result.messageId }, ...logRef.current], forTenant);
-      return true;
+      remember();
+      return { ok: true };
     } catch (reason: any) {
-      if (reason?.code === 'SEND_UNCERTAIN') saveLog([{ ...entry, status: 'uncertain' }, ...logRef.current], forTenant);
-      notify('error', reason?.code === 'SEND_UNCERTAIN' ? 'WhatsApp message not confirmed' : 'WhatsApp message not sent', reason?.message || 'Try again.');
-      return false;
+      if (reason?.code === 'SEND_UNCERTAIN') { saveLog([{ ...entry, status: 'uncertain' }, ...logRef.current], forTenant); remember(); }
+      if (reason?.code === 'OPTED_OUT' && tenantRef.current === forTenant) recordStop(setShop, item.phone);
+      return { ok: false, code: reason?.code, status: reason?.status, message: reason?.message || 'Try again.' };
     }
+  };
+
+  const send = async (...args: Parameters<typeof post>) => {
+    const result = await post(...args);
+    if (!result.ok) notify('error', result.code === 'SEND_UNCERTAIN' ? 'WhatsApp message not confirmed' : 'WhatsApp message not sent', result.message);
+    return result.ok;
+  };
+
+  /** Automatic send: no pop-ups, the caller decides what to do with a failure. */
+  const deliver = async (...args: Parameters<typeof post>): Promise<SendResult> => {
+    let result: SendResult = { ok: false, code: 'BUSY', status: 429, message: 'Another message is being sent.' };
+    await once(args[1].ref, async () => { result = await post(...args); });
+    return result;
   };
 
   /** One send at a time, so quick double taps cannot start a second one. */
@@ -98,7 +139,7 @@ export function useWhatsApp({ tenantId, ready, online, shop, notify }: {
     if (earlierSends(logRef.current, 'bill', sale.id).length && !window.confirm(`Bill ${sale.number} was already sent on WhatsApp. Send it again?`)) return;
     const pdf = await buildBillPdf(sale, shop).catch(() => null);
     if (await send('bill', { ref: sale.id, label: sale.number, customer: sale.customer, phone: sale.phone || '', vars: billVars(sale, shop.name) }, pdf)) {
-      notify('success', 'Bill sent on WhatsApp', pdf ? `${sale.number} · ${sale.phone}` : `${sale.number} · sent as text, because the PDF supports English letters only.`);
+      notify('success', 'Bill sent on WhatsApp', pdf ? `${sale.number} · ${sale.phone}` : `${sale.number} · sent without the PDF, because the PDF supports English letters only.`);
     }
   });
 
@@ -125,5 +166,5 @@ export function useWhatsApp({ tenantId, ready, online, shop, notify }: {
     }), forTenant);
   }, [saveLog]);
 
-  return { connection, setConnection, refresh, log, refreshLog, sending, sendBill, sendReminder, remindedToday };
+  return { connection, setConnection, refresh, log, refreshLog, sending, sendBill, sendReminder, remindedToday, deliver, isLogReady: () => logReady.current, isSending: () => sendingRef.current, currentLog: () => logRef.current };
 }

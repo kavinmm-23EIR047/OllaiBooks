@@ -1,6 +1,8 @@
 import { localDate, dayLabel, isLiveSale, balanceOf, instalmentStatus, billedPeriods, nextPeriod, type LedgerSale, type ServiceContract } from './software-business';
 
-export type WhatsAppKind = 'bill' | 'payment_reminder' | 'renewal_reminder';
+/** Messages a customer did not ask for: only to people who agreed. */
+export type OutreachKind = 'offer' | 'review' | 'winback' | 'enquiry';
+export type WhatsAppKind = 'bill' | 'payment_reminder' | 'renewal_reminder' | OutreachKind;
 
 /** One message this device asked WhatsApp to send. */
 export interface WhatsAppLogEntry {
@@ -52,6 +54,8 @@ export interface DueReminder {
   phone: string;
   dueDate: string;
   overdue: boolean;
+  /** Day the bill was made. */
+  billedOn?: string;
   amountText: string;
   vars: Record<string, string>;
 }
@@ -92,7 +96,7 @@ export function dueReminders(input: {
       const amountText = rupees(part.amount);
       list.push({
         kind: 'payment_reminder', ref: part.ref, label: part.label, customer: sale.customer, phone: sale.phone || '',
-        dueDate: part.dueDate, overdue: part.dueDate < today, amountText,
+        dueDate: part.dueDate, overdue: part.dueDate < today, billedOn: localDate(sale.date), amountText,
         vars: { customer: greeting(sale.customer), shop: shopName, bill_no: sale.number, amount: amountText, due_date: dayLabel(part.dueDate), upi },
       });
     }

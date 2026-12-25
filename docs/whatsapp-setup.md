@@ -6,7 +6,7 @@ Bills and reminders go out through [OpenWA](https://github.com/rmyndharis/OpenWA
 POS (web) → OlaiBooks API → OpenWA → WhatsApp
 ```
 
-Each workspace gets its own OpenWA session, `tenant-<workspace id>`, chosen by the API from the signed-in workspace. The browser never sees the OpenWA address or key.
+Each workspace gets its own OpenWA session, `tenant-<workspace id>`, chosen by the API from the signed-in workspace. Linking a different number starts a new session (`--2`, `--3`…), because OpenWA counts messages and warms up per session. The old session keeps its STOP replies, which still apply. The browser never sees the OpenWA address or key.
 
 > **Ban risk.** OpenWA is not an official WhatsApp service, and Baileys is the easier of its two engines for WhatsApp to detect. Use a separate number for billing, never a shop's main number, and message only customers who agreed.
 

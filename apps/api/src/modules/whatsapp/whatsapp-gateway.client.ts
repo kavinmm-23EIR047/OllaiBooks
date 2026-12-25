@@ -9,6 +9,8 @@ export interface GatewaySession {
   lastError: string | null;
   restriction: { kind: string; code?: string; expiresAt?: string | null } | null;
   engineLoaded: boolean;
+  /** Last time a number was linked. Stays after a disconnect, unlike `phone`. */
+  connectedAt?: string | null;
 }
 
 export interface GatewayTemplate { id: string; name: string; body: string }

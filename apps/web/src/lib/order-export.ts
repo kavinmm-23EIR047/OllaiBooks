@@ -64,6 +64,7 @@ function formatItemsBreakdown(entry: OrderBookEntry, currencyPrefix: string): st
 }
 
 export function scopeReportTitle(scope: OrderBookTab): string {
+  if (scope === 'failed') return 'Failed Website Orders Report (not sales)';
   if (scope === 'website') return 'Website Orders Report';
   if (scope === 'shop') return 'Shop Orders Report';
   return 'All Orders Report';
@@ -96,6 +97,7 @@ export function buildOrdersCsv(entries: OrderBookEntry[]): string {
     const gst = Number(raw.gst ?? raw.taxTotal ?? 0);
     const status = isVoidEntry(entry)
       ? 'CANCELLED / VOID'
+      : entry.failed ? 'FAILED (not a sale)'
       : entry.source === 'website'
         ? `${entry.paymentStatus}${raw.orderStatus ? ` / ${raw.orderStatus}` : ''}`
         : entry.paymentStatus;
@@ -151,7 +153,7 @@ export async function exportOrdersPdfReport(
   const filename = `olaibooks-${options.scope}-orders-${safeTenant}-${dateStamp}.pdf`;
 
   const shopRevenueTotal = entries.reduce((sum, entry) => {
-    if (isVoidEntry(entry)) return sum;
+    if (isVoidEntry(entry) || entry.failed) return sum;
     return sum + (Number(entry.total) || 0);
   }, 0);
   const shopCount = entries.filter(e => e.source === 'shop').length;
@@ -217,6 +219,7 @@ export async function exportOrdersPdfReport(
     const raw = entry.raw || {};
     const statusText = isVoidEntry(entry)
       ? 'VOID'
+      : entry.failed ? 'FAILED'
       : entry.source === 'website' && raw.orderStatus
         ? `${entry.paymentStatus} / ${raw.orderStatus}`
         : entry.paymentStatus;
@@ -233,7 +236,7 @@ export async function exportOrdersPdfReport(
       pdfSafeText(formatItemsBreakdown(entry, 'Rs. ')),
       pdfSafeText(entry.paymentMethod),
       pdfSafeText(statusText),
-      isVoidEntry(entry) ? `${formatMoneyAscii(entry.total)} (Void)` : formatMoneyAscii(entry.total),
+      entry.failed ? `${formatMoneyAscii(entry.total)} (Failed)` : isVoidEntry(entry) ? `${formatMoneyAscii(entry.total)} (Void)` : formatMoneyAscii(entry.total),
     ];
   });
 
