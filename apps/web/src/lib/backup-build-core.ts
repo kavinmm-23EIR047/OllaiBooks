@@ -4,6 +4,7 @@
  * a fallback, on the main thread.
  */
 import { createLocalBackupArchive } from './local-backup';
+import { withIncludedGst } from './gst-utils';
 import { buildLocalDataFiles } from './local-data-files';
 
 export interface BackupBuildRequest {
@@ -36,7 +37,7 @@ export function buildBackupNow(request: BackupBuildRequest): BuiltBackup {
   if (request.withDataFiles) {
     const d = request.data;
     built.dataFiles = buildLocalDataFiles({
-      sales: Array.isArray(d.sales) ? d.sales : [],
+      sales: Array.isArray(d.sales) ? d.sales.map((sale) => withIncludedGst(sale, (d.shop as { gstRegistration?: string } | undefined)?.gstRegistration)) : [],
       products: Array.isArray(d.products) ? d.products : [],
       purchases: Array.isArray(d.purchases) ? d.purchases : [],
       inventory: Array.isArray(d.inventory) ? d.inventory : [],

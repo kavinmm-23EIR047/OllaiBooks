@@ -437,7 +437,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
               {discountAmount > 0 && <div><span>Less discount</span><b>−{money(discountAmount)}</b></div>}
               {discountAmount > 0 && <div><span>Taxable amount</span><b>{money(taxableValue)}</b></div>}
               {effectiveTaxEnabled && (
-                simpleGstOnly
+                simpleGstOnly && !gst
                   ? <div><span>GST</span><b>Inclusive of GST</b></div>
                   : <div><span>{isInterstateSale ? 'IGST' : 'GST'} {taxRate}%{taxInclusive ? ' (included)' : ''}</span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></div>
               )}

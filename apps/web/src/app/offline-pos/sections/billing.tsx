@@ -427,7 +427,7 @@ export function BillingSection({ pos }: { pos: Pos }) {
             )}
             {effectiveTaxEnabled && (
             <div>
-              {simpleGstOnly ? (
+              {simpleGstOnly && !gst ? (
                 <><span>GST</span><b>Inclusive of GST</b></>
               ) : (
                 <><span>{isInterstateSale ? 'IGST' : 'GST'} <small>{taxRate}% {taxInclusive ? `included · on ${money(taxableValue)}` : `on ${money(taxable)}`}</small></span><b>{taxInclusive ? '' : '+'}{money(gst)}</b></>

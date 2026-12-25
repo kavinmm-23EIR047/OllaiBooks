@@ -14,7 +14,7 @@ export function useAiBusiness(pos: Pos, closeChat: () => void) {
 
   const answer = (question: string): string | null => {
     const now = latest.current;
-    return savedBillsAnswer(question, now.sales || []) ?? businessAnswer(question, now, localDate(new Date()), now.features);
+    return savedBillsAnswer(question, now.sales || []) ?? businessAnswer(question, { ...now, sales: now.reportSales }, localDate(new Date()), now.features);
   };
 
   const run = async (action: AiAction): Promise<string> => {

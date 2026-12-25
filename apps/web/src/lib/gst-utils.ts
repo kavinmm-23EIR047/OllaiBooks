@@ -2,6 +2,27 @@
  * Indian GST Statutory Utilities & Standards (CGST Act & Rules, 2017)
  */
 
+/** Composition and unregistered sellers may not collect GST. */
+export const collectsGst = (registration?: string) => registration !== 'composition' && registration !== 'unregistered';
+
+interface GstSale {
+  subtotal: number; discount: number; total: number; gst: number; taxRate: number;
+  taxInclusive?: boolean; customisationCharge?: number; websiteOrderId?: string;
+}
+
+/**
+ * Bills made while "Show Inclusive of GST only" was on were saved with GST 0, although their
+ * price includes GST. This works the GST out from the rate saved on the bill, for reports only:
+ * the saved bill and its total are not changed. Any other bill is returned as it is.
+ */
+export function withIncludedGst<T extends GstSale>(sale: T, registration?: string): T {
+  const rate = Number(sale.taxRate) || 0;
+  if (Number(sale.gst) || !sale.taxInclusive || rate <= 0 || sale.websiteOrderId || !collectsGst(registration)) return sale;
+  const value = Math.max(0, (Number(sale.subtotal) || 0) + (Number(sale.customisationCharge) || 0) - (Number(sale.discount) || 0));
+  const gst = Math.round(((value * rate) / (100 + rate)) * 100) / 100;
+  return gst > 0 ? { ...sale, gst } : sale;
+}
+
 export interface GstStateInfo {
   code: string;
   name: string;

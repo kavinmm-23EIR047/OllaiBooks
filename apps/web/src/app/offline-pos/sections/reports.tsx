@@ -11,7 +11,7 @@ import type { Pos } from '../use-offline-pos';
 /** Reports screen: sales report and purchase report. */
 export function ReportsSection({ pos }: { pos: Pos }) {
   const {
-    tab, setTab, sales, purchases, printAuditReport, auditShop,
+    tab, setTab, reportSales: sales, purchases, printAuditReport, auditShop,
   } = pos;
   const salesAuditRows = React.useMemo<AuditBillRow[]>(() => tab === 'sales-report' ? sales.map(sale => ({
     date: localDate(sale.date) || sale.date,

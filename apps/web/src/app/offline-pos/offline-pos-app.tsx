@@ -183,7 +183,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         allTime: topCustomers(salesList),
       },
       // Totals only: employee names and pay stay on this device.
-      ...(pos.features.profit ? { profitThisMonth: profitSummary(profitReport(pos, `${monthPrefix}-01`, today)) } : {}),
+      ...(pos.features.profit ? { profitThisMonth: profitSummary(profitReport({ ...pos, sales: pos.reportSales }, `${monthPrefix}-01`, today)) } : {}),
       unpaidBills,
       topSellingProducts: topProducts,
       topCustomers: Array.from(customerTotals.values()).sort((a, b) => b.totalSpent - a.totalSpent).slice(0, 15),
@@ -234,7 +234,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         })),
       },
     };
-  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop, pos.inventory, pos.salaryPayments, pos.books, pos.features]);
+  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop, pos.reportSales, pos.inventory, pos.salaryPayments, pos.books, pos.features]);
 
   React.useEffect(() => {
     if (!pos.ready) return;
@@ -517,7 +517,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       )}
       {dayEndOpen && (
         <DayEndReportModal
-          sales={sales}
+          sales={pos.reportSales}
           shopName={shop.name}
           money={money}
           onClose={() => setDayEndOpen(false)}

@@ -45,7 +45,7 @@ import {
 } from '@/lib/print-documents';
 import { buildAuditReportHtml } from '@/lib/audit-report';
 import { displayName } from '@/lib/display-name';
-import { detectGstState, isInterstateGst } from '@/lib/gst-utils';
+import { collectsGst, detectGstState, isInterstateGst, withIncludedGst } from '@/lib/gst-utils';
 import { appendAudit, type AuditEntry, type AuditAction } from '@/lib/audit-trail';
 import { useToasts } from '@/components/ui/pos-toast';
 import {
@@ -1364,7 +1364,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const effectiveTaxEnabled = features.gst && taxEnabled;
   const simpleGstOnly = Boolean(shop.hideGstBreakup);
   const taxInclusive = effectiveTaxEnabled && (Boolean(shop.taxInclusive) || simpleGstOnly);
-  const effectiveTaxRate = simpleGstOnly ? 0 : taxRate;
+  // Hiding GST on the printed bill must not remove it from the saved bill, reports and audit.
+  const effectiveTaxRate = simpleGstOnly && !collectsGst(shop.gstRegistration) ? 0 : taxRate;
   const gst = effectiveTaxEnabled
     ? roundMoney(taxInclusive ? (taxable * effectiveTaxRate) / (100 + effectiveTaxRate) : (taxable * effectiveTaxRate) / 100)
     : 0;
@@ -2883,6 +2884,9 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  /** Bills with their GST, for every report. Use `sales` for changing or saving a bill. */
+  const reportSales = React.useMemo(() => sales.map(sale => withIncludedGst(sale, shop.gstRegistration)), [sales, shop.gstRegistration]);
+
   // Export Sales Report to CSV (Excel / Sheets)
   const exportSales = () => {
     const header = [
@@ -2890,7 +2894,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       'Subtotal (INR)', 'Discount (INR)', 'GST Rate (%)', 'GST Amount (INR)',
       'Grand Total (INR)', 'Advance / Paid (INR)', 'Balance Due (INR)', 'Payment Method', 'Order Type', 'Table', 'Pickup / Appointment', 'Notes', 'Sync Status'
     ];
-    const rows = sales.map(s => [
+    const rows = reportSales.map(s => [
       s.number, s.date, s.orderDate || localDate(s.date), s.deliveryDate || '', s.customer, s.phone,
       s.deliveryAddress || s.customerAddress || '', s.customisationDescription || '',
       s.items.map(i => `${displayName(i)} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
@@ -2909,7 +2913,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       setToast('No orders to export in this view');
       return;
     }
-    const csv = buildOrdersCsv(visibleOrderBook);
+    const csv = buildOrdersCsv(visibleOrderBook.map(entry => (entry.source === 'shop' ? { ...entry, raw: withIncludedGst(entry.raw as Sale, shop.gstRegistration) } : entry)));
     const dateStamp = localDate(new Date());
     download(`olaibooks-${orderBookTab}-orders-${activeTenantId}-${dateStamp}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
     setToast(`${scopeReportTitle(orderBookTab)} exported to Excel CSV (${visibleOrderBook.length})`);
@@ -4589,7 +4593,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     orderSearch, setOrderSearch, reminders, setReminders,
     reminderTitle, setReminderTitle, reminderDate, setReminderDate, reminderNote, setReminderNote,
     cart, setCart, query, setQuery, deferredProductQuery, category, setCategory, tab, setTab, purchases, setPurchases,
-    inventory, setInventory, books, bookActions, salaryPayments, setSalaryPayments, customer, setCustomer, phone, setPhone, note, setNote, pickup,
+    reportSales, inventory, setInventory, books, bookActions, salaryPayments, setSalaryPayments, customer, setCustomer, phone, setPhone, note, setNote, pickup,
     setPickup, orderType, setOrderType, tableNumber, setTableNumber, customerState,
     setCustomerState, customerGstin, setCustomerGstin, customerAddress, setCustomerAddress,
     todayIsoDate, deliveryDate, setDeliveryDate, customisationDescription,

@@ -5,6 +5,7 @@ import { EMPTY_BOOKS, mergeBooks, monthPay, payRegister, sopPeriod, sopStatus, t
 import { adjustInventoryStock, applySaleToInventory, assignBatch, createInventoryItem, expiryState, reverseSaleFromInventory } from '../inventory';
 import { auditFindings, missingBillNumbers, profitReport, sizeFactor, stockUse, unitCost, type ProfitInput } from '../profit';
 import { BUSINESS_CATEGORY_PRESETS, inferCategoryFromBusinessType, resolveTenantAppConfig } from '../tenant-config';
+import { withIncludedGst } from '../gst-utils';
 import { businessAnswer, businessCommand } from '../ai-business';
 
 // Five domains cover every business type exactly once.
@@ -131,4 +132,12 @@ assert.match(businessAnswer('who is absent today', data, '2026-01-05', on)!, /Ab
 assert.match(businessAnswer('any expired stock', data, '2026-02-15', on)!, /B1 \| 3 kg \| 01-02-2026 \(expired\)/);
 assert.equal(businessAnswer('profit in 2025', data, '2026-01-31', on), null);
 assert.equal(businessAnswer('profit this month', data, '2026-01-31', { ...on, profit: false }), null);
+
+// "Show Inclusive of GST only" hides GST on the printed bill, never in reports.
+const hidden = { subtotal: 200, discount: 95, total: 105, gst: 0, taxRate: 5, taxInclusive: true };
+assert.equal(withIncludedGst(hidden).gst, 5);
+assert.equal(withIncludedGst(hidden).total, 105, 'the customer total never changes');
+assert.equal(withIncludedGst({ ...hidden, discount: 200, customisationCharge: 105 }).gst, 5);
+for (const same of [{ ...hidden, gst: 4 }, { ...hidden, taxRate: 0 }, { ...hidden, taxInclusive: false }, { ...hidden, websiteOrderId: 'w' }]) assert.equal(withIncludedGst(same), same);
+for (const registration of ['composition', 'unregistered']) assert.equal(withIncludedGst(hidden, registration), hidden, 'these sellers do not collect GST');
 console.log('business-domains ok');

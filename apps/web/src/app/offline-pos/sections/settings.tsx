@@ -432,10 +432,11 @@ export function SettingsSection({ pos }: { pos: Pos }) {
             <div className="pos-setting-toggle">
               <span>
                 <b>Prices include GST</b>
-                <small>{shop.taxInclusive ? 'On: item price already has GST in it (₹105 item = ₹100 + ₹5 GST at 5%).' : 'Off: GST is added on top of the item price (₹100 item + ₹5 GST = ₹105).'}</small>
+                <small>{shop.hideGstBreakup ? 'On, because “Inclusive of GST” is shown on the bill: the item price already has GST in it.' : shop.taxInclusive ? 'On: item price already has GST in it (₹105 item = ₹100 + ₹5 GST at 5%).' : 'Off: GST is added on top of the item price (₹100 item + ₹5 GST = ₹105).'}</small>
               </span>
               <button
-                className={`pos-switch ${shop.taxInclusive ? 'on' : ''}`}
+                className={`pos-switch ${shop.taxInclusive || shop.hideGstBreakup ? 'on' : ''}`}
+                disabled={shop.hideGstBreakup}
                 onClick={() => setShop({ ...shop, taxInclusive: !shop.taxInclusive })}
                 aria-label="Toggle prices include GST"
               >
@@ -445,7 +446,7 @@ export function SettingsSection({ pos }: { pos: Pos }) {
             <div className="pos-setting-toggle">
               <span>
                 <b>Show “Inclusive of GST” only on bill</b>
-                <small>{shop.hideGstBreakup ? 'On: Bill hides CGST/SGST breakup and shows “(Inclusive of GST)” under the total amount.' : 'Off: Bill showcases the full CGST/SGST (or IGST) breakup and GST summary.'}</small>
+                <small>{shop.hideGstBreakup ? 'On: Bill hides CGST/SGST breakup and shows “(Inclusive of GST)” under the total amount. Reports and audit still show the GST.' : 'Off: Bill showcases the full CGST/SGST (or IGST) breakup and GST summary.'}</small>
               </span>
               <button
                 className={`pos-switch ${shop.hideGstBreakup ? 'on' : ''}`}
@@ -455,19 +456,17 @@ export function SettingsSection({ pos }: { pos: Pos }) {
                 <i />
               </button>
             </div>
-            {!shop.hideGstBreakup && (
-              <label>
-                Default GST Rate (%)
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={taxRate}
-                  onChange={e => setTaxRate(Math.max(0, Math.min(100, Number(e.target.value))))}
-                />
-              </label>
-            )}
+            <label>
+              Default GST Rate (%)
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                value={taxRate}
+                onChange={e => setTaxRate(Math.max(0, Math.min(100, Number(e.target.value))))}
+              />
+            </label>
 
             <div className="pos-backup-block">
               <FileSpreadsheet size={21} />

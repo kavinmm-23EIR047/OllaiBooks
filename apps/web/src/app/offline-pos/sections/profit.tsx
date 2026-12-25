@@ -14,7 +14,7 @@ const cell = 'px-3 py-2.5 text-right tabular-nums';
 
 /** Profit for a period, shop expenses, and checks for mistakes or losses. */
 export function ProfitSection({ pos }: { pos: Pos }) {
-  const { tab, sales, products, inventory, purchases, salaryPayments, books, bookActions } = pos;
+  const { tab, reportSales: sales, products, inventory, purchases, salaryPayments, books, bookActions } = pos;
   const today = localDate(new Date());
   const monthStart = `${today.slice(0, 7)}-01`;
   const periods = [
