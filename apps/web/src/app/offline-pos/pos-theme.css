@@ -46,19 +46,16 @@
    One grid: every row is 36px, icons and headings start on the same line, 20px between groups. */
 .pos-sidebar { width: 240px; padding: 12px; overflow: hidden !important; }
 .pos-sidebar.pos-sidebar-collapsed { border: 0; }
-.pos-sidebar-header { flex: none; padding: 0 0 16px; }
-.pos-sidebar .pos-store-select { width: 100%; height: auto; min-height: 56px; gap: 10px; padding: 4px 10px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.pos-sidebar-header { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 0 12px; }
+.pos-sidebar .pos-store-select { width: 100%; height: auto; min-height: 44px; gap: 8px; padding: 2px 0 2px 2px; border: 0; border-radius: 10px; background: none; text-align: left; }
 .pos-sidebar .pos-store-select:not(:disabled) { cursor: pointer; }
 .pos-sidebar .pos-store-select > svg { flex: none; margin-left: auto; color: var(--sidebar-muted); }
-/* The logo is a banner as wide as the menu rows, on white so it shows on every theme. */
-.pos-sidebar .pos-store-select.has-logo { position: relative; justify-content: center; height: 76px; padding: 10px 16px; border-radius: 12px; background: #fff; }
-.pos-sidebar .pos-store-select.has-logo:not(:disabled) { padding-inline: 32px; }
-.pos-sidebar .pos-store-select.has-logo:not(:disabled):hover { background: #fff; box-shadow: 0 0 0 2px var(--sidebar-line); }
-.pos-sidebar .pos-store-select.has-logo > svg { position: absolute; right: 10px; color: #475569; }
-.pos-sidebar .pos-store-logo { flex: 1; display: block; min-width: 0; height: 100%; }
-.pos-store-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* One low row: small logo (any shape, on white so it shows on every theme), shop name, hide button. */
+.pos-sidebar .pos-store-logo { flex: none; display: flex; align-items: center; justify-content: center; min-width: 40px; max-width: 70px; height: 40px; padding: 4px; border-radius: 8px; background: #fff; }
+.pos-sidebar .pos-store-select:not(:disabled) .pos-store-logo { max-width: 56px; }
+.pos-store-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .pos-sidebar .pos-store-avatar { flex: none; width: 40px; height: 40px; border: 0; border-radius: 10px; font-size: 16px; }
-.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; font-weight: 550; line-height: 19px; white-space: normal; }
+.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1; min-width: 0; font-size: 13px; font-weight: 550; line-height: 17px; white-space: normal; }
 
 /* Only the links scroll, and only on a very small screen. */
 .pos-nav { flex: 1; min-height: 0; gap: 20px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sidebar-line) transparent !important; }
@@ -72,14 +69,13 @@
 .pos-nav-item.active { font-weight: 550; }
 .pos-sidebar-bottom { flex: none; display: flex; align-items: center; gap: 4px; margin-top: 10px; padding-top: 10px; border-color: var(--sidebar-line); }
 .pos-sidebar .pos-signout { flex: 1; min-width: 0; width: auto; }
-.pos-sidebar .pos-hide-menu { justify-content: center; width: 36px; padding: 0; color: var(--sidebar-muted); }
+.pos-sidebar .pos-hide-menu { justify-content: center; width: 32px; padding: 0; color: var(--sidebar-muted); }
 .pos-sidebar :is(.pos-signout, .pos-hide-menu, .pos-store-select:not(:disabled), .pos-nav-item:not(.active)):hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
 .pos-sidebar :is(.pos-nav-item, .pos-signout, .pos-hide-menu, .pos-store-select):focus-visible { outline: 2px solid var(--sidebar-ink); outline-offset: -2px; }
 /* Short laptop screens: the same grid, a little tighter, so the whole menu still fits. */
 @media (max-height: 760px) and (min-width: 961px) {
   .pos-sidebar { padding-block: 8px; }
   .pos-sidebar-header { padding-bottom: 8px; }
-  .pos-sidebar .pos-store-select.has-logo { height: 62px; padding-block: 7px; }
   .pos-nav { gap: 10px; }
   .pos-nav-item, .pos-signout, .pos-hide-menu { height: 31px; }
   .pos-nav-group .pos-nav-label { padding-bottom: 1px; }

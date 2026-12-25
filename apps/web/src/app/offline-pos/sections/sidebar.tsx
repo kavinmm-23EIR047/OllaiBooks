@@ -3,7 +3,7 @@ import { signOutPosSession } from '@/lib/offline-auth';
 import type { Pos } from '../use-offline-pos';
 import { t, useLanguage } from '../language';
 
-/** Left sidebar: shop logo, page links with settings at the bottom, sign out. */
+/** Left sidebar: shop logo and name with the hide button, page links with settings at the bottom, sign out. */
 export function Sidebar({ pos }: { pos: Pos }) {
   const {
     router, workspaces, activeTenantId, workspaceMenuOpen, setWorkspaceMenuOpen, shop,
@@ -22,14 +22,15 @@ export function Sidebar({ pos }: { pos: Pos }) {
             type="button"
             disabled={!manyShops}
             onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
-            className={`pos-store-select${shop.logo ? ' has-logo' : ''}`}
+            className="pos-store-select"
             aria-expanded={manyShops ? workspaceMenuOpen : undefined}
             title={[shop.name, shop.gstin && `GSTIN ${shop.gstin}`, vaultEncrypted ? 'Your data is encrypted on this device' : 'Your data is saved on this device'].filter(Boolean).join('\n')}
           >
             {shop.logo
-              ? <span className="pos-store-logo"><img src={shop.logo} alt={shop.name} /></span>
-              : <><span className="pos-store-avatar">{shop.name.slice(0, 1).toUpperCase()}</span><b>{shop.name}</b></>}
-            {manyShops && <ChevronsUpDown size={16} />}
+              ? <span className="pos-store-logo"><img src={shop.logo} alt="" /></span>
+              : <span className="pos-store-avatar">{shop.name.slice(0, 1).toUpperCase()}</span>}
+            <b>{shop.name}</b>
+            {manyShops && <ChevronsUpDown size={14} />}
           </button>
 
           {workspaceMenuOpen && (
@@ -52,6 +53,7 @@ export function Sidebar({ pos }: { pos: Pos }) {
             </div>
           )}
         </div>
+        <button type="button" className="pos-hide-menu" title="Hide menu" aria-label="Hide menu" onClick={() => { setSidebarCollapsed(true); setMobileMenu(false); }}><PanelLeftClose size={18} /></button>
       </div>
 
       <nav className="pos-nav" aria-label="Main">
@@ -86,7 +88,6 @@ export function Sidebar({ pos }: { pos: Pos }) {
 
       <div className="pos-sidebar-bottom">
         <button type="button" className="pos-signout" onClick={() => { signOutPosSession(); router.replace('/login'); }}><LogOut size={18} /><span>{t('Sign out')}</span></button>
-        <button type="button" className="pos-hide-menu" title="Hide menu" aria-label="Hide menu" onClick={() => { setSidebarCollapsed(true); setMobileMenu(false); }}><PanelLeftClose size={18} /></button>
       </div>
     </aside>
   );
