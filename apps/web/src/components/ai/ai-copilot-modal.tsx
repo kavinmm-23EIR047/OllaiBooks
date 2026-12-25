@@ -12,8 +12,14 @@ interface AiCopilotModalProps {
   businessContext?: Record<string, unknown>;
   /** Answers from the saved bills themselves; null sends the question to the AI. */
   localAnswer?: (question: string) => string | null;
+  /** Understands a request such as "add expense 500"; nothing is saved until the user confirms. */
+  command?: (text: string) => AiCommandReply | null;
+  /** Example requests shown before the first question. */
+  examples?: string[];
   themeStyle?: React.CSSProperties;
 }
+
+export interface AiCommandReply { text: string; apply?: () => Promise<string>; applyLabel?: string }
 
 function cleanDisplayText(raw: string): string {
   return raw
@@ -92,7 +98,7 @@ function FormattedAssistantMessage({ text }: { text: string }) {
   );
 }
 
-export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, themeStyle }: AiCopilotModalProps) {
+export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, command, examples = [], themeStyle }: AiCopilotModalProps) {
   const [activeTab, setActiveTab] = React.useState<'chat' | 'ocr' | 'audit'>('chat');
   const [query, setQuery] = React.useState('');
   const [loading, setLoading] = React.useState(false);
@@ -102,6 +108,8 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
       text: 'Hello! I am your OlaiBooks Smart Financial Assistant. How can I assist you with your business billing, receivables, or customers today?',
     },
   ]);
+  /** The request waiting for the user's yes or no. */
+  const [pending, setPending] = React.useState<AiCommandReply | null>(null);
   const [ocrInput, setOcrInput] = React.useState('');
   const [ocrResult, setOcrResult] = React.useState<any>(null);
   const [auditResult, setAuditResult] = React.useState<any>(null);
@@ -136,13 +144,43 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
 
   if (!mounted || !isOpen) return null;
 
+  const say = (text: string) => setChatHistory((prev) => [...prev, { role: 'assistant', text }]);
+
+  async function answerPending(confirmed: boolean) {
+    const apply = pending?.apply;
+    setPending(null);
+    if (!confirmed || !apply) { say('Cancelled. Nothing was saved.'); return; }
+    setLoading(true);
+    try {
+      say(await apply());
+    } catch (err: any) {
+      say(`⚠️ ${err?.message || 'That could not be saved. Try again.'}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
     if (!query.trim() || loading) return;
+    await ask(query.trim());
+  }
 
-    const userText = query.trim();
+  async function ask(userText: string) {
     setQuery('');
     setChatHistory((prev) => [...prev, { role: 'user', text: userText }]);
+    if (pending) {
+      if (/^(yes|y|ok|okay|save|confirm|do it|sure|open|ஆம்|சரி|हाँ|हां)[.! ]*$/i.test(userText)) { await answerPending(true); return; }
+      if (/^(no|n|cancel|stop|வேண்டாம்|இல்லை|नहीं)[.! ]*$/i.test(userText)) { await answerPending(false); return; }
+      // Any other text is a new request, so the old one must not be saved by a later "yes".
+      setPending(null);
+    }
+    const request = command?.(userText);
+    if (request) {
+      say(request.text);
+      if (request.apply) setPending(request);
+      return;
+    }
     const known = localAnswer?.(userText);
     if (known) {
       setChatHistory((prev) => [...prev, { role: 'assistant', text: known }]);
@@ -322,6 +360,19 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
                     </div>
                   </div>
                 ))}
+                {pending && !loading && (
+                  <div className="flex gap-2 pl-10">
+                    <button type="button" onClick={() => void answerPending(true)} className="rounded-lg bg-[var(--brand-blue,#0066FF)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-blue-hover,#0052CC)]">{pending.applyLabel || 'Save'}</button>
+                    <button type="button" onClick={() => void answerPending(false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                  </div>
+                )}
+                {chatHistory.length === 1 && examples.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pl-10">
+                    {examples.map((example) => (
+                      <button key={example} type="button" onClick={() => setQuery(example)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-[var(--brand-blue,#0066FF)]">{example}</button>
+                    ))}
+                  </div>
+                )}
                 {loading && (
                   <div className="flex items-center gap-2 text-xs text-gray-400">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -337,7 +388,7 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Ask about billed amounts, overdue invoices, customers..."
+                  placeholder="Ask a question, or say what to bill or save"
                   className="flex-1 rounded-lg border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[var(--brand-blue,#0066FF)] focus:outline-none"
                 />
                 <button

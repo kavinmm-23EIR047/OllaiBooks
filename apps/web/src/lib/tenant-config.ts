@@ -27,6 +27,15 @@ export interface TenantFeatureToggles {
   gst: boolean;
   calculator: boolean;
   settings: boolean;
+  salary: boolean;
+  /** Profit, expenses and audit checks. */
+  profit: boolean;
+  sop: boolean;
+  /** Stock used and cost of each product. */
+  recipes: boolean;
+  batchExpiry: boolean;
+  /** Cake details, measurements, IMEI, doctor… asked while billing. */
+  orderDetails: boolean;
 }
 
 export interface TenantCustomLabels {
@@ -210,6 +219,12 @@ const ALL_ON: TenantFeatureToggles = {
   gst: true,
   calculator: true,
   settings: true,
+  salary: true,
+  profit: true,
+  sop: true,
+  recipes: true,
+  batchExpiry: false,
+  orderDetails: true,
 };
 
 export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryPresetDefinition> = {
@@ -228,7 +243,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     customerLabel: 'Customer',
     searchPlaceholder: 'Search bakery item or code…',
     suggestedCategories: ['Cakes', 'Pastries', 'Breads', 'Beverages', 'Snacks'],
-    defaultFeatures: { ...ALL_ON, kot: true, tables: false },
+    defaultFeatures: { ...ALL_ON, kot: true, tables: false, batchExpiry: true },
   },
   boutique: {
     id: 'boutique',
@@ -262,7 +277,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     customerLabel: 'Guest',
     searchPlaceholder: 'Search menu or item code…',
     suggestedCategories: ['Starters', 'Main Course', 'Beverages', 'Desserts', 'Combos'],
-    defaultFeatures: { ...ALL_ON, kot: true, tables: true, customDesignNotes: false },
+    defaultFeatures: { ...ALL_ON, kot: true, tables: true, customDesignNotes: false, batchExpiry: true },
   },
   salon: {
     id: 'salon',
@@ -296,7 +311,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     customerLabel: 'Customer',
     searchPlaceholder: 'Search item name or barcode…',
     suggestedCategories: ['Groceries', 'Dairy & Bread', 'Beverages', 'Snacks', 'Household'],
-    defaultFeatures: { ...ALL_ON, kot: false, tables: false, preorders: false, customDesignNotes: false },
+    defaultFeatures: { ...ALL_ON, kot: false, tables: false, preorders: false, customDesignNotes: false, batchExpiry: true },
   },
   electronics: {
     id: 'electronics',
@@ -330,7 +345,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
     customerLabel: 'Patient',
     searchPlaceholder: 'Search medicine, salt, or code…',
     suggestedCategories: ['Tablets & Capsules', 'Syrups', 'Personal Care', 'Surgical', 'Supplements'],
-    defaultFeatures: { ...ALL_ON, kot: false, tables: false, preorders: false, variants: false },
+    defaultFeatures: { ...ALL_ON, kot: false, tables: false, preorders: false, customDesignNotes: false, variants: false, batchExpiry: true },
   },
   software: {
     id: 'software',
@@ -355,6 +370,7 @@ export const BUSINESS_CATEGORY_PRESETS: Record<BusinessCategoryPreset, CategoryP
       kot: false,
       tables: false,
       customDesignNotes: false,
+      recipes: false,
     },
   },
   general: {
@@ -390,6 +406,12 @@ export const FEATURE_TOGGLE_DEFS: Array<{
   { key: 'products', label: 'Products & Catalog', hint: 'Add, edit & import sellable items', group: 'modules' },
   { key: 'reports', label: 'Sales & Purchase Reports', hint: 'GST registers, Excel & PDF reports', group: 'modules' },
   { key: 'settings', label: 'Store & Tax Settings', hint: 'Show Settings tab to this business', group: 'modules' },
+  { key: 'salary', label: 'Staff & Salary', hint: 'Attendance, advances, salary payable and paid', group: 'modules' },
+  { key: 'profit', label: 'Profit & Audit', hint: 'Expenses, profit per item and audit checks', group: 'modules' },
+  { key: 'sop', label: 'SOP Checklists', hint: 'Daily, weekly and monthly work checklists', group: 'modules' },
+  { key: 'recipes', label: 'Recipe & Stock per Sale', hint: 'Stock used by each product; sales reduce stock', group: 'billing' },
+  { key: 'batchExpiry', label: 'Batch & Expiry Dates', hint: 'Batch numbers and expiry alerts in Stock', group: 'billing' },
+  { key: 'orderDetails', label: 'Business Details on Bill', hint: 'Cake details, measurements, IMEI, doctor or project', group: 'billing' },
   { key: 'kot', label: 'Print KOT (Kitchen Ticket)', hint: 'Show Kitchen Order Ticket buttons', group: 'billing' },
   { key: 'tables', label: 'Dine-in Tables', hint: 'Show restaurant table selector in billing', group: 'billing' },
   { key: 'preorders', label: 'Preorders & Delivery Dates', hint: 'Allow scheduling delivery/trial dates & advances', group: 'billing' },
@@ -403,11 +425,11 @@ export function inferCategoryFromBusinessType(businessType?: string): BusinessCa
   const type = String(businessType || '').toLowerCase();
   if (/software|it service|it company|information technology|web development|app development|saas|digital agency|automation|software company|technology company|technology services/.test(type)) return 'software';
   if (/boutique|apparel|fashion|cloth|tailor|saree|garment|wear/.test(type)) return 'boutique';
-  if (/salon|spa|beauty|barber/.test(type)) return 'salon';
+  if (/salon|\bspa\b|beauty|barber/.test(type)) return 'salon';
   if (/restaurant|cafe|café|hotel|food service|kitchen/.test(type)) return 'restaurant';
   if (/bakery|confectionery|patisserie|cake/.test(type)) return 'bakery';
-  if (/grocer|supermarket|kirana|mart/.test(type)) return 'grocery';
-  if (/electron|mobile|tech|laptop|computer|hardware/.test(type)) return 'electronics';
+  if (/grocer|supermarket|kirana|(^|[^s])mart\b/.test(type)) return 'grocery';
+  if (/electron|mobile|phone|tech|laptop|computer|hardware/.test(type)) return 'electronics';
   if (/pharma|clinic|medical|health|chemist/.test(type)) return 'pharmacy';
   return 'general';
 }

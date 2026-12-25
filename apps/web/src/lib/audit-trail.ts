@@ -30,6 +30,13 @@ export type AuditAction =
   | 'purchase.deleted'
   | 'salary.recorded'
   | 'salary.deleted'
+  | 'staff.saved'
+  | 'staff.deleted'
+  | 'attendance.marked'
+  | 'expense.saved'
+  | 'expense.deleted'
+  | 'sop.saved'
+  | 'sop.deleted'
   | 'contract.saved'
   | 'contract.deleted'
   | 'settings.updated'
@@ -110,7 +117,7 @@ export function verifyAuditChain(log: AuditEntry[] | undefined): { ok: boolean; 
 }
 
 export function auditSeverity(action: AuditAction): AuditSeverity {
-  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'website_order.deleted' || action === 'purchase.deleted' || action === 'salary.deleted' || action === 'contract.deleted' || action === 'product.deleted') return 'danger';
+  if (action === 'sync.failed' || action === 'backup.restored' || action === 'security.pin_removed' || action === 'sale.voided' || action === 'website_order.deleted' || action === 'purchase.deleted' || action === 'salary.deleted' || action === 'contract.deleted' || action === 'staff.deleted' || action === 'expense.deleted' || action === 'sop.deleted' || action === 'product.deleted') return 'danger';
   if (action === 'sync.blocked_offline' || action === 'network.offline' || action === 'product.archived') return 'warning';
   if (action === 'sync.success' || action === 'sale.created' || action === 'purchase.recorded' || action === 'salary.recorded' || action === 'network.online') return 'success';
   return 'info';
@@ -138,6 +145,13 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'purchase.deleted': 'Purchase deleted',
   'salary.recorded': 'Salary payment recorded',
   'salary.deleted': 'Salary payment deleted',
+  'staff.saved': 'Employee saved',
+  'staff.deleted': 'Employee removed',
+  'attendance.marked': 'Attendance changed',
+  'expense.saved': 'Expense saved',
+  'expense.deleted': 'Expense deleted',
+  'sop.saved': 'Checklist saved',
+  'sop.deleted': 'Checklist deleted',
   'contract.saved': 'Subscription / AMC saved',
   'contract.deleted': 'Subscription / AMC deleted',
   'settings.updated': 'Settings changed',

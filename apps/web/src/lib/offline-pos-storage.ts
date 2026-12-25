@@ -14,6 +14,8 @@ export type OfflinePosData = {
   reminders?: unknown[];
   salaryPayments?: unknown[];
   contracts?: unknown[];
+  /** Staff, attendance, expenses and SOP checklists. */
+  books?: unknown;
   heldOrders?: unknown[];
   pendingWebsiteUpdates?: unknown[];
   cloudBackupAt?: string | null;

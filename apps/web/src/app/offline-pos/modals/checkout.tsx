@@ -7,6 +7,8 @@ import { flushSync } from 'react-dom';
 import { SplitPaymentEditor, lineKeyOf, splitRemaining } from '../restaurant-tools';
 import { displayName } from '@/lib/display-name';
 import { sanitizeIntDigits, blockNonIntKeyDown, roundMoney, money, GSTIN_PATTERN } from '../pos-shared';
+import { CATEGORY_DETAILS, readDetails, writeDetails } from '@/lib/business-domains';
+import { BillDetailFields } from '../bill-detail-fields';
 import type { Pos } from '../use-offline-pos';
 
 /** Checkout popup: customer, delivery and design (pre-orders), advance and payment. */
@@ -23,6 +25,8 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
     simpleGstOnly, taxInclusive, gst, total, taxableValue, hasBillableItems, effectiveAdvance,
     preorderBalance, amountCollectedNow, cashChange, finishSale, handleCustomisationFileChange,
   } = pos;
+  const bookingFields = features.orderDetails ? CATEGORY_DETAILS[industry.key].booking : [];
+  const bookingNote = readDetails(customisationDescription, bookingFields);
   const usesAdvancePayment = isPreorder || industry.key === 'software';
   // Keep fast keystrokes inside the checkout. Updating the POS state on every
   // character also re-renders the billing screen and its large bill history.
@@ -198,6 +202,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                         <input value={customerGstin} onChange={e => updateDraft({ gstin: e.target.value.toUpperCase() })} onBlur={() => { setTouched(t => ({ ...t, gstin: true })); commitDraft(); }} maxLength={15} placeholder="33ABCDE1234F1Z5" aria-invalid={touched.gstin && !customerGstinValid} className={touched.gstin && !customerGstinValid ? 'pos-input-required' : ''} />
                         {touched.gstin && !customerGstinValid && <small className="pos-field-error">A GSTIN has 15 characters. Fix it or leave it empty.</small>}
                       </label>
+                      {features.orderDetails && !isPreorder && <BillDetailFields pos={pos} mode="counter" phone={phone} />}
                       <button type="button" className="pos-primary-action" disabled={!customerDone} onClick={() => { commitDraft(); goNext('customer'); }}>Continue</button>
                     </div>
                   )}
@@ -237,6 +242,7 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
                   />
                 </label>
+                {features.orderDetails && <BillDetailFields pos={pos} mode="booking" phone={phone} />}
                 <label className="block">
                   <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
                     <FileText size={12} className="text-[var(--brand-blue)]" />
@@ -244,8 +250,8 @@ export function CheckoutModal({ pos }: { pos: Pos }) {
                   </span>
                   <textarea
                     rows={2}
-                    value={customisationDescription}
-                    onChange={e => setCustomisationDescription(e.target.value)}
+                    value={bookingNote.rest}
+                    onChange={e => setCustomisationDescription(writeDetails(bookingNote.values, e.target.value, bookingFields))}
                     placeholder={industry.notesPlaceholder}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--brand-blue)] focus:outline-none"
                   />

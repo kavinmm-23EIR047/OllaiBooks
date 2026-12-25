@@ -32,7 +32,9 @@ import { buildDailyBillingTotals, calendarDate, isFinancialSale, offsetCalendarD
 
 import * as React from 'react';
 import dynamic from 'next/dynamic';
-import { billItems, billStatus, savedBillsAnswer, topCustomers } from '@/lib/ai-bill-answer';
+import { useAiBusiness } from './use-ai-business';
+import { profitReport, type ProfitReport } from '@/lib/profit';
+import { billItems, billStatus, topCustomers } from '@/lib/ai-bill-answer';
 
 const PanelLoading = () => <div role="status" className="p-4 text-sm text-slate-600">Loading…</div>;
 
@@ -44,6 +46,8 @@ const ProductsSection = dynamic(() => import('./sections/products').then(module 
 const BackupHelpSection = dynamic(() => import('./sections/backup-help').then(module => module.BackupHelpSection), { loading: PanelLoading });
 const IntegrationsSection = dynamic(() => import('./sections/integrations').then(module => module.IntegrationsSection), { loading: PanelLoading });
 const SettingsSection = dynamic(() => import('./sections/settings').then(module => module.SettingsSection), { loading: PanelLoading });
+const ProfitSection = dynamic(() => import('./sections/profit').then(module => module.ProfitSection), { loading: PanelLoading });
+const SopSection = dynamic(() => import('./sections/sop').then(module => module.SopSection), { loading: PanelLoading });
 const SalarySection = dynamic(() => import('./sections/salary').then(module => module.SalarySection), { loading: PanelLoading });
 const ClientAccountsSection = dynamic(() => import('./sections/client-accounts').then(module => module.ClientAccountsSection), { loading: PanelLoading });
 const WhatsAppSection = dynamic(() => import('./sections/whatsapp').then(module => module.WhatsAppSection), { loading: PanelLoading });
@@ -62,6 +66,8 @@ const warmPanels = [
   () => import('./sections/integrations'),
   () => import('./sections/settings'),
   () => import('./sections/salary'),
+  () => import('./sections/profit'),
+  () => import('./sections/sop'),
   () => import('./sections/client-accounts'),
   () => import('./sections/contracts'),
   () => import('./sections/whatsapp'),
@@ -71,9 +77,13 @@ const warmPanels = [
 export type { Product, LineItem, Sale, Shop, WorkspaceItem } from './pos-shared';
 export { APP_THEME_PRESETS } from './pos-shared';
 
+const profitSummary = ({ items, expensesByCategory, ...report }: ProfitReport) => ({ ...report, expensesByCategory, mostProfitableItems: items.slice(0, 8), leastProfitableItems: items.length > 8 ? items.slice(-5) : [] });
+
 export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const pos = useOfflinePos({ webMode });
   const [aiChatOpen, setAiChatOpen] = React.useState(false);
+
+  const ai = useAiBusiness(pos, () => setAiChatOpen(false));
 
   const aiBusinessContext = React.useMemo(() => {
     if (!aiChatOpen) return undefined;
@@ -170,6 +180,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         thisMonth: topCustomers(salesList, date => date.slice(0, 7) === monthPrefix),
         allTime: topCustomers(salesList),
       },
+      // Totals only: employee names and pay stay on this device.
+      ...(pos.features.profit ? { profitThisMonth: profitSummary(profitReport(pos, `${monthPrefix}-01`, today)) } : {}),
       unpaidBills,
       topSellingProducts: topProducts,
       topCustomers: Array.from(customerTotals.values()).sort((a, b) => b.totalSpent - a.totalSpent).slice(0, 15),
@@ -219,7 +231,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         })),
       },
     };
-  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop]);
+  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop, pos.inventory, pos.salaryPayments, pos.books, pos.features]);
 
   React.useEffect(() => {
     if (!pos.ready) return;
@@ -303,11 +315,13 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
             { id: 'all-orders', label: `Orders (${scopedOrderBook.length})`, visible: features.orders || features.websiteOrders },
             { id: 'client-accounts', label: 'Client Accounts', visible: industry.key === 'software' },
             { id: 'contracts', label: 'Subscriptions & AMC', visible: industry.key === 'software' },
-            { id: 'salary', label: 'Salary', visible: industry.key === 'software' },
+            { id: 'salary', label: 'Staff & Salary', visible: features.salary },
             { id: 'purchases', label: 'Purchases', visible: features.purchases },
             { id: 'inventory', label: 'Stock', visible: features.inventory },
             { id: 'products', label: industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', visible: features.products },
             { id: 'sales-report', label: 'Reports', visible: features.reports },
+            { id: 'profit', label: 'Profit & Audit', visible: features.profit },
+            { id: 'sop', label: 'Checklists', visible: features.sop },
             { id: 'help', label: 'Backup', visible: true },
           ] as const).filter(item => item.visible).map(item => (
             <button
@@ -419,6 +433,8 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         {tab === 'contracts' && <ContractsSection pos={pos} />}
         {tab === 'whatsapp' && pos.whatsapp.connection.enabled && <WhatsAppSection key={pos.activeTenantId} pos={pos} />}
         {tab === 'salary' && <SalarySection pos={pos} />}
+        {tab === 'profit' && <ProfitSection pos={pos} />}
+        {tab === 'sop' && <SopSection pos={pos} />}
 
         {/* Global Footer */}
         <footer className="pos-footer">
@@ -518,7 +534,14 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           isOpen={aiChatOpen}
           onClose={() => setAiChatOpen(false)}
           businessContext={aiBusinessContext}
-          localAnswer={question => savedBillsAnswer(question, pos.sales || [])}
+          localAnswer={ai.answer}
+          command={ai.command}
+          examples={[
+            ...(features.billing && pos.products[0] ? [`Bill 1 ${pos.products[0].name} for Prem`] : []),
+            ...(features.profit ? ['Profit this month', 'Add expense 500 for petrol'] : []),
+            ...(features.salary ? ['Salary due this month'] : []),
+            ...(features.inventory ? ['Low stock items'] : []),
+          ]}
           themeStyle={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}
         />
       )}

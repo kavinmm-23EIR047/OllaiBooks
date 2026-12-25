@@ -2,12 +2,13 @@ import {
   Package, Plus, ShoppingBag, Trash2, X, Laptop, Shirt, Coffee, Tag, Layers, Smartphone,
 } from 'lucide-react';
 import { OptionRowsEditor, optionRowsFrom, ChoiceGroupsEditor, choiceDraftsFrom } from '../restaurant-tools';
+import { RecipeEditor } from '../recipe-editor';
 import type { Pos } from '../use-offline-pos';
 
 /** Add or edit a product. */
 export function ProductFormModal({ pos }: { pos: Pos }) {
   const {
-    industry, features, products, setToast, addProductModalOpen, setAddProductModalOpen,
+    industry, features, products, inventory, newProdRecipe, setNewProdRecipe, setToast, addProductModalOpen, setAddProductModalOpen,
     newProdName, setNewProdName, newProdCategory, setNewProdCategory, newProdPrice, setNewProdPrice,
     newProdTracksStock, newProdHsn, setNewProdHsn, newProdEmoji, setNewProdEmoji, newProdUnit,
     setNewProdUnit, newProdPurchaseDate, setNewProdPurchaseDate, newProdPurchasePrice,
@@ -114,6 +115,16 @@ export function ProductFormModal({ pos }: { pos: Pos }) {
               <input value={newProdWeight} onChange={e => setNewProdWeight(e.target.value)} placeholder="e.g. 500 g, 1 kg cake" className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-[var(--brand-blue)] focus:outline-none" />
             </label>
           </div>
+
+          {features.recipes && (
+            <RecipeEditor
+              recipe={newProdRecipe}
+              onChange={setNewProdRecipe}
+              inventory={inventory}
+              price={newProdVariants.length ? Number(newProdVariants[0].price) || 0 : Number(newProdPrice) || 0}
+              baseSize={newProdVariants[0]?.name.trim() || ''}
+            />
+          )}
 
           {(() => {
             // Same category usually means the same choices (all birthday cakes: 500g–3kg).

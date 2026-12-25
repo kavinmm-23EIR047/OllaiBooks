@@ -18,6 +18,7 @@ import {
   type TenantWebhookConfig,
   type TenantWebhookFieldMapping,
 } from '@/lib/tenant-config';
+import { BUSINESS_DOMAINS } from '@/lib/business-domains';
 import { cn } from '@/lib/utils';
 import { clearSavedLogin, loadSavedLogins, saveDeviceLogin } from '@/lib/saved-credentials';
 import { ToastProvider, useNotify } from '@/components/ui/toast-provider';
@@ -658,8 +659,14 @@ function TenantConfigEditor({
           </div>
           <Btn onClick={() => selectCategory(config.category)}>Reset to {BUSINESS_CATEGORY_PRESETS[config.category].title} defaults</Btn>
         </div>
+        {BUSINESS_DOMAINS.map((domain) => (
+        <div key={domain.id} className="space-y-1.5">
+          <div>
+            <b className="text-[12px] text-slate-900">{domain.title}</b>
+            <span className="ml-2 text-[11px] text-silver-600">{domain.hint}</span>
+          </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          {(Object.values(BUSINESS_CATEGORY_PRESETS)).map((preset) => {
+          {domain.categories.map((id) => BUSINESS_CATEGORY_PRESETS[id]).map((preset) => {
             const active = config.category === preset.id;
             return (
               <button
@@ -677,6 +684,8 @@ function TenantConfigEditor({
             );
           })}
         </div>
+        </div>
+        ))}
       </div>
 
       <div className="rounded-xl border border-silver-200 bg-white p-4 shadow-sm space-y-3">
@@ -1172,9 +1181,9 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
           <Field label="Password" className="sm:col-span-2"><div className="flex gap-2"><div className="flex-1"><PasswordInput value={c.password} onChange={(v) => setC({ ...c, password: v })} autoComplete="new-password" /></div><Btn onClick={() => setC({ ...c, password: generatePassword() })}><KeyRound className="h-4 w-4" /> Generate</Btn></div></Field>
           <Field label="Business category" className="sm:col-span-2">
             <select className={inputCls} value={c.category} onChange={(e) => setC({ ...c, category: e.target.value as BusinessCategoryPreset })}>
-              {Object.values(BUSINESS_CATEGORY_PRESETS).map((p) => (
+              {BUSINESS_DOMAINS.map((domain) => <optgroup key={domain.id} label={domain.title}>{domain.categories.map((id) => BUSINESS_CATEGORY_PRESETS[id]).map((p) => (
                 <option key={p.id} value={p.id}>{p.title} — {p.shortHint}</option>
-              ))}
+              ))}</optgroup>)}
             </select>
           </Field>
           <Field label="Plan"><select className={inputCls} value={c.planCode} onChange={(e) => setC({ ...c, planCode: e.target.value })}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select></Field>

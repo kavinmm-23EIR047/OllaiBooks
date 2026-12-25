@@ -8,6 +8,7 @@ import type { BillSeries } from '@/lib/bill-series';
 import type { InventoryItem } from '@/lib/inventory';
 import type { GstRegistrationType } from '@/lib/print-documents';
 import { streamOfOrderType, type Instalment, type PaymentReceipt, type WorkStream } from '@/lib/software-business';
+import type { RecipePart } from '@/lib/profit';
 import type { ChoiceGroup, ItemOption, PaymentPart } from './restaurant-tools';
 
 /** Types, constants and helpers shared by the offline POS hook, screens and popups. */
@@ -37,6 +38,8 @@ export interface Product {
   imageUrl?: string;
   /** Optional extras that add to the price, e.g. Cheese +20. */
   addons?: ItemOption[];
+  /** Stock used to make or sell one unit. */
+  recipe?: RecipePart[];
   /** Extra pick-one groups added to the price, e.g. Flavour (priced by weight) and Colour. */
   choices?: ChoiceGroup[];
 }
@@ -56,6 +59,8 @@ export interface LineItem {
   addons?: ItemOption[];
   /** Kitchen note, printed on the KOT. */
   note?: string;
+  /** Cost of one unit when the bill was made. */
+  cost?: number;
   /** Quantity already sent to the kitchen (running tables print only the new items). */
   kotQty?: number;
   /** Subscription / maintenance agreement this line bills one period of. */
@@ -142,6 +147,9 @@ export interface HeldOrder {
 export interface SalaryPayment {
   id: string;
   employeeName: string;
+  staffId?: string;
+  /** Empty = salary. An advance is also cut from the month it is given for. */
+  kind?: 'salary' | 'advance';
   role?: string;
   amount: number;
   paymentDate: string;
