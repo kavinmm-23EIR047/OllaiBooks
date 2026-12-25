@@ -257,7 +257,11 @@ export function AppUpdateBanner() {
   const actionLabel = restarts ? t('Restart now') : banner.kind === 'apk-update' || banner.kind === 'desktop-manual' ? t('Download') : t('Install');
 
   const handleAction = async () => {
-    if (restarts && !updateRestart.safe && !(await ask(t('Restart now?'), { text: t('A bill or form is still open. What is not saved will be lost.'), yes: t('Restart now'), no: t('Not now'), danger: true }))) return;
+    const warnings = [
+      restarts && !updateRestart.safe && t('A bill or form is still open. What is not saved will be lost.'),
+      banner.kind === 'desktop-ready' && t('It can take a few minutes. Keep the computer on. The app opens again by itself.'),
+    ].filter(Boolean);
+    if (warnings.length && !(await ask(t('Restart now?'), { text: warnings.join('\n\n'), yes: t('Restart now'), no: t('Not now'), danger: !updateRestart.safe }))) return;
     if (banner.kind === 'desktop-ready' || banner.kind === 'desktop-manual') {
       if (banner.kind === 'desktop-manual') { markHandled('desktop', banner.version); setBanner(null); }
       const bridge = getDesktopBridge();

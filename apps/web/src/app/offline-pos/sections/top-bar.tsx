@@ -10,7 +10,7 @@ export function TopBar({ pos, onOpenAiChat }: { pos: Pos; onOpenAiChat?: () => v
   const {
     shop, features, tab, setTab, online, mobileMenu, setMobileMenu, sidebarCollapsed, setSidebarCollapsed,
     setCalculatorOpen, syncingSales, cloudDb, cloudDbBusy, hasCounterPin, setCounterLocked, setPinInput, setPinError,
-    setNativeModalOpen, storageChoice, syncMode, cloudActive, pendingCount, requestSync, navItems, navIdFor,
+    setNativeModalOpen, storageChoice, syncMode, cloudActive, pendingCount, requestSync, navItems, navIdFor, lastSyncedAt,
   } = pos;
   useLanguage();
   const syncing = syncingSales || cloudDbBusy === 'sync';
@@ -40,7 +40,7 @@ export function TopBar({ pos, onOpenAiChat }: { pos: Pos; onOpenAiChat?: () => v
           <PanelLeftOpen size={18} />
         </button>
       )}
-      <div className="pos-crumb"><b>{t(navItems.find(item => item.id === navIdFor(tab))?.label || '')}</b><span>{shop.name}</span></div>
+      <div className="pos-crumb"><b>{t(navItems.find(item => item.id === navIdFor(tab))?.label || '')}</b><span>{shop.name}{online && !pendingCount && lastSyncedAt ? <small>{t('Synced {time}', { time: new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) })}</small> : null}</span></div>
 
       <div className="tb-actions">
         {features.billing && tab !== 'billing' && (

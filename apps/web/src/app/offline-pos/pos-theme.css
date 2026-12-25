@@ -17,10 +17,12 @@
 
 /* ---- Frame ---- */
 .pos-main { padding-inline: clamp(14px, 1.8vw, 28px); }
-.pos-topbar { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0; border-bottom: 1px solid var(--line-soft); background: none; }
-.pos-crumb { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; overflow: hidden; white-space: nowrap; }
-.pos-crumb b { font-size: 16px; font-weight: 550; }
-.pos-crumb span { overflow: hidden; padding: 0; margin: 0; color: var(--muted); font-size: 13px; opacity: 1; text-overflow: ellipsis; }
+.pos-topbar { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0; border-bottom: 1px solid var(--line-soft); background: none; }
+.pos-crumb { flex: 1; min-width: 0; display: grid; gap: 1px; overflow: hidden; white-space: nowrap; }
+.pos-crumb b { overflow: hidden; font-size: 18px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; text-overflow: ellipsis; }
+.pos-crumb span { overflow: hidden; padding: 0; margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; opacity: 1; text-overflow: ellipsis; }
+.pos-crumb small { font-size: 13px; }
+.pos-crumb small::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 10px; border-radius: 4px; background: #16a34a; }
 .tb-actions { flex: none; display: flex; align-items: center; gap: 6px; }
 .tb-btn, .tb-status { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .tb-btn:hover { border-color: var(--brand-blue-border); background: var(--brand-blue-soft); }
@@ -45,14 +47,14 @@
 .pos-sidebar { width: 240px; padding: 12px; overflow: hidden !important; }
 .pos-sidebar.pos-sidebar-collapsed { border: 0; }
 .pos-sidebar-header { flex: none; padding: 0 0 16px; }
-.pos-sidebar .pos-store-select { width: 100%; height: auto; min-height: 52px; gap: 10px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
-.pos-sidebar .pos-store-avatar { width: 36px; height: 36px; border: 0; border-radius: 9px; }
-.pos-sidebar .pos-store-select > span { flex: 1; min-width: 0; gap: 2px; }
-.pos-sidebar .pos-store-select > svg { flex: none; color: var(--sidebar-muted); }
-.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; font-weight: 550; line-height: 18px; white-space: normal; }
-.pos-sidebar .pos-store-select small { display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--sidebar-muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
-.pos-sidebar .pos-store-select .pos-dot { flex: none; width: 7px; height: 7px; margin: 0; border-radius: 4px; background: #22c55e; box-shadow: none; }
-.pos-sidebar .pos-store-select .is-offline .pos-dot { background: #f59e0b; }
+.pos-sidebar .pos-store-select { width: 100%; height: auto; min-height: 56px; gap: 10px; padding: 4px 10px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.pos-sidebar .pos-store-select:not(:disabled) { cursor: pointer; }
+.pos-sidebar .pos-store-select > svg { flex: none; margin-left: auto; color: var(--sidebar-muted); }
+/* The logo alone names the shop: any shape, up to 56px high, on white so it shows on every theme. */
+.pos-sidebar .pos-store-logo { flex: 0 1 auto; display: block; min-width: 0; padding: 5px; border-radius: 12px; background: #fff; }
+.pos-store-logo img { display: block; width: auto; max-width: 100%; height: 50px; border-radius: 8px; object-fit: contain; }
+.pos-sidebar .pos-store-avatar { flex: none; width: 40px; height: 40px; border: 0; border-radius: 10px; font-size: 16px; }
+.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; font-weight: 550; line-height: 19px; white-space: normal; }
 
 /* Only the links scroll, and only on a very small screen. */
 .pos-nav { flex: 1; min-height: 0; gap: 20px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sidebar-line) transparent !important; }
@@ -67,7 +69,7 @@
 .pos-sidebar-bottom { flex: none; display: flex; align-items: center; gap: 4px; margin-top: 10px; padding-top: 10px; border-color: var(--sidebar-line); }
 .pos-sidebar .pos-signout { flex: 1; min-width: 0; width: auto; }
 .pos-sidebar .pos-hide-menu { justify-content: center; width: 36px; padding: 0; color: var(--sidebar-muted); }
-.pos-sidebar :is(.pos-signout, .pos-hide-menu, .pos-store-select, .pos-nav-item:not(.active)):hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
+.pos-sidebar :is(.pos-signout, .pos-hide-menu, .pos-store-select:not(:disabled), .pos-nav-item:not(.active)):hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
 .pos-sidebar :is(.pos-nav-item, .pos-signout, .pos-hide-menu, .pos-store-select):focus-visible { outline: 2px solid var(--sidebar-ink); outline-offset: -2px; }
 /* Short laptop screens: the same grid, a little tighter, so the whole menu still fits. */
 @media (max-height: 760px) and (min-width: 961px) {
@@ -170,6 +172,10 @@
 @media (max-width: 767px) {
   .pos-main { padding: 0 14px calc(70px + env(safe-area-inset-bottom)); }
   .pos-crumb span, .tb-actions .tb-btn.icon, .tb-actions .tb-btn.main { display: none; }
+  .tb-status > span { display: none; }
+  .tb-status { width: 38px; padding: 0; }
+  .pos-crumb b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; line-height: 19px; white-space: normal; }
+  .pos-app:not([lang="en"]) .pos-crumb b { font-size: 14px; line-height: 18px; }
   .tb-btn, .tb-btn:not(.main) { width: 40px; height: 40px; }
   .tb-status { height: 40px; }
   .pos-strip { flex-wrap: nowrap; align-items: center; }

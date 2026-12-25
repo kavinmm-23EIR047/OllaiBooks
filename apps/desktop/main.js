@@ -491,6 +491,20 @@ function stopPosServer(timeoutMs = 3000) {
 }
 
 let installingUpdate = false;
+/** The installer removes the old version before it unpacks the new one, so a full drive would leave no app. Same number as in installer.nsh. */
+const UPDATE_FREE_MB = 1500;
+
+/** The drive that has no room for the update, or '' when there is enough (or it cannot be read). */
+async function driveTooFullToUpdate() {
+  if (process.platform !== 'win32') return '';
+  for (const folder of [path.dirname(process.execPath), app.getPath('temp')]) {
+    try {
+      const { bavail, bsize } = await fs.promises.statfs(folder);
+      if ((bavail * bsize) / 1048576 < UPDATE_FREE_MB) return path.parse(folder).root.replace(/\\$/, '');
+    } catch { /* the installer checks again */ }
+  }
+  return '';
+}
 let updateRestartReady = false;
 /**
  * Closes every part of the app before the installer replaces its files, then
@@ -500,6 +514,18 @@ let updateRestartReady = false;
 async function installDownloadedUpdate() {
   if (installingUpdate || !autoUpdater) return;
   installingUpdate = true;
+  const fullDrive = await driveTooFullToUpdate();
+  if (fullDrive) {
+    installingUpdate = false;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      void dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: 'Not enough space to update',
+        message: `Free some space on drive ${fullDrive} first.`,
+        detail: `The update needs about ${UPDATE_FREE_MB / 1000} GB free. Nothing was changed: your app and bills are safe, and you can keep billing.`,
+      }).catch(() => {});
+    }
+    return;
+  }
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   updateCheckTimer = null;
   try {
@@ -534,7 +560,8 @@ function configureAutoUpdater() {
   if (autoUpdaterConfigured || !autoUpdater) return;
   autoUpdaterConfigured = true;
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Not on closing the app: people then switch the computer off, and an installer cut off halfway leaves no app.
+  autoUpdater.autoInstallOnAppQuit = false;
 
   autoUpdater.on('checking-for-update', () => {
     setUpdateState({ status: 'checking' });
@@ -560,7 +587,7 @@ function configureAutoUpdater() {
     const nextVersion = String(info?.version || updateState.nextVersion || '');
     setUpdateState({ status: 'downloaded', nextVersion, percent: 100 });
     manualUpdateCheckPending = false;
-    // Never restart here: the person presses "Restart now", or the update installs when they close the app.
+    // Never restart here: the update installs only when the person presses "Restart now".
   });
 
   autoUpdater.on('update-not-available', () => {

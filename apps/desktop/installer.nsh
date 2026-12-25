@@ -27,7 +27,34 @@
   ${endIf}
 !macroend
 
+; The old version is removed before the new one is unpacked. On a full drive that left
+; no app at all, so check the space first and leave everything as it was.
+; This also protects updates started by older versions of the app.
+!include "FileFunc.nsh"
+!define OB_FREE_MB 1500
+!macro obCheckSpace FOLDER
+  ${GetRoot} "${FOLDER}" $R7
+  ClearErrors
+  ${DriveSpace} "$R7\" "/D=F /S=M" $R8
+  ${ifNot} ${Errors}
+  ${andIf} $R8 < ${OB_FREE_MB}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Drive $R7 is almost full ($R8 MB free).$\r$\n$\r$\n${PRODUCT_NAME} needs ${OB_FREE_MB} MB free to install. Nothing was changed. Free some space and try again."
+    ${if} ${isUpdated}
+    ${andIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    ${endIf}
+    SetErrorLevel 2
+    Quit
+  ${endIf}
+  ClearErrors
+!macroend
+
 !macro customCheckAppRunning
+  !ifndef BUILD_UNINSTALLER
+    !insertmacro obCheckSpace "$INSTDIR"
+    !insertmacro obCheckSpace "$TEMP"
+  !endif
+
   ${if} ${isUpdated}
     ; The app quits by itself before an update: give it a moment.
     Sleep 1500

@@ -3,39 +3,33 @@ import { signOutPosSession } from '@/lib/offline-auth';
 import type { Pos } from '../use-offline-pos';
 import { t, useLanguage } from '../language';
 
-/** Left sidebar: shop and sync status, page links with settings at the bottom, sign out. */
+/** Left sidebar: shop logo, page links with settings at the bottom, sign out. */
 export function Sidebar({ pos }: { pos: Pos }) {
   const {
     router, workspaces, activeTenantId, workspaceMenuOpen, setWorkspaceMenuOpen, shop,
-    tab, setTab, online, mobileMenu, setMobileMenu, sidebarCollapsed, setSidebarCollapsed,
-    lastSyncedAt, vaultEncrypted, openOrderTab, handleSwitchWorkspace,
+    tab, setTab, mobileMenu, setMobileMenu, sidebarCollapsed, setSidebarCollapsed,
+    vaultEncrypted, openOrderTab, handleSwitchWorkspace,
     pendingCount, navGroups, navIdFor,
   } = pos;
   useLanguage();
-  const status = !online
-    ? t('Offline · {n} waiting', { n: pendingCount })
-    : pendingCount
-      ? t('{n} waiting', { n: pendingCount })
-      : lastSyncedAt ? t('Synced {time}', { time: new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }) : t('Saved on this device');
+  const manyShops = workspaces.length > 1;
   return (
     <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
       <div className="pos-sidebar-header">
         {/* Multi-Tenant Workspace Selector */}
         <div className="relative flex-1 min-w-0">
           <button
+            type="button"
+            disabled={!manyShops}
             onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
             className="pos-store-select"
-            aria-expanded={workspaceMenuOpen}
+            aria-expanded={manyShops ? workspaceMenuOpen : undefined}
             title={[shop.name, shop.gstin && `GSTIN ${shop.gstin}`, vaultEncrypted ? 'Your data is encrypted on this device' : 'Your data is saved on this device'].filter(Boolean).join('\n')}
           >
-            <div className={`pos-store-avatar ${shop.logo ? 'has-logo' : ''}`}>
-              {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : shop.name.slice(0, 1).toUpperCase()}
-            </div>
-            <span>
-              <b>{shop.name}</b>
-              <small className={online ? '' : 'is-offline'}><span className="pos-dot" />{status}</small>
-            </span>
-            <ChevronsUpDown size={15} />
+            {shop.logo
+              ? <span className="pos-store-logo"><img src={shop.logo} alt={shop.name} /></span>
+              : <><span className="pos-store-avatar">{shop.name.slice(0, 1).toUpperCase()}</span><b>{shop.name}</b></>}
+            {manyShops && <ChevronsUpDown size={16} />}
           </button>
 
           {workspaceMenuOpen && (
