@@ -2,7 +2,7 @@
 // that previously showed "PASS · Total Matched" at ₹5.
 // Run: npx tsx src/lib/__tests__/purchase-bill.dmart.check.ts
 import assert from 'node:assert/strict';
-import { parsePurchaseTextHeuristic, verifyAgainstPrinted, reconcilePurchaseItems } from '../purchase-bill';
+import { paperSpan, parsePurchaseTextHeuristic, verifyAgainstPrinted, reconcilePurchaseItems } from '../purchase-bill';
 
 const header = [
   'AVENUE SUPERMARTS LTD',
@@ -66,3 +66,14 @@ console.log('ok  partial read fails verification:', bv.reasons.join(' '));
 // 4. No printed total at all → unverified, never PASS.
 assert.equal(verifyAgainstPrinted([{ name: 'X', qty: 1, amount: 5 }], null).status, 'unverified');
 console.log('ok  no printed total is unverified');
+
+// Dashed lines printed across a receipt are not the edge of the paper (a bill lost its top half).
+const receipt = Array(453).fill(0.9);
+for (const y of [185, 210, 399]) receipt[y] = 0.37;
+assert.deepEqual(paperSpan(receipt, true), [0, 453]);
+// Paper on a dark table is still cut out, with its printed lines inside.
+const onTable = Array(400).fill(0.05).fill(0.9, 80, 330); onTable[200] = 0.1; onTable[20] = 0.6;
+assert.deepEqual(paperSpan(onTable, true), [80, 330]);
+assert.deepEqual(paperSpan(onTable), [80, 330]);
+assert.equal(paperSpan(Array(50).fill(0.1)), null);
+console.log('ok  printed lines do not cut the bill');

@@ -70,6 +70,7 @@ export async function readWithBillAi(
     const send = async () => {
       const form = new FormData();
       form.append('file', file, fileName || 'bill');
+      form.append('document_type', 'invoice'); // the purchase screen only takes bills: read it as one, never refuse it
       const res = await fetch(`${url}/v1/extract`, {
         method: 'POST',
         headers: { 'X-API-Key': key },

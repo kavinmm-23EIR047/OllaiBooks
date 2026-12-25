@@ -66,6 +66,7 @@ server.listen(0, '127.0.0.1', async () => {
     assert.deepEqual(r.json.issues, []);
     assert.equal(seen.key, KEY);
     assert.match(seen.body, /filename="bill\.png"/);
+    assert.match(seen.body, /name="document_type"\s+invoice/);
     assert.match(seen.body, /hello/);
     assert.equal((await send(pdf)).json.data.bill_total, 140);
     assert.match(seen.body, /application\/pdf/);

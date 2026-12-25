@@ -715,6 +715,27 @@ export function parsePurchaseTextHeuristic(rawLines: string[], fileName: string)
 }
 
 /**
+ * Where the paper starts and ends, from the bright share of each row or column.
+ * Printed lines (dashes, table rules, dark headings) are dark too, so they never end the paper:
+ * down the page it runs from the first bright part to the last, across it small gaps are bridged.
+ */
+export function paperSpan(fractions: number[], wholeLength = false, min = 0.45): [number, number] | null {
+  const smallest = fractions.length * 0.01;
+  const maxGap = wholeLength ? Infinity : fractions.length * 0.04;
+  const spans: Array<[number, number]> = [];
+  for (let i = 0; i < fractions.length; i++) {
+    if (fractions[i] < min) continue;
+    const start = i;
+    while (i < fractions.length && fractions[i] >= min) i++;
+    if (i - start < smallest) continue;
+    const last = spans[spans.length - 1];
+    if (last && start - last[1] <= maxGap) last[1] = i;
+    else spans.push([start, i]);
+  }
+  return spans.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0] || null;
+}
+
+/**
  * Crops a photo to the bright bill paper. Phone photos of thermal receipts are
  * often a narrow strip on a dark table; OCR reads far better once the
  * background is gone and the paper is scaled up.
@@ -751,25 +772,13 @@ export function cropToBillPaper(sourceCanvas: HTMLCanvasElement): HTMLCanvasElem
       const between = wB * wF * (sumB / wB - (sum - sumB) / wF) ** 2;
       if (between > best) { best = between; threshold = i; }
     }
-    const longestRun = (fractions: number[], min: number): [number, number] | null => {
-      let bestStart = -1, bestLen = 0, start = -1;
-      for (let i = 0; i <= fractions.length; i++) {
-        if (i < fractions.length && fractions[i] >= min) {
-          if (start < 0) start = i;
-        } else if (start >= 0) {
-          if (i - start > bestLen) { bestLen = i - start; bestStart = start; }
-          start = -1;
-        }
-      }
-      return bestLen ? [bestStart, bestStart + bestLen] : null;
-    };
     const colFrac: number[] = [];
     for (let x = 0; x < sampleW; x++) {
       let bright = 0;
       for (let y = 0; y < sampleH; y++) if (gray[y * sampleW + x] >= threshold) bright++;
       colFrac.push(bright / sampleH);
     }
-    const cols = longestRun(colFrac, 0.45);
+    const cols = paperSpan(colFrac);
     if (!cols) return sourceCanvas;
     const rowFrac: number[] = [];
     for (let y = 0; y < sampleH; y++) {
@@ -777,7 +786,7 @@ export function cropToBillPaper(sourceCanvas: HTMLCanvasElement): HTMLCanvasElem
       for (let x = cols[0]; x < cols[1]; x++) if (gray[y * sampleW + x] >= threshold) bright++;
       rowFrac.push(bright / Math.max(1, cols[1] - cols[0]));
     }
-    const rows = longestRun(rowFrac, 0.45) || [0, sampleH];
+    const rows = paperSpan(rowFrac, true) || [0, sampleH];
     const padX = Math.round((cols[1] - cols[0]) * 0.03);
     const padY = Math.round((rows[1] - rows[0]) * 0.02);
     const x0 = Math.max(0, cols[0] - padX), x1 = Math.min(sampleW, cols[1] + padX);
