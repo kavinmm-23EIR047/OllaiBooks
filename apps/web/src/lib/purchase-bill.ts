@@ -1113,7 +1113,8 @@ async function postAiExtraction(url: string, payload: unknown): Promise<AiExtrac
 }
 
 async function requestAiPurchaseExtraction(payload: {
-  imageDataUrl: string;
+  imageDataUrl?: string;
+  pdfDataUrl?: string;
   fileName: string;
 }): Promise<AiExtractionResult> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -1139,6 +1140,17 @@ async function compressForVisionApi(canvas: HTMLCanvasElement): Promise<string> 
     if (url && url.length <= 5_500_000) return url;
   }
   return compressCanvasToJpeg(canvas, 1200, 0.7);
+}
+
+const MAX_PDF_BYTES = 3_000_000; // hosting limits the request body to about 4.5 MB
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(`data:application/pdf;base64,${String(reader.result).split(',')[1] || ''}`);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 }
 
 const SHOP_COLS = ['shopname', 'supplier', 'suppliername', 'vendor', 'vendorname', 'seller', 'store', 'from'];
@@ -1404,6 +1416,18 @@ export async function extractPurchaseFromFile(
     const heuristic = parsePurchaseTextHeuristic(lines, file.name);
     const offlineItems = reconcilePurchaseItems(heuristic.items, heuristic.printed?.total ?? 0).items;
     const check = verifyAgainstPrinted(offlineItems, heuristic.printed);
+
+    // The quick text parser is enough when the bill adds up; otherwise ask the bill AI.
+    if (check.status !== 'pass' && file.size <= MAX_PDF_BYTES) {
+      onProgress?.('Checking the PDF with Bill AI…', 0.6);
+      const aiResult = await requestAiPurchaseExtraction({ pdfDataUrl: await fileToDataUrl(file), fileName: file.name });
+      if (aiResult.data?.items?.length) {
+        const mapped = mapVisionResponseToPurchase(aiResult.data, file.name);
+        mapped.extractedText = lines.join('\n');
+        return mapped;
+      }
+    }
+
     return {
       shopName: heuristic.shopName,
       billNumber: heuristic.billNumber,

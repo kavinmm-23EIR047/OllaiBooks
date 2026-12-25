@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { BILL_AI_PROVIDER, billAiSettings, readWithBillAi } from '@/lib/bill-ai';
 import { localDate } from '@/lib/software-business';
 
 export const dynamic = 'force-dynamic';
@@ -373,6 +374,75 @@ export function OPTIONS() {
 
 const TOTAL_BUDGET_MS = 70000;
 
+interface BillReading {
+  provider: string;
+  data: ExtractedBillPayload;
+  issues: BillValidationIssue[];
+}
+
+interface ReadResult {
+  best: BillReading | null;
+  errors: string[];
+}
+
+/** Our own extraction service. */
+async function readWithOwnAi(dataUrl: string, fileName: string, timeoutMs: number): Promise<ReadResult> {
+  const { content, error } = await readWithBillAi(dataUrl, fileName, timeoutMs);
+  if (!content) return { best: null, errors: [error || `${BILL_AI_PROVIDER} could not read the bill.`] };
+  const data = parseJsonResponse(content);
+  if (!data) return { best: null, errors: [`${BILL_AI_PROVIDER}: no bill details were found.`] };
+  return { best: { provider: BILL_AI_PROVIDER, data, issues: validateExtractedBill(data) }, errors: [] };
+}
+
+/** NVIDIA vision models, best (fewest issues) answer first. Images only. */
+async function readWithVisionModels(
+  nim: ReturnType<typeof getNvidiaSettings>,
+  imageDataUrl: string,
+  fileName: string,
+  remaining: () => number,
+): Promise<ReadResult> {
+  const errors: string[] = [];
+  let best: BillReading | null = null;
+
+  for (const visionModel of nim.visionModels) {
+    if (remaining() < 10000) break;
+    const userContent = [
+      { type: 'text', text: `${EXTRACTION_PROMPT}\nFile name: ${fileName || 'bill.jpg'}` },
+      { type: 'image_url', image_url: { url: imageDataUrl } },
+    ];
+    const first: NimCallResult = await callNimCompletion(
+      nim.baseUrl,
+      nim.apiKey,
+      visionModel,
+      [{ role: 'user', content: userContent }],
+      Math.min(45000, remaining() - 2000),
+    ).catch((err) => ({ content: null, status: 500, error: err instanceof Error ? err.message : 'Request failed' }));
+
+    if (!first.content) {
+      errors.push(`${visionModel}: ${first.error || `HTTP ${first.status}`}`);
+      continue;
+    }
+
+    const parsed = parseJsonResponse(first.content);
+    if (!parsed) {
+      errors.push(`${visionModel}: response was not valid JSON matching the bill schema.`);
+      continue;
+    }
+
+    const issues = validateExtractedBill(parsed);
+    if (!best || issues.length < best.issues.length) best = { provider: visionModel, data: parsed, issues };
+    if (issues.length === 0) break;
+  }
+
+  return { best, errors };
+}
+
+/** Complete enough to use without waiting for the other reader. */
+function isClean(result: ReadResult): boolean {
+  const best = result.best;
+  return Boolean(best && best.issues.length === 0 && best.data.shop_name && best.data.date);
+}
+
 export async function POST(request: NextRequest) {
   const response = await handlePost(request);
   Object.entries(CORS_HEADERS).forEach(([key, value]) => response.headers.set(key, value));
@@ -385,6 +455,7 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       imageDataUrl?: unknown;
+      pdfDataUrl?: unknown;
       fileName?: unknown;
       model?: unknown;
     };
@@ -392,15 +463,18 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     const imageDataUrl = typeof body.imageDataUrl === 'string' && body.imageDataUrl.startsWith('data:image/')
       ? body.imageDataUrl
       : '';
+    const pdfDataUrl = typeof body.pdfDataUrl === 'string' && body.pdfDataUrl.startsWith('data:application/pdf;base64,')
+      ? body.pdfDataUrl
+      : '';
     const fileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 120) : '';
 
-    if (!imageDataUrl) {
+    if (!imageDataUrl && !pdfDataUrl) {
       return NextResponse.json(
         { extracted: false, reason: 'No bill image provided. Upload a clear photo or scanned PDF page.' },
         { status: 400 },
       );
     }
-    if (imageDataUrl.length > 8_000_000) {
+    if (Math.max(imageDataUrl.length, pdfDataUrl.length) > 8_000_000) {
       return NextResponse.json(
         { extracted: false, reason: 'Image is too large for the vision API (limit 8 MB). Try a lower-resolution photo.' },
         { status: 400 },
@@ -408,56 +482,24 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     }
 
     const nim = getNvidiaSettings();
-    if (!nim.configured) {
+    const useOwn = billAiSettings().configured;
+    const useVision = nim.configured && Boolean(imageDataUrl);
+    if (!useOwn && !useVision) {
       return NextResponse.json(
-        { extracted: false, reason: 'NVIDIA_NIM_API_KEY is not configured on the server.' },
+        { extracted: false, reason: 'Bill AI is not configured on the server (set BILL_API_URL and BILL_API_KEY, or NVIDIA_NIM_API_KEY for photos).' },
         { status: 503 },
       );
     }
 
-    const lastErrors: string[] = [];
-    let best: { provider: string; data: ExtractedBillPayload; issues: BillValidationIssue[]; raw: string } | null = null;
-
-    for (const visionModel of nim.visionModels) {
-      if (remaining() < 10000) break;
-      const userContent = [
-        { type: 'text', text: `${EXTRACTION_PROMPT}\nFile name: ${fileName || 'bill.jpg'}` },
-        { type: 'image_url', image_url: { url: imageDataUrl } },
-      ];
-      const first = await callNimCompletion(
-        nim.baseUrl,
-        nim.apiKey,
-        visionModel,
-        [{ role: 'user', content: userContent }],
-        Math.min(45000, remaining() - 2000),
-      ).catch((err) => ({ content: null, status: 500, error: err instanceof Error ? err.message : 'Request failed' }));
-
-      if (!first.content) {
-        lastErrors.push(`${visionModel}: ${first.error || `HTTP ${first.status}`}`);
-        continue;
-      }
-
-      const parsed = parseJsonResponse(first.content);
-      if (!parsed) {
-        lastErrors.push(`${visionModel}: response was not valid JSON matching the bill schema.`);
-        continue;
-      }
-
-      const issues = validateExtractedBill(parsed);
-      if (!best || issues.length < best.issues.length) {
-        best = { provider: visionModel, data: parsed, issues, raw: first.content };
-      }
-
-      // Clean zero-issue extraction: return immediately.
-      if (issues.length === 0) {
-        return NextResponse.json({
-          extracted: true,
-          provider: visionModel,
-          data: parsed,
-          issues: [],
-        });
-      }
-    }
+    // Both readers run together, so a sleeping server never slows the other one down.
+    const nothing: ReadResult = { best: null, errors: [] };
+    const own = useOwn ? readWithOwnAi(pdfDataUrl || imageDataUrl, fileName, TOTAL_BUDGET_MS - 5000) : Promise.resolve(nothing);
+    const vision = useVision ? readWithVisionModels(nim, imageDataUrl, fileName, remaining) : Promise.resolve(nothing);
+    const first = await Promise.race([own, vision].map((p) => p.then((r) => (isClean(r) ? r : new Promise<never>(() => {})))).concat(
+      // Neither was clean: prefer the vision model (it reads more rows) and do not wait for our service once it has an answer.
+      vision.then(async (v) => (v.best ? v : own)),
+    ));
+    const best = first.best;
 
     if (best) {
       return NextResponse.json({
@@ -468,11 +510,12 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       });
     }
 
+    const errors = [...(await vision).errors, ...(await own).errors];
     return NextResponse.json(
       {
         extracted: false,
-        reason: lastErrors[0] || 'Vision AI could not read the bill image.',
-        errors: lastErrors,
+        reason: errors[0] || 'Vision AI could not read the bill image.',
+        errors,
       },
       { status: 502 },
     );
