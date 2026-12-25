@@ -12,7 +12,7 @@ export interface AiProduct { id: string; name: string; price: number; isArchived
 export interface AiFeatures { profit: boolean; salary: boolean; sop: boolean; inventory: boolean; billing: boolean }
 
 const rupees = (value: number) => (value < 0 ? '−' : '') + formatInr(Math.abs(value)).replace(/\.00$/, '');
-const plain = (value: unknown) => String(value ?? '').toLowerCase().replace(/₹/g, ' ').replace(/[^\p{L}\p{M}\p{N}.%]+/gu, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
+const plain = (value: unknown) => String(value ?? '').toLowerCase().replace(/₹/g, ' ').replace(/[\s!-$&-\-/:-@[-`{-~‘’“”–—]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
 const cell = (value: unknown) => String(value ?? '').replace(/[|\s]+/g, ' ').trim();
 const table = (head: string[], rows: string[][]) => [head, head.map(() => '---'), ...rows].map(row => `| ${row.join(' | ')} |`);
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
