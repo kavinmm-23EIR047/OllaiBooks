@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, LogOut, PanelLeftClose } from 'lucide-react';
+import { BadgeCheck, Check, ChevronsUpDown, LogOut, PanelLeftClose } from 'lucide-react';
 import { signOutPosSession } from '@/lib/offline-auth';
 import type { Pos } from '../use-offline-pos';
 import { t, useLanguage } from '../language';
@@ -29,7 +29,10 @@ export function Sidebar({ pos }: { pos: Pos }) {
             {shop.logo
               ? <span className="pos-store-logo"><img src={shop.logo} alt="" /></span>
               : <span className="pos-store-avatar">{shop.name.slice(0, 1).toUpperCase()}</span>}
-            <b>{shop.name}</b>
+            <span className="pos-store-copy">
+              <b title={shop.name}>{shop.name}</b>
+              <small><BadgeCheck size={12} aria-hidden="true" />Powered by OlaiBooks</small>
+            </span>
             {manyShops && <ChevronsUpDown size={14} />}
           </button>
 

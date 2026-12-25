@@ -55,7 +55,10 @@
 .pos-sidebar .pos-store-select:not(:disabled) .pos-store-logo { max-width: 56px; }
 .pos-store-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .pos-sidebar .pos-store-avatar { flex: none; width: 40px; height: 40px; border: 0; border-radius: 10px; font-size: 16px; }
-.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1; min-width: 0; font-size: 13px; font-weight: 550; line-height: 17px; white-space: normal; }
+.pos-sidebar .pos-store-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.pos-sidebar .pos-store-select b { display: block; overflow: hidden; flex: none; min-width: 0; font-size: 13px; font-weight: 550; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.pos-sidebar .pos-store-copy small { display: flex; align-items: center; gap: 4px; overflow: hidden; color: var(--sidebar-muted); font-size: 10px; font-weight: 450; line-height: 14px; white-space: nowrap; }
+.pos-sidebar .pos-store-copy small svg { flex: none; color: #16a34a; fill: #dcfce7; stroke-width: 2.25; }
 
 /* Only the links scroll, and only on a very small screen. */
 .pos-nav { flex: 1; min-height: 0; gap: 20px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sidebar-line) transparent !important; }
