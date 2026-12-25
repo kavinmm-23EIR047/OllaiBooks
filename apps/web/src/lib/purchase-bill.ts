@@ -1043,8 +1043,7 @@ async function loadImageToCanvas(file: File): Promise<HTMLCanvasElement> {
   }
 }
 
-async function compressCanvasToJpeg(canvas: HTMLCanvasElement, maxWidth = 1400, quality = 0.92): Promise<string> {
-  const minW = 1150;
+async function compressCanvasToJpeg(canvas: HTMLCanvasElement, maxWidth = 1400, quality = 0.92, minW = 1150): Promise<string> {
   const scale = canvas.width > maxWidth
     ? maxWidth / canvas.width
     : canvas.width < minW
@@ -1091,7 +1090,7 @@ async function postAiExtraction(url: string, payload: unknown): Promise<AiExtrac
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(80000),
+      signal: AbortSignal.timeout(95000),
     });
     const json = (await res.json().catch(() => ({}))) as {
       extracted?: boolean;
@@ -1114,6 +1113,12 @@ async function postAiExtraction(url: string, payload: unknown): Promise<AiExtrac
     const timedOut = error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return { data: null, reason: timedOut ? 'Vision AI request timed out. Please retry.' : 'Could not reach the Vision AI server.' };
   }
+}
+
+/** The bill AI sleeps when unused and needs up to a minute to wake, so start it before a bill is chosen. */
+export function wakeBillAi(): void {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  void fetch('/api/purchase-extract').catch(() => undefined);
 }
 
 async function requestAiPurchaseExtraction(payload: {
@@ -1140,10 +1145,11 @@ async function compressForVisionApi(canvas: HTMLCanvasElement): Promise<string> 
   const isTall = canvas.height > canvas.width * 1.6;
   const maxWidth = isTall ? 1500 : 1900;
   for (const quality of [0.92, 0.85, 0.76, 0.65]) {
-    const url = await compressCanvasToJpeg(canvas, maxWidth, quality);
+    // Never enlarged: our bill AI does that better itself, and misread small photos enlarged here.
+    const url = await compressCanvasToJpeg(canvas, maxWidth, quality, 0);
     if (url && url.length <= 5_500_000) return url;
   }
-  return compressCanvasToJpeg(canvas, 1200, 0.7);
+  return compressCanvasToJpeg(canvas, 1200, 0.7, 0);
 }
 
 const MAX_PDF_BYTES = 3_000_000; // hosting limits the request body to about 4.5 MB

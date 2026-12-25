@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { NextRequest } from 'next/server';
-import { POST } from '../../app/api/purchase-extract/route';
+import { GET, POST } from '../../app/api/purchase-extract/route';
 
 const KEY = 'test-key-0123456789';
 let ownStatus = 200;
@@ -12,6 +12,7 @@ let ownDelay = 0;
 let ownTotal = 140;
 let ownTax: number | null = null;
 let ownDrops = 0;
+let woken = 0;
 let visionDelay = 0;
 let visionBill: unknown = null;
 let seen: { key?: string; body: string } = { body: '' };
@@ -19,6 +20,7 @@ let seen: { key?: string; body: string } = { body: '' };
 const read = async (req: IncomingMessage) => { const parts: Buffer[] = []; for await (const c of req) parts.push(c as Buffer); return Buffer.concat(parts).toString('latin1'); };
 const server = createServer(async (req, res) => {
   const body = await read(req);
+  if (req.url === '/health') { woken += 1; res.end('{}'); return; }
   res.setHeader('Content-Type', 'application/json');
   if (req.url === '/v1/extract') {
     seen = { key: req.headers['x-api-key'] as string, body };
@@ -55,6 +57,8 @@ server.listen(0, '127.0.0.1', async () => {
 
     process.env.BILL_API_URL = `${base}/`;
     process.env.BILL_API_KEY = `billing:${KEY}`;
+    assert.equal((await GET()).status, 204);
+    assert.equal(woken, 1);
     r = await send(image);
     assert.equal(r.json.provider, 'OlaiBooks Bill AI');
     assert.equal(r.json.data.shop_name, 'Super Mart');

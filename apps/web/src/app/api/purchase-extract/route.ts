@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { BILL_AI_PROVIDER, billAiSettings, readWithBillAi } from '@/lib/bill-ai';
+import { BILL_AI_PROVIDER, billAiSettings, readWithBillAi, wakeBillAiServer } from '@/lib/bill-ai';
 import { localDate } from '@/lib/software-business';
 
 export const dynamic = 'force-dynamic';
@@ -370,7 +370,7 @@ async function callNimCompletion(
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
@@ -378,7 +378,13 @@ export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
-const TOTAL_BUDGET_MS = 70000;
+/** Called when the purchase screen opens. */
+export async function GET() {
+  await wakeBillAiServer();
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
+const TOTAL_BUDGET_MS = 85000; // the browser stops waiting at 95 s
 
 interface BillReading {
   provider: string;
@@ -500,7 +506,15 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     // Both readers run together, so a sleeping server never slows the other one down.
     const nothing: ReadResult = { best: null, errors: [] };
     const own = useOwn ? readWithOwnAi(pdfDataUrl || imageDataUrl, fileName, TOTAL_BUDGET_MS - 5000) : Promise.resolve(nothing);
-    const vision = useVision ? readWithVisionModels(nim, imageDataUrl, fileName, remaining) : Promise.resolve(nothing);
+    let visionTimer: ReturnType<typeof setTimeout> | undefined;
+    const vision = useVision
+      ? Promise.race([
+        readWithVisionModels(nim, imageDataUrl, fileName, remaining),
+        new Promise<ReadResult>((resolve) => {
+          visionTimer = setTimeout(() => resolve({ best: null, errors: ['NVIDIA: no answer in time.'] }), TOTAL_BUDGET_MS - 5000);
+        }),
+      ]).finally(() => clearTimeout(visionTimer))
+      : Promise.resolve(nothing);
     const first = await Promise.race([own, vision].map((p) => p.then((r) => (isClean(r) ? r : new Promise<never>(() => {})))).concat(
       // Neither was clean: prefer the vision model (it reads more rows) and do not wait for our service once it has an answer.
       vision.then(async (v) => (v.best ? v : own)),

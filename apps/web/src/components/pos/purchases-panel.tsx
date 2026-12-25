@@ -9,6 +9,7 @@ import {
 import { PageTabs } from './page-tabs';
 import { dayLabel, localDate } from '@/lib/software-business';
 import {
+  wakeBillAi,
   buildPurchasesCsv,
   extractPurchaseFromFile,
   verifyAgainstPrinted,
@@ -120,6 +121,7 @@ export function PurchasesPanel({
     setCameraOpen(false);
   }, []);
 
+  React.useEffect(wakeBillAi, []);
   React.useEffect(() => () => { streamRef.current?.getTracks().forEach((track) => track.stop()); }, []);
 
   const openCamera = async () => {

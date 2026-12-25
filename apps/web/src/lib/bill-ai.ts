@@ -48,6 +48,12 @@ export function mapBillAiResponse(res: BillAiResponse): Record<string, unknown> 
   };
 }
 
+/** Wakes the service when hosting has put it to sleep. Does not wait for it to be ready. */
+export async function wakeBillAiServer(): Promise<void> {
+  const { url, configured } = billAiSettings();
+  if (configured) await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+}
+
 /** Sends one image or PDF data URL. Returns bill JSON text, or the reason it failed. Never throws. */
 export async function readWithBillAi(
   dataUrl: string,
