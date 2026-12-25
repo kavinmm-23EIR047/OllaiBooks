@@ -44,6 +44,7 @@ import {
   type ThermalPaperWidth, buildInvoiceHtml,
 } from '@/lib/print-documents';
 import { buildAuditReportHtml } from '@/lib/audit-report';
+import { checkConnectivity } from '@/lib/connectivity';
 import { displayName } from '@/lib/display-name';
 import { collectsGst, detectGstState, isInterstateGst, withIncludedGst } from '@/lib/gst-utils';
 import { appendAudit, type AuditEntry, type AuditAction } from '@/lib/audit-trail';
@@ -395,6 +396,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
 
   // App Health & Telemetry
   const [online, setOnline] = React.useState(true);
+  /** The main server answers. Needed for website orders and the profile; not for the shop's own cloud. */
+  const [serverOnline, setServerOnline] = React.useState(true);
   const [posSessionMode, setPosSessionMode] = React.useState<'online' | 'offline' | null>(null);
   const [ready, setReady] = React.useState(false);
   const [loadedTenantId, setLoadedTenantId] = React.useState<string | null>(null);
@@ -690,28 +693,16 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     // Subscription and access are checked continuously by the watcher below.
     setAuthReady(true);
 
-    const checkConnectivity = async () => {
-      if (!navigator.onLine) {
-        setOnline(false);
-        return;
-      }
-      try {
-        const base = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-        const res = await fetch(`${base}/health`, {
-          method: 'GET',
-          cache: 'no-store',
-          signal: AbortSignal.timeout(3500),
-        });
-        setOnline(res.status < 500);
-      } catch {
-        setOnline(false);
-      }
+    const probe = async () => {
+      const { internet, server } = await checkConnectivity(process.env.NEXT_PUBLIC_API_URL || '/api/v1');
+      setOnline(internet);
+      setServerOnline(server);
     };
 
-    void checkConnectivity();
-    const onOnline = () => { void checkConnectivity(); };
-    const onOffline = () => setOnline(false);
-    const probeTimer = window.setInterval(() => { void checkConnectivity(); }, 15000);
+    void probe();
+    const onOnline = () => { void probe(); };
+    const onOffline = () => { setOnline(false); setServerOnline(false); };
+    const probeTimer = window.setInterval(() => { void probe(); }, 15000);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
@@ -1143,7 +1134,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
 
   // Website orders & live status updates stream in real time via SSE (plus 30s/focus fallback).
   React.useEffect(() => {
-    if (!ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || !online) return;
+    if (!ready || loadedTenantId !== activeTenantId || posSessionMode !== 'online' || !serverOnline) return;
     const abort = new AbortController();
     let reconnectTimer: number | undefined;
 
@@ -1193,7 +1184,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [ready, loadedTenantId, activeTenantId, posSessionMode, online, refreshWebsiteOrders]);
+  }, [ready, loadedTenantId, activeTenantId, posSessionMode, serverOnline, refreshWebsiteOrders]);
 
   // Alert (sound + message) when a new website order comes in.
   const knownWebsiteOrders = React.useRef<{ tenant: string; ids: Set<string> } | null>(null);
@@ -1565,7 +1556,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const upgradeHandlers = React.useRef({ recordAudit, notify });
   upgradeHandlers.current = { recordAudit, notify };
   React.useEffect(() => {
-    if (!online || !authReady || posSessionMode !== 'offline') return;
+    if (!serverOnline || !authReady || posSessionMode !== 'offline') return;
     let cancelled = false;
     let running = false;
     const attempt = async () => {
@@ -1582,7 +1573,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     // The API can be slow to wake up, so keep retrying while online.
     const timer = window.setInterval(() => { void attempt(); }, 30000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [online, authReady, posSessionMode]);
+  }, [serverOnline, authReady, posSessionMode]);
 
   React.useEffect(() => {
     if (!cloudAuto || !online || !ready || loadedTenantId !== activeTenantId || pendingCount === 0) return;
@@ -2000,7 +1991,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setPendingWebsiteUpdates(prev => prev.filter(item => item.orderId !== orderId));
     recordAudit('website_order.deleted', `Website order ${label} deleted`, { ref: label, ...(typeof totalAmount === 'number' ? { amount: totalAmount } : {}) });
 
-    if (!online || posSessionMode !== 'online') {
+    if (!serverOnline || posSessionMode !== 'online') {
       setPendingWebsiteUpdates(prev => [...prev.filter(item => item.orderId !== orderId), { id: makeId(), orderId, deleteOrder: true, createdAt: new Date().toISOString() }]);
       setWorkingWebsiteOrderId(null);
       notify('offline', `Order ${label} deleted locally`, 'It will also be removed from the server once internet returns.');
@@ -2022,7 +2013,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       setWorkingWebsiteOrderId(null);
     }
     return true;
-  }, [activeTenantId, money, notify, online, posSessionMode, recordAudit]);
+  }, [activeTenantId, money, notify, serverOnline, posSessionMode, recordAudit]);
 
   const [selectedWebsiteOrderIds, setSelectedWebsiteOrderIds] = React.useState<string[]>([]);
   const deleteWebsiteOrdersBatch = React.useCallback(async (orderIds: string[], description: string) => {
@@ -2051,7 +2042,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setWebsiteOrdersRevision(v => v + 1);
     recordAudit('website_order.deleted', `Bulk deleted ${uniqueIds.length} website order(s)`, { ref: `${uniqueIds.length} orders` });
 
-    if (syncedIds.length && online && posSessionMode === 'online') {
+    if (syncedIds.length && serverOnline && posSessionMode === 'online') {
       await Promise.allSettled(syncedIds.map(id => ApiClient.delete(`/orders/${id}`)));
     } else if (syncedIds.length) {
       setPendingWebsiteUpdates(prev => [
@@ -2060,7 +2051,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       ]);
     }
     notify('success', `${uniqueIds.length} website order${uniqueIds.length === 1 ? '' : 's'} deleted`, 'Removed from Website Orders and synced to Setting Cloud.');
-  }, [activeTenantId, notify, online, posSessionMode, recordAudit]);
+  }, [activeTenantId, notify, serverOnline, posSessionMode, recordAudit]);
 
   const voidSale = (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
@@ -2117,8 +2108,9 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     });
     setWebsiteOrdersRevision(v => v + 1);
 
-    if (!online || posSessionMode !== 'online') {
-      notify('offline', 'Order updated locally', 'Saved on this device and queued for Setting Cloud sync.');
+    if (!serverOnline || posSessionMode !== 'online') {
+      setPendingWebsiteUpdates(prev => [...prev, { id: makeId(), orderId, orderStatus, paymentStatus, createdAt: new Date().toISOString() }]);
+      notify('offline', 'Order updated locally', 'Saved on this device. It will be sent when the server is reachable.');
       setWorkingWebsiteOrderId(null);
       return;
     }
@@ -2142,7 +2134,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     } finally {
       setWorkingWebsiteOrderId(null);
     }
-  }, [activeTenantId, online, posSessionMode, notify]);
+  }, [activeTenantId, serverOnline, posSessionMode, notify]);
 
   /**
    * 1-click bill for a website or imported order. The bill is made in the
@@ -2416,7 +2408,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         void saveEncryptedCache('website-orders', { items: next, savedAt: new Date().toISOString() }, activeTenantId).catch(() => undefined);
         return next;
       });
-      if (online && posSessionMode === 'online') {
+      if (serverOnline && posSessionMode === 'online') {
         void ApiClient.patch(`/orders/${linkedWebsiteId}/status`, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' })
           .then(() => refreshWebsiteOrders())
           .catch(() => undefined);
@@ -3458,8 +3450,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
 
   // Flush queued website order updates when back online
   React.useEffect(() => {
-    if (!online || posSessionMode !== 'online' || !authReady || !ready || loadedTenantId !== activeTenantId || !pendingWebsiteUpdates.length) return;
+    if (!serverOnline || posSessionMode !== 'online' || !authReady || !ready || loadedTenantId !== activeTenantId || !pendingWebsiteUpdates.length) return;
     let cancelled = false;
+    let retryTimer: number | undefined;
     const flush = async () => {
       const remaining: PendingWebsiteUpdate[] = [];
       for (const item of pendingWebsiteUpdates) {
@@ -3485,14 +3478,17 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
           remaining.push(item);
         }
       }
-      if (!cancelled) {
+      if (cancelled) return;
+      if (remaining.length < pendingWebsiteUpdates.length) {
         setPendingWebsiteUpdates(remaining);
-        if (remaining.length < pendingWebsiteUpdates.length) void refreshWebsiteOrders();
+        void refreshWebsiteOrders();
+      } else {
+        retryTimer = window.setTimeout(() => { void flush(); }, 30000);
       }
     };
     void flush();
-    return () => { cancelled = true; };
-  }, [online, posSessionMode, authReady, ready, loadedTenantId, activeTenantId, pendingWebsiteUpdates, refreshWebsiteOrders]);
+    return () => { cancelled = true; window.clearTimeout(retryTimer); };
+  }, [serverOnline, posSessionMode, authReady, ready, loadedTenantId, activeTenantId, pendingWebsiteUpdates, refreshWebsiteOrders]);
 
   // Desktop auto-backup (ZIP + Excel copies of every bill). It is heavy, so it runs at
   // most once an hour, built in a background worker, and waits for a quiet moment
@@ -3611,9 +3607,9 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       return false;
     }
 
-    if (!online || posSessionMode !== 'online') {
+    if (!serverOnline || posSessionMode !== 'online') {
       if (manual) {
-        notify('info', 'Saved on this device', 'Connect to the internet to sync your business profile to the server.');
+        notify('info', 'Saved on this device', 'The server cannot be reached right now. Try again shortly to sync your business profile to the server.');
       }
       return false;
     }
@@ -3661,7 +3657,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     } finally {
       if (manual) setSavingProfileCloud(false);
     }
-  }, [shop, resolvedShopState, online, posSessionMode, notify, recordAudit]);
+  }, [shop, resolvedShopState, serverOnline, posSessionMode, notify, recordAudit]);
 
   const pushWorkspaceCopy = React.useCallback(async (manual = false) => {
     if (!cloudDb?.configured) return false;

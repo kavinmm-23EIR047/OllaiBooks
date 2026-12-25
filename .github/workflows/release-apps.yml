@@ -61,8 +61,8 @@ jobs:
           "REQUIRE_WINDOWS_SIGNING=1" >> $env:GITHUB_ENV
       - name: Build Windows EXE Installer
         env:
-          POS_API_URL: https://ollaibooks.onrender.com/api/v1
-          NEXT_PUBLIC_API_URL: https://ollaibooks.onrender.com/api/v1
+          POS_API_URL: https://ollaibooks-i2en.onrender.com/api/v1
+          NEXT_PUBLIC_API_URL: https://ollaibooks-i2en.onrender.com/api/v1
           AI_ASSISTANT_PROXY_URL: https://ollai-books.vercel.app/api/ai-assistant
           AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
           AZURE_TRUSTED_SIGNING_ACCOUNT: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT }}
@@ -109,8 +109,8 @@ jobs:
         run: npm install --legacy-peer-deps --no-audit --no-fund --prefer-offline && npm --prefix apps/desktop install --legacy-peer-deps --no-audit --no-fund --prefer-offline
       - name: Build macOS DMG & Auto-Update ZIP
         env:
-          POS_API_URL: https://ollaibooks.onrender.com/api/v1
-          NEXT_PUBLIC_API_URL: https://ollaibooks.onrender.com/api/v1
+          POS_API_URL: https://ollaibooks-i2en.onrender.com/api/v1
+          NEXT_PUBLIC_API_URL: https://ollaibooks-i2en.onrender.com/api/v1
           AI_ASSISTANT_PROXY_URL: https://ollai-books.vercel.app/api/ai-assistant
         run: |
           node scripts/release-version.js --apply-desktop
