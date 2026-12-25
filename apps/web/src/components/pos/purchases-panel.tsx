@@ -19,6 +19,7 @@ import {
   type PurchasePaymentMethod,
   type PurchaseRecord,
 } from '@/lib/purchase-bill';
+import { ask } from '@/components/ui/ask';
 
 interface CatalogProductHint {
   id: string;
@@ -463,8 +464,7 @@ export function PurchasesPanel({
       {/* Header */}
       <div className="pos-section-head">
         <div>
-          <span className="pos-eyebrow">SUPPLIER PURCHASES · UPLOAD &amp; MANUAL</span>
-          <h2>Purchase Bills</h2>
+          <h2>Purchase bills</h2>
           <p>Photograph or upload a supplier bill, or type it in. {trackStock ? 'Purchased items go to Stock, not to your Products.' : 'Each bill is kept with its date and shown in Reports → Purchase report.'}</p>
         </div>
         {pageTab === 'history' && (
@@ -1135,8 +1135,8 @@ export function PurchasesPanel({
                     )}
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`Delete purchase from ${p.shopName} (${money(p.totalAmount)})?`)) {
+                      onClick={async () => {
+                        if (await ask('Delete this purchase?', { text: `${p.shopName} · ${money(p.totalAmount)}`, yes: 'Delete purchase', danger: true })) {
                           void onDeletePurchase(p.id);
                         }
                       }}

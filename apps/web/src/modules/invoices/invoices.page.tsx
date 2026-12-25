@@ -15,8 +15,10 @@ import { AiSymbol } from '@/components/ui/ai-symbol';
 import { GstTaxInvoiceView } from '@/components/invoices/gst-tax-invoice-view';
 import { downloadLocalInvoicePdf } from '@/lib/invoice-downloader';
 import { getOfflineCache, getOfflineInvoiceRecords, removeOfflineInvoice, saveOfflineInvoice, setOfflineCache } from '@/lib/offline-invoices';
+import { useNotify } from '@/components/ui/toast-provider';
 
 export function InvoicesPage() {
+  const notify = useNotify();
   const [invoices, setInvoices] = React.useState<any[]>([]);
   const [customers, setCustomers] = React.useState<any[]>([]);
   const [showForm, setShowForm] = React.useState(false);
@@ -1237,7 +1239,7 @@ export function InvoicesPage() {
               variant="primary"
               className="bg-[#059669] hover:bg-[#047857]"
               onClick={() => {
-                alert('WhatsApp reminder dispatched via Meta Cloud API!');
+                notify('warning', 'Reminder not sent', 'Sending from this page is not available yet. Use the WhatsApp page.');
                 setReminderModalOpen(false);
               }}
             >

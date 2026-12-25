@@ -1,6 +1,7 @@
-import { Check, ChevronDown, ChevronLeft, LogOut, ShieldCheck } from 'lucide-react';
+import { Check, ChevronsUpDown, LogOut, MessageCircle, PanelLeftClose, Phone } from 'lucide-react';
 import { signOutPosSession } from '@/lib/offline-auth';
 import type { Pos } from '../use-offline-pos';
+import { t, useLanguage } from '../language';
 
 /** Left sidebar: workspace switcher, section links and the bottom account area. */
 export function Sidebar({ pos }: { pos: Pos }) {
@@ -10,6 +11,7 @@ export function Sidebar({ pos }: { pos: Pos }) {
     lastSyncedAt, vaultEncrypted, openOrderTab, handleSwitchWorkspace, resolvedShopState,
     pendingCount, navGroups, navIdFor,
   } = pos;
+  useLanguage();
   return (
     <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
       <div className="pos-sidebar-header">
@@ -18,22 +20,22 @@ export function Sidebar({ pos }: { pos: Pos }) {
           <button
             onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
             className="pos-store-select w-full text-left cursor-pointer hover:border-[var(--brand-blue)] transition"
-            title="Switch Tenant Workspace"
+            title="Switch shop"
           >
             <div className={`pos-store-avatar ${shop.logo ? 'has-logo' : ''}`}>
               {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : shop.name.slice(0, 1).toUpperCase()}
             </div>
             <span>
               <b>{shop.name}</b>
-              <small>{shop.gstin ? `GSTIN ${shop.gstin}` : (resolvedShopState?.name || 'Tap to switch store')}</small>
+              <small>{shop.gstin || resolvedShopState?.name || 'Tap to switch store'}</small>
             </span>
-            <ChevronDown size={15} />
+            <ChevronsUpDown size={15} />
           </button>
 
           {workspaceMenuOpen && (
             <div className="absolute top-full left-0 right-0 z-30 mt-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
               <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Select Workspace
+                {t('Your shops')}
               </div>
               {workspaces.map(wp => (
                 <button
@@ -50,25 +52,12 @@ export function Sidebar({ pos }: { pos: Pos }) {
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          className="pos-icon-button pos-sidebar-toggle"
-          onClick={() => {
-            setSidebarCollapsed(true);
-            setMobileMenu(false);
-          }}
-          aria-label="Collapse sidebar"
-          title="Collapse sidebar"
-        >
-          <ChevronLeft size={18} />
-        </button>
       </div>
 
       <nav className="pos-nav" aria-label="Main">
         {navGroups.map(group => (
           <div key={group.label} className="pos-nav-group">
-            <div className="pos-nav-label">{group.label}</div>
+            <div className="pos-nav-label">{t(group.label)}</div>
             {group.items.map(item => {
               const Icon = item.icon;
               const active = navIdFor(tab) === item.id;
@@ -85,8 +74,8 @@ export function Sidebar({ pos }: { pos: Pos }) {
                   }}
                   className={`pos-nav-item ${active ? 'active' : ''}`}
                 >
-                  <Icon size={16} />
-                  <span>{item.label}</span>
+                  <Icon size={18} />
+                  <span>{t(item.label)}</span>
                   {badge > 0 && <i title={`${badge} bill${badge === 1 ? '' : 's'} waiting to sync`}>{badge}</i>}
                 </button>
               );
@@ -96,32 +85,20 @@ export function Sidebar({ pos }: { pos: Pos }) {
       </nav>
 
       <div className="pos-sidebar-bottom">
-        <div className="pos-love">
-          <ShieldCheck size={15} className="text-emerald-600 flex-shrink-0" />
-          <div className="min-w-0 flex flex-col text-left">
-            <span className="truncate font-bold text-slate-800 text-[11px]">{vaultEncrypted ? 'Your data is encrypted' : 'Saved on this device'}</span>
-            <span className="truncate text-[9px] text-slate-500 font-normal">{vaultEncrypted ? 'AES-256 vault · this device only' : 'Export a backup now and then'}</span>
-          </div>
-        </div>
-        <div className={`pos-sidebar-note ${online ? '' : 'is-offline'}`}>
+        <div className={`pos-sidebar-note ${online ? '' : 'is-offline'}`} title={vaultEncrypted ? 'Your data is encrypted on this device' : 'Your data is saved on this device'}>
           <span className="pos-dot" />
           {!online
-            ? `Offline · ${pendingCount} bill${pendingCount === 1 ? '' : 's'} waiting to sync`
+            ? t('Offline · {n} waiting', { n: pendingCount })
             : pendingCount
-              ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} syncing soon`
-              : lastSyncedAt ? `All synced · ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'All bills in sync'}
+              ? t('{n} waiting', { n: pendingCount })
+              : lastSyncedAt ? t('Synced {time}', { time: new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }) : t('Saved on this device')}
         </div>
-        <div className="pos-support-links">
-          <span>Support:</span>
-          <a href="tel:+919600732162">Call +91 96007 32162</a>
-          <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer">WhatsApp</a>
+        <div className="pos-side-links">
+          <button type="button" className="pos-signout" onClick={() => { signOutPosSession(); router.replace('/login'); }}><LogOut size={16} /> {t('Sign out')}</button>
+          <a href="tel:+919600732162" title={`${t('Call us')}: +91 96007 32162`} aria-label={t('Call us')}><Phone size={16} /></a>
+          <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer" title="WhatsApp" aria-label="WhatsApp"><MessageCircle size={16} /></a>
+          <button type="button" title="Hide menu" aria-label="Hide menu" onClick={() => { setSidebarCollapsed(true); setMobileMenu(false); }}><PanelLeftClose size={16} /></button>
         </div>
-        <button
-          className="pos-signout"
-          onClick={() => { signOutPosSession(); router.replace('/login'); }}
-        >
-          <LogOut size={14} /> Sign out workspace
-        </button>
       </div>
     </aside>
   );

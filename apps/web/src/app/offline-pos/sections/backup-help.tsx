@@ -26,8 +26,7 @@ export function BackupHelpSection({ pos }: { pos: Pos }) {
     <section className="pos-section">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><ShieldCheck size={14} /> YOUR ACCOUNT &amp; DATA</div>
-          <h1>Account, data &amp; help<span>.</span></h1>
+          <h1>Backup &amp; help</h1>
           <p>Who is signed in, where your invoices are saved, how safe your backups are, and how to reach us.</p>
         </div>
       </div>

@@ -1,13 +1,21 @@
-import {
-  Archive, ArchiveRestore, FileSpreadsheet, Package, Plus, Sparkles, Trash2, Upload, Pencil,
-} from 'lucide-react';
+import { Archive, ArchiveRestore, FileSpreadsheet, Package, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import * as React from 'react';
 import { PageTabs } from '@/components/pos/page-tabs';
-import { lowestPrice, hasPriceOptions, formatChoiceGroup } from '../restaurant-tools';
-import { money, renderProductCardArt } from '../pos-shared';
-import { displayName } from '@/lib/display-name';
-import type { Pos } from '../use-offline-pos';
-import { useMemo } from 'react';
 import { ListPagination, useListPage } from '@/components/pos/list-pagination';
+import { displayName } from '@/lib/display-name';
+import { lowestPrice, hasPriceOptions, formatChoiceGroup } from '../restaurant-tools';
+import { money, renderProductCardArt, type Product } from '../pos-shared';
+import type { Pos } from '../use-offline-pos';
+
+/** Sizes, flavours and add-ons in one short line; the full list is in the tooltip. */
+function optionSummary(p: Product): { short: string; full: string } {
+  const parts = [
+    p.variants?.length ? { short: `${p.variants.length} ${(p.variantLabel || 'options').toLowerCase()}`, full: `${p.variantLabel || 'Options'}: ${p.variants.map(v => `${v.name} ${money(v.price)}`).join(', ')}` } : null,
+    ...(p.choices || []).map(group => ({ short: `${group.options.length} ${group.name.toLowerCase()}`, full: `${group.name}: ${formatChoiceGroup(group)}` })),
+    p.addons?.length ? { short: `${p.addons.length} add-on${p.addons.length === 1 ? '' : 's'}`, full: `Add-ons: ${p.addons.map(a => `${a.name} +${money(a.price)}`).join(', ')}` } : null,
+  ].filter((part): part is { short: string; full: string } => Boolean(part));
+  return { short: parts.map(part => part.short).join(' · '), full: parts.map(part => part.full).join('\n') };
+}
 
 /** Products screen (Menu, Services or Collection for some businesses). */
 export function ProductsSection({ pos }: { pos: Pos }) {
@@ -16,116 +24,85 @@ export function ProductsSection({ pos }: { pos: Pos }) {
     setDeleteProductTarget, productsTab, setProductsTab, resetProductForm, openEditProduct,
     toggleArchiveProduct, exportProductsCatalog,
   } = pos;
-  const selectedProducts = useMemo(() => products.filter(p => productsTab === 'archived' ? p.isArchived : !p.isArchived), [products, productsTab]);
-  const pagination = useListPage(selectedProducts.length, productsTab, 48);
+  const [search, setSearch] = React.useState('');
+  const query = React.useDeferredValue(search.trim().toLowerCase());
+  const archivedCount = React.useMemo(() => products.filter(p => p.isArchived).length, [products]);
+  const shown = React.useMemo(() => products.filter(p => Boolean(p.isArchived) === (productsTab === 'archived')
+    && (!query || [p.name, p.category, p.hsn].some(value => String(value || '').toLowerCase().includes(query)))), [products, productsTab, query]);
+  const pagination = useListPage(shown.length, `${productsTab}|${query}`, 50);
   if (tab !== 'products') return null;
+  const services = industry.key === 'salon' || industry.key === 'software';
+  const title = services ? 'Services & products' : industry.key === 'restaurant' ? 'Menu' : 'Products';
   return (
     <section className="pos-section">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow">
-            <Package size={14} /> {industry.key === 'salon' ? 'SERVICE & RETAIL CATALOG' : industry.key === 'software' ? 'CLIENT SERVICE CATALOG' : industry.key === 'restaurant' ? 'MENU CATALOG' : 'PRODUCTS YOU SELL'}
-          </div>
-          <h1>{industry.key === 'salon' || industry.key === 'software' ? 'Services & Products' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'bakery' ? 'Bakery Products' : 'Products'}<span>.</span></h1>
-          <p>{industry.key === 'software' ? 'Manage client services, software products, prices and tax codes.' : `Manage ${industry.itemPlural}, prices and tax codes. Stock is kept in Inventory.`}</p>
+          <h1>{title}</h1>
+          <p>What you sell, with prices and tax codes. Stock of raw materials is kept in Stock.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="pos-secondary-action" onClick={exportProductsCatalog}>
-            <FileSpreadsheet size={15} /> Export Catalog CSV
-          </button>
-          <button className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}>
-            <Upload size={15} /> Import Excel / PDF
-          </button>
-          <button className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}>
-            <Plus size={17} /> {industry.key === 'salon' || industry.key === 'software' ? 'Add Service' : industry.key === 'restaurant' ? 'Add Menu Item' : 'Add Item'}
+        <div>
+          <button type="button" className="pos-secondary-action" onClick={exportProductsCatalog}><FileSpreadsheet size={15} /> Export</button>
+          <button type="button" className="pos-secondary-action" onClick={() => setImportExcelModalOpen(true)}><Upload size={15} /> Import</button>
+          <button type="button" className="pos-primary-action" onClick={() => { resetProductForm(); setAddProductModalOpen(true); }}>
+            <Plus size={16} /> Add {services ? 'service' : industry.key === 'restaurant' ? 'menu item' : 'item'}
           </button>
         </div>
       </div>
 
-      <div className="pos-stock-note">
-        <Sparkles size={17} />
-        <span>
-          <b>Products don’t keep stock</b> — sell any quantity. Stock of raw materials, parts and tools bought on supplier bills is kept in Inventory.
-        </span>
+      <div className="pos-list-bar">
+        <PageTabs
+          ariaLabel="Product list"
+          value={productsTab}
+          onChange={setProductsTab}
+          tabs={[
+            { id: 'active', label: 'On sale', icon: Package, badge: products.length - archivedCount },
+            { id: 'archived', label: 'Archived', icon: Archive, badge: archivedCount },
+          ]}
+        />
+        <label className="pos-list-search"><Search size={16} aria-hidden="true" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, category or code" aria-label="Search products" /></label>
       </div>
 
-      <PageTabs
-        ariaLabel="Product list"
-        value={productsTab}
-        onChange={setProductsTab}
-        tabs={[
-          { id: 'active', label: 'On sale', icon: Package, badge: products.filter(p => !p.isArchived).length },
-          { id: 'archived', label: 'Archived', icon: Archive, badge: products.filter(p => p.isArchived).length },
-        ]}
-      />
-
-      {selectedProducts.length === 0 && (
-        <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-          {productsTab === 'archived' ? 'No archived items.' : 'No products yet. Use “Add Item” to add what you sell.'}
-        </p>
+      {shown.length === 0 ? (
+        <p className="pos-list-empty">{query ? `Nothing matches “${search.trim()}”.` : productsTab === 'archived' ? 'No archived items.' : 'No products yet. Add your first item, or import your list.'}</p>
+      ) : (
+        <div className="pos-list-card">
+          <table className="pos-products-table">
+            <thead><tr><th>Item</th><th>Category</th><th>Options</th><th>HSN / code</th><th className="num">Cost</th><th className="num">Price</th><th aria-label="Actions" /></tr></thead>
+            <tbody>
+              {shown.slice(pagination.start, pagination.end).map(p => {
+                const options = optionSummary(p);
+                const priced = hasPriceOptions(p);
+                return (
+                  <tr key={p.id}>
+                    <td className="item">
+                      <button type="button" onClick={() => openEditProduct(p)} title={`Edit ${p.name}`}>
+                        <span className="art">{renderProductCardArt(p)}</span>
+                        <span><b>{displayName(p)}</b>{(p.weight || p.extra) && <small>{[p.weight, p.extra].filter(Boolean).join(' · ')}</small>}</span>
+                      </button>
+                    </td>
+                    <td className="category">{p.category || '–'}</td>
+                    <td className="options" title={options.full}>{options.short || '–'}</td>
+                    <td className="code">{p.hsn || '–'}</td>
+                    <td className="num cost">
+                      {p.purchasePrice ? money(p.purchasePrice) : '–'}
+                      {p.purchaseBill && <a href={p.purchaseBill.dataUrl} download={p.purchaseBill.name} target="_blank" rel="noreferrer">Bill</a>}
+                    </td>
+                    <td className="num price"><b>{priced ? <><small>from </small>{money(lowestPrice(p))}</> : money(p.price)}</b><small> / {p.stockUnit || 'pcs'}</small></td>
+                    <td className="actions">
+                      <button type="button" className="pos-icon-btn" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={() => openEditProduct(p)}><Pencil size={15} /></button>
+                      <button type="button" className="pos-icon-btn" title={p.isArchived ? 'Put back on sale' : 'Archive (hide from billing)'} aria-label={p.isArchived ? `Restore ${p.name}` : `Archive ${p.name}`} onClick={() => toggleArchiveProduct(p)}>
+                        {p.isArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
+                      </button>
+                      <button type="button" className="pos-icon-btn danger" title={`Delete ${p.name}`} aria-label={`Delete ${p.name}`} onClick={() => setDeleteProductTarget(p)}><Trash2 size={15} /></button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
-
-      <div className="pos-product-admin-grid">
-        {selectedProducts.slice(pagination.start, pagination.end).map(p => (
-          <div className={`pos-stock-card ${p.isArchived ? 'opacity-60' : ''}`} key={p.id}>
-            <span className="pos-product-art" style={{ background: p.color || '#f8fafc' }}>
-              {renderProductCardArt(p)}
-            </span>
-            <div className="pos-stock-info">
-              <span>{p.category} {p.hsn ? `· HSN: ${p.hsn}` : ''}</span>
-              <b>{displayName(p)} {p.isArchived && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Archived</span>}</b>
-            <strong>{hasPriceOptions(p) ? `from ${money(lowestPrice(p))}` : `${money(p.price)} / ${p.stockUnit || 'pcs'}`}</strong>
-              {p.variants?.length ? (
-                <div className="pos-opt-summary" title={p.variants.map(v => `${v.name} ${money(v.price)}`).join(', ')}>
-                  <em>{p.variantLabel || 'Options'}</em>
-                  {p.variants.slice(0, 6).map(v => <span key={v.name}>{v.name}{p.choices?.length && !v.price ? null : <> <b>{money(v.price)}</b></>}</span>)}
-                  {p.variants.length > 6 && <span className="more">+{p.variants.length - 6} more</span>}
-                </div>
-              ) : null}
-              {p.choices?.map(group => (
-                <div className="pos-opt-summary" key={group.name} title={formatChoiceGroup(group)}>
-                  <em>{group.name}</em>
-                  {group.options.slice(0, 4).map(o => <span key={o.name}>{o.name}{o.prices && Object.keys(o.prices).length ? null : o.price ? <> <b>+{money(o.price)}</b></> : null}</span>)}
-                  {group.options.length > 4 && <span className="more">+{group.options.length - 4} more</span>}
-                </div>
-              ))}
-              {p.addons?.length ? <small>Add-ons: {p.addons.map(a => `${a.name} +${money(a.price)}`).join(', ')}</small> : null}
-              <small>Purchased: {p.purchaseDate || '—'} · Cost: {money(p.purchasePrice || 0)}</small>
-              {p.weight && <small>Weight: {p.weight}</small>}
-              {p.extra && <small>{p.extra}</small>}
-            {p.purchaseBill && (
-              <a href={p.purchaseBill.dataUrl} download={p.purchaseBill.name} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[var(--brand-blue-hover)] underline">
-                View purchase bill · {p.purchaseBill.name}
-              </a>
-            )}
-            </div>
-            <div className="pos-stock-actions">
-              <button type="button" className="pos-row-action pos-edit-product" title={`Edit ${p.name}`} aria-label={`Edit ${p.name}`} onClick={() => openEditProduct(p)}>
-                <Pencil size={15} />
-              </button>
-              <button
-                type="button"
-                className="pos-row-action"
-                title={p.isArchived ? 'Restore product to billing' : 'Archive product from billing'}
-                aria-label={p.isArchived ? `Restore ${p.name}` : `Archive ${p.name}`}
-                onClick={() => toggleArchiveProduct(p)}
-              >
-                {p.isArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-              </button>
-              <button
-                type="button"
-                className="pos-row-action pos-delete-product"
-                title={`Delete ${p.name}`}
-                aria-label={`Delete ${p.name}`}
-                onClick={() => setDeleteProductTarget(p)}
-              >
-                <Trash2 size={15} />
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      <ListPagination {...pagination} count={selectedProducts.length} />
+      <ListPagination {...pagination} count={shown.length} />
     </section>
   );
 }

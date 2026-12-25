@@ -1,6 +1,5 @@
 const { app, BrowserWindow, Menu, shell, utilityProcess, ipcMain, dialog, session, systemPreferences, safeStorage } = require('electron');
 const { createCloudDb } = require('./cloud-db');
-const { createUpdateRestartScheduler } = require('./update-restart');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -493,12 +492,6 @@ function stopPosServer(timeoutMs = 3000) {
 
 let installingUpdate = false;
 let updateRestartReady = false;
-const updateRestartScheduler = createUpdateRestartScheduler({
-  restart: () => { void installDownloadedUpdate(); },
-  onSchedule: (restartAt) => {
-    if (updateState.status === 'downloaded') setUpdateState({ ...updateState, restartAt });
-  },
-});
 /**
  * Closes every part of the app before the installer replaces its files, then
  * installs silently and reopens the new version. A file still in use made the
@@ -507,7 +500,6 @@ const updateRestartScheduler = createUpdateRestartScheduler({
 async function installDownloadedUpdate() {
   if (installingUpdate || !autoUpdater) return;
   installingUpdate = true;
-  updateRestartScheduler.stop();
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   updateCheckTimer = null;
   try {
@@ -568,7 +560,7 @@ function configureAutoUpdater() {
     const nextVersion = String(info?.version || updateState.nextVersion || '');
     setUpdateState({ status: 'downloaded', nextVersion, percent: 100 });
     manualUpdateCheckPending = false;
-    updateRestartScheduler.setDownloaded(true);
+    // Never restart here: the person presses "Restart now", or the update installs when they close the app.
   });
 
   autoUpdater.on('update-not-available', () => {
@@ -589,7 +581,6 @@ function configureAutoUpdater() {
       await recoverUpdateInstall(err);
       return;
     }
-    updateRestartScheduler.stop();
     const wasManual = manualUpdateCheckPending;
     manualUpdateCheckPending = false;
     try {
@@ -671,12 +662,8 @@ async function checkForDesktopUpdates({ manual = false } = {}) {
 function registerUpdateHandlers() {
   ipcMain.on('ob:update-restart-ready', (_event, ready) => {
     updateRestartReady = ready === true;
-    updateRestartScheduler.setReady(updateRestartReady);
   });
-  ipcMain.handle('ob:defer-update-restart', () => {
-    updateRestartScheduler.defer();
-    return { ok: true };
-  });
+  ipcMain.handle('ob:defer-update-restart', () => ({ ok: true }));
   ipcMain.handle('ob:get-update-status', () => updateState);
   ipcMain.handle('ob:check-for-updates', () => checkForDesktopUpdates({ manual: false }));
   ipcMain.handle('ob:install-update', () => {
@@ -940,7 +927,6 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
     updateRestartReady = false;
-    updateRestartScheduler.setReady(false);
   });
 }
 
@@ -1000,7 +986,6 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  updateRestartScheduler.stop();
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   if (posServer) {
     try { posServer.kill(); } catch { /* already stopped */ }

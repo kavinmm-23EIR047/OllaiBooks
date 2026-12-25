@@ -4,6 +4,7 @@ import * as React from 'react';
 import { AlertCircle, Download, FileSpreadsheet, FileJson, Globe, Store, Trash2, Upload, X } from 'lucide-react';
 import { importWebsiteOrdersFromFile, relabelForTarget, shopImportKey, type ImportResult, type ImportedWebsiteOrder } from '@/lib/website-order-import';
 import { displayName } from '@/lib/display-name';
+import { ask } from '@/components/ui/ask';
 
 const TEMPLATE_CSV = [
   'Order No,Order Date,Delivery Date,Customer Name,Phone,Address,City,State,Item,Qty,Price,Total,Payment Status,Payment Method,Order Status,Notes',
@@ -147,7 +148,7 @@ export function WebsiteOrderImportModal({
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline"
-                onClick={() => { if (window.confirm(`Remove all ${importedCount} imported website orders from this device? Orders from your connected website are not affected.`)) onClearImported(); }}
+                onClick={async () => { if (await ask(`Remove all ${importedCount} imported website orders?`, { text: 'They are removed from this device. Orders from your connected website are not affected.', yes: 'Remove all', danger: true })) onClearImported(); }}
               >
                 <Trash2 size={13} /> Remove {importedCount} imported website orders
               </button>
@@ -156,7 +157,7 @@ export function WebsiteOrderImportModal({
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline"
-                onClick={() => { if (window.confirm(`Remove all ${importedShopCount} imported shop bills? They are removed from Orders → Shop and revenue. Bills you made in the POS are not affected.`)) onClearImportedShop(); }}
+                onClick={async () => { if (await ask(`Remove all ${importedShopCount} imported shop bills?`, { text: 'They are removed from Orders → Shop and revenue. Bills you made here are not affected.', yes: 'Remove all', danger: true })) onClearImportedShop(); }}
               >
                 <Trash2 size={13} /> Remove {importedShopCount} imported shop orders
               </button>

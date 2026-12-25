@@ -8,6 +8,7 @@ import { auditFindings, profitReport, type CostBasis } from '@/lib/profit';
 import { addMonths, dayLabel, localDate } from '@/lib/software-business';
 import { money, roundMoney } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
+import { ask } from '@/components/ui/ask';
 
 const field = 'mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900';
 const cell = 'px-3 py-2.5 text-right tabular-nums';
@@ -46,8 +47,7 @@ export function ProfitSection({ pos }: { pos: Pos }) {
     <section className="pos-section space-y-4">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><TrendingUp size={14} /> MONEY CHECK</div>
-          <h1>Profit &amp; Audit<span>.</span></h1>
+          <h1>Profit &amp; Audit</h1>
           <p>What you really earned after item cost, expenses and salary, and what needs checking.</p>
         </div>
       </div>
@@ -157,7 +157,7 @@ function Expenses({ pos, from, to, today, total, byCategory, save, remove }: {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 text-sm"><b className="text-slate-900">Expenses</b><b className="tabular-nums text-slate-900">{money(total)}</b></div>
         {byCategory.length > 1 && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-600">{byCategory.map(item => `${item.category} ${money(item.amount)}`).join(' · ')}</p>}
         {!list.length ? <p className="px-4 py-10 text-center text-sm text-slate-500">No expenses in these dates.</p> : (
-          <ul className="divide-y divide-slate-100">{list.map(item => <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2.5"><span><b className="block text-sm text-slate-900">{item.category}</b><span className="text-xs text-slate-500">{dayLabel(item.date)} · {item.method}{item.note ? ` · ${item.note}` : ''}</span></span><span className="flex items-center gap-2"><b className="text-sm tabular-nums text-slate-900">{money(item.amount)}</b><button type="button" aria-label={`Delete ${item.category} expense`} onClick={() => { if (window.confirm(`Delete ${item.category} ${money(item.amount)}?`)) remove(item.id); }} className="rounded-lg p-2 text-slate-400 hover:text-rose-600"><Trash2 size={15} /></button></span></li>)}</ul>
+          <ul className="divide-y divide-slate-100">{list.map(item => <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2.5"><span><b className="block text-sm text-slate-900">{item.category}</b><span className="text-xs text-slate-500">{dayLabel(item.date)} · {item.method}{item.note ? ` · ${item.note}` : ''}</span></span><span className="flex items-center gap-2"><b className="text-sm tabular-nums text-slate-900">{money(item.amount)}</b><button type="button" aria-label={`Delete ${item.category} expense`} onClick={async () => { if (await ask(`Delete ${item.category} ${money(item.amount)}?`, { text: 'It will no longer count as an expense.', yes: 'Delete expense', danger: true })) remove(item.id); }} className="rounded-lg p-2 text-slate-400 hover:text-rose-600"><Trash2 size={15} /></button></span></li>)}</ul>
         )}
       </div>
     </div>

@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { clearSavedLogin, loadSavedLogins, saveDeviceLogin } from '@/lib/saved-credentials';
 import { ToastProvider, useNotify } from '@/components/ui/toast-provider';
 import { Avatar, Btn, EmptyState, Field, inputCls, Pill, relativeTime, SidePanel, StatStrip } from '@/components/crm/crm-ui';
+import { ask } from '@/components/ui/ask';
 
 /* ------------------------------------------------------------------ */
 /* Admin session + API                                                 */
@@ -395,7 +396,7 @@ function MembersSection({ members, call, reload }: { members: any[]; call: Call;
 
   const removeMember = async (m: any) => {
     const warn = m.isPlatformAdmin ? '\n\nWarning: this user is marked Platform admin.' : '';
-    if (!window.confirm(`Delete member ${m.firstName} ${m.lastName} (${m.email})?\n\nThis permanently removes their sign-in account.${warn}`)) return;
+    if (!await ask(`Delete member ${m.firstName} ${m.lastName}?`, { text: `${m.email}\n\nThis permanently removes their sign-in account.${warn}`, yes: 'Delete member', danger: true })) return;
     setDeletingId(m.id);
     try {
       const res = await call<any>(`/users/${m.id}`, { method: 'DELETE' });
@@ -1105,11 +1106,11 @@ function SubscriptionsSection({ overview, call, reload }: { overview: any; call:
     } catch (e) { notify('error', 'Update failed', (e as Error).message); }
   };
   const toggle = async (tn: any) => {
-    if (!window.confirm(`${tn.isSuspended ? 'Reactivate' : 'Suspend'} ${tn.name}?`)) return;
+    if (!await ask(`${tn.isSuspended ? 'Reactivate' : 'Suspend'} ${tn.name}?`, { yes: tn.isSuspended ? 'Reactivate' : 'Suspend', danger: !tn.isSuspended })) return;
     try { const r = await call<any>(`/tenants/${tn.id}/toggle-status`, { method: 'POST' }); notify('success', r.message); await reload(); } catch (e) { notify('error', 'Couldn’t change status', (e as Error).message); }
   };
   const removeTenant = async (tn: any) => {
-    if (!window.confirm(`Permanently delete business "${tn.name}"?\n\nThis removes its subscription, products, customers, invoices, and Main Cloud records. This cannot be undone.`)) return;
+    if (!await ask(`Permanently delete “${tn.name}”?`, { text: 'This removes its subscription, products, customers, invoices, and Main Cloud records. This cannot be undone.', yes: 'Delete business', danger: true })) return;
     setDeletingTenantId(tn.id);
     try {
       const r = await call<any>(`/tenants/${tn.id}`, { method: 'DELETE' });
@@ -1232,7 +1233,7 @@ function VersionsSection({ releases, call, reload }: { releases: any[]; call: Ca
                     </div>
                     <div className="flex gap-1">
                       <Btn variant="ghost" className="h-8 px-2" onClick={async () => { try { await call(`/releases/${r.id}`, { method: 'PATCH', body: JSON.stringify({ isPublished: !r.isPublished }) }); await reload(); } catch (e) { notify('error', 'Update failed', (e as Error).message); } }}>{r.isPublished ? 'Unpublish' : 'Publish'}</Btn>
-                      <Btn variant="ghost" className="h-8 px-2 text-rose-600" aria-label="Delete version" onClick={async () => { if (!window.confirm(`Delete v${r.version}?`)) return; try { await call(`/releases/${r.id}`, { method: 'DELETE' }); await reload(); } catch (e) { notify('error', 'Delete failed', (e as Error).message); } }}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                      <Btn variant="ghost" className="h-8 px-2 text-rose-600" aria-label="Delete version" onClick={async () => { if (!await ask(`Delete version ${r.version}?`, { yes: 'Delete version', danger: true })) return; try { await call(`/releases/${r.id}`, { method: 'DELETE' }); await reload(); } catch (e) { notify('error', 'Delete failed', (e as Error).message); } }}><Trash2 className="h-3.5 w-3.5" /></Btn>
                     </div>
                   </li>
                 ))}</ul>

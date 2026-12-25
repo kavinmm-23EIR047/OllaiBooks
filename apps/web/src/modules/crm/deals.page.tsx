@@ -10,6 +10,7 @@ import { DealKanban } from '@/components/crm/crm-kanban';
 import { RecordTimeline } from '@/components/crm/crm-timeline';
 import { Avatar, Btn, EmptyState, Field, inputCls, inr, PageHeader, Pill, relativeTime, SidePanel, StatStrip, type PillTone } from '@/components/crm/crm-ui';
 import { CrmPipelineIllustration } from '@/components/illustrations/crm-illustrations';
+import { ask } from '@/components/ui/ask';
 
 const STAGE_TONE: Record<DealStage, PillTone> = { qualification: 'silver', needs: 'sky', proposal: 'blue', negotiation: 'indigo', won: 'green', lost: 'red' };
 
@@ -130,7 +131,7 @@ export function DealsPage() {
           searchText={(d) => [d.title, d.contactName, d.company, d.phone].join(' ')}
           onRowClick={(d) => setPanel({ mode: 'view', id: d.id })}
           filters={[{ key: 'stage', label: 'Stage', options: DEAL_STAGES.map((s) => ({ value: s.id, label: s.label })), match: (d, v) => d.stage === v }]}
-          bulkActions={(sel, clear) => <Btn variant="danger" className="h-8" onClick={() => { if (!window.confirm(`Delete ${sel.length} deal(s)?`)) return; sel.forEach((d) => crm.remove(d.id)); clear(); notify('info', 'Deals deleted'); }}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>}
+          bulkActions={(sel, clear) => <Btn variant="danger" className="h-8" onClick={async () => { if (!await ask(`Delete ${sel.length} deal${sel.length === 1 ? '' : 's'}?`, { yes: 'Delete', danger: true })) return; sel.forEach((d) => crm.remove(d.id)); clear(); notify('info', 'Deals deleted'); }}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>}
         />
       )}
 
@@ -142,7 +143,7 @@ export function DealsPage() {
         subtitle={current ? <span className="flex flex-wrap items-center gap-2"><Pill tone={STAGE_TONE[current.stage]}>{DEAL_STAGES.find((s) => s.id === current.stage)?.label}</Pill><b className="text-slate-800">{inr(current.amount)}</b> · updated {relativeTime(current.updatedAt)}</span> : 'Saved on this device instantly — syncs when online'}
         footer={(
           <>
-            {current && <Btn variant="danger" className="mr-auto" onClick={() => { if (window.confirm(`Delete ${current.title}?`)) { crm.remove(current.id); notify('info', 'Deal deleted'); close(); } }}><Trash2 className="h-4 w-4" /></Btn>}
+            {current && <Btn variant="danger" className="mr-auto" onClick={async () => { if (await ask(`Delete ${current.title}?`, { yes: 'Delete deal', danger: true })) { crm.remove(current.id); notify('info', 'Deal deleted'); close(); } }}><Trash2 className="h-4 w-4" /></Btn>}
             {current && current.stage !== 'won' && <Btn onClick={() => moveStage(current, 'won')}><Trophy className="h-4 w-4 text-emerald-600" /> Mark won</Btn>}
             {current?.stage === 'won' && <Btn onClick={() => router.push('/invoices')}><FileText className="h-4 w-4" /> Create invoice</Btn>}
             <Btn variant="primary" onClick={save}>{panel?.mode === 'create' ? 'Create deal' : 'Save changes'}</Btn>

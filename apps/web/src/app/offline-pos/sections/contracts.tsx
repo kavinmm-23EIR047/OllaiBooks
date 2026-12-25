@@ -1,10 +1,11 @@
-import { CalendarClock, Pencil, Plus, ReceiptText, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import * as React from 'react';
 import {
   BILLING_CYCLES, billedPeriods, dayLabel, localDate, monthlyValue, nextPeriod, type BillingCycle, type ServiceContract,
 } from '@/lib/software-business';
 import { GSTIN_PATTERN, money, roundMoney } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
+import { ask } from '@/components/ui/ask';
 
 const FIELD = 'mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900';
 const LABEL = 'text-xs font-bold text-slate-700';
@@ -50,8 +51,7 @@ export function ContractsSection({ pos }: { pos: Pos }) {
     <section className="pos-section space-y-4">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><CalendarClock size={14} /> REPEAT BILLING</div>
-          <h1>Subscriptions &amp; AMC<span>.</span></h1>
+          <h1>Subscriptions &amp; AMC</h1>
           <p>Product subscriptions and maintenance agreements, with the next invoice date for each client.</p>
         </div>
         <button type="button" className="pos-primary-action" onClick={() => setDraft({ kind: 'subscription', client: '', phone: '', gstin: '', title: '', amount: '', cycle: 'monthly', nextDue: today, status: 'active' })}><Plus size={16} /> Add agreement</button>
@@ -99,7 +99,7 @@ export function ContractsSection({ pos }: { pos: Pos }) {
               <div className="flex items-center gap-1">
                 {c.status === 'active' && <button type="button" className={isDue ? 'pos-primary-action' : 'pos-secondary-action'} onClick={() => billContract(c)}><ReceiptText size={14} /> Create invoice</button>}
                 <button type="button" aria-label={`Edit ${c.title}`} onClick={() => edit(row)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15} /></button>
-                <button type="button" aria-label={`Delete ${c.title}`} onClick={() => { if (window.confirm(`Delete the agreement “${c.title}” for ${c.client}? Its invoices are kept.`)) deleteContract(c.id); }} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>
+                <button type="button" aria-label={`Delete ${c.title}`} onClick={async () => { if (await ask(`Delete the agreement “${c.title}”?`, { text: `For ${c.client}. Its invoices are kept.`, yes: 'Delete agreement', danger: true })) deleteContract(c.id); }} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>
               </div>
             </div>
           );

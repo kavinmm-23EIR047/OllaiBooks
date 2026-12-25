@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronLeft, ChevronRight, Eye, Pin, PinOff, Plus, Receipt, Star, Trash2, Truck } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import { t, useLanguage } from '@/app/offline-pos/language';
 
 export type CalendarEventKind = 'important' | 'event' | 'festival' | 'supplier' | 'reminder';
 
@@ -35,8 +36,6 @@ const KIND_LABEL: Record<CalendarEventKind, string> = {
   reminder: 'Reminder',
 };
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
 function ymd(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
@@ -46,16 +45,11 @@ function dayOf(iso: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : ymd(new Date(iso));
 }
 
-export function BusinessCalendar({
-  events,
-  deliveries,
-  money,
-  onAdd,
-  onDelete,
-  onTogglePin,
-  onOpenDelivery,
-  onOpenBill,
-}: {
+const isPinned = (event: CalendarEvent) => Boolean(event.important || event.kind === 'important');
+const EMPTY_FORM = { title: '', time: '', kind: 'reminder' as CalendarEventKind, note: '', pinned: true };
+
+/** Month at the top, the chosen day under it, then what comes next. */
+export function BusinessCalendar({ events, deliveries, money, onAdd, onDelete, onTogglePin, onOpenDelivery, onOpenBill, onFormOpen }: {
   events: CalendarEvent[];
   deliveries: CalendarDelivery[];
   money: (n: number) => string;
@@ -64,43 +58,44 @@ export function BusinessCalendar({
   onTogglePin: (id: string) => void;
   onOpenDelivery?: (delivery: CalendarDelivery) => void;
   onOpenBill?: (delivery: CalendarDelivery) => void;
+  onFormOpen?: (open: boolean) => void;
 }) {
+  const locale = `${useLanguage()}-IN`;
   const today = ymd(new Date());
   const [month, setMonth] = React.useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [selected, setSelected] = React.useState(today);
-  const [form, setForm] = React.useState({ title: '', time: '', kind: 'important' as CalendarEventKind, note: '', pinned: true });
+  const [adding, setAdding] = React.useState(false);
+  const [form, setForm] = React.useState(EMPTY_FORM);
+  const openForm = (open: boolean) => { setAdding(open); onFormOpen?.(open); if (!open) setForm(EMPTY_FORM); };
 
   const eventsByDay = React.useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
-    for (const e of events) {
-      const key = dayOf(e.startsAt);
-      map.set(key, [...(map.get(key) || []), e]);
-    }
+    for (const e of events) map.set(dayOf(e.startsAt), [...(map.get(dayOf(e.startsAt)) || []), e]);
     return map;
   }, [events]);
-
   const deliveriesByDay = React.useMemo(() => {
     const map = new Map<string, CalendarDelivery[]>();
     for (const d of deliveries) map.set(d.date, [...(map.get(d.date) || []), d]);
     return map;
   }, [deliveries]);
 
-  // 6-week grid starting on Monday
+  // Whole weeks from Monday, only as many as the month needs.
   const cells = React.useMemo(() => {
-    const first = new Date(month);
-    const offset = (first.getDay() + 6) % 7;
-    const start = new Date(first.getFullYear(), first.getMonth(), 1 - offset);
-    return Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+    const offset = (month.getDay() + 6) % 7;
+    const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+    return Array.from({ length: Math.ceil((offset + days) / 7) * 7 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
   }, [month]);
 
-  const pinnedUpcoming = events
-    .filter((e) => (e.important || e.kind === 'important') && dayOf(e.startsAt) >= today)
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-    .slice(0, 8);
+  const next = React.useMemo(() => [
+    ...deliveries.filter(d => d.date > today).map(d => ({ key: `d:${d.id}`, day: d.date, title: d.title, tone: 'del' })),
+    ...events.filter(e => dayOf(e.startsAt) > today).map(e => ({ key: `e:${e.id}`, day: dayOf(e.startsAt), title: e.title, tone: isPinned(e) ? 'pin' : 'evt' })),
+  ].sort((a, b) => a.day.localeCompare(b.day)).slice(0, 5), [deliveries, events, today]);
 
   const dayEvents = (eventsByDay.get(selected) || []).slice().sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const dayDeliveries = deliveriesByDay.get(selected) || [];
-  const selectedLabel = new Date(`${selected}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const label = (day: string, options: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00`).toLocaleDateString(locale, options);
+  const goTo = (day: string) => { const d = new Date(`${day}T00:00:00`); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSelected(day); };
+  const turn = (by: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
   const add = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,127 +111,83 @@ export function BusinessCalendar({
       important: form.pinned || form.kind === 'important',
       allDay: !form.time,
     });
-    setForm({ title: '', time: '', kind: form.kind, note: '', pinned: form.pinned });
+    openForm(false);
   };
 
   return (
-    <div className="pos-cal">
-      <div className="pos-data-card pos-cal-month">
-        <div className="pos-cal-head">
-          <button type="button" className="pos-row-action" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft size={16} /></button>
-          <h2>{month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</h2>
-          <button type="button" className="pos-row-action" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight size={16} /></button>
-          <button type="button" className="pos-secondary-action ml-auto" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSelected(today); }}>Today</button>
-        </div>
-        <div className="pos-cal-legend">
-          <span><i className="pin" /> Pinned / important</span>
-          <span><i className="del" /> Deliveries</span>
-          <span><i className="evt" /> Events &amp; reminders</span>
-        </div>
-        <div className="pos-cal-grid" role="grid">
-          {WEEKDAYS.map((d) => <div key={d} className="pos-cal-wd">{d}</div>)}
-          {cells.map((date) => {
-            const key = ymd(date);
-            const dayE = eventsByDay.get(key) || [];
-            const dayD = deliveriesByDay.get(key) || [];
-            const pinned = dayE.filter((e) => e.important || e.kind === 'important');
-            const inMonth = date.getMonth() === month.getMonth();
-            return (
-              <button
-                key={key}
-                type="button"
-                role="gridcell"
-                aria-selected={key === selected}
-                aria-label={`${date.toDateString()}: ${dayD.length} deliveries, ${dayE.length} events`}
-                className={`pos-cal-day${inMonth ? '' : ' out'}${key === today ? ' today' : ''}${key === selected ? ' sel' : ''}${pinned.length ? ' pinned' : ''}`}
-                onClick={() => setSelected(key)}
-              >
-                <span className="num">{date.getDate()}</span>
-                <span className="chips">
-                  {pinned.slice(0, 1).map((e) => <em key={e.id} className="pin" title={e.title}>{e.title}</em>)}
-                  {dayD.length > 0 && <em className="del">{dayD.length} deliver{dayD.length === 1 ? 'y' : 'ies'}</em>}
-                  {dayE.length - pinned.slice(0, 1).length > 0 && <em className="evt">+{dayE.length - pinned.slice(0, 1).length}</em>}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+    <div className="db-card cal">
+      <header>
+        <h2>{month.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}</h2>
+        {(selected !== today || month.getMonth() !== new Date().getMonth()) && <button type="button" onClick={() => goTo(today)}>{t('Today')}</button>}
+        <button type="button" className="icon" aria-label="Previous month" onClick={() => turn(-1)}><ChevronLeft size={18} /></button>
+        <button type="button" className="icon" aria-label="Next month" onClick={() => turn(1)}><ChevronRight size={18} /></button>
+      </header>
+      <div className="cal-grid">
+        {cells.slice(0, 7).map(date => <span key={date.getDay()}>{date.toLocaleDateString(locale, { weekday: 'narrow' })}</span>)}
+        {cells.map(date => {
+          const key = ymd(date);
+          const list = eventsByDay.get(key) || [];
+          const due = deliveriesByDay.get(key)?.length || 0;
+          const pinned = list.some(isPinned);
+          return (
+            <button
+              key={key} type="button" aria-pressed={key === selected}
+              aria-label={`${date.toDateString()}: ${due} deliveries, ${list.length} events`}
+              className={`${date.getMonth() === month.getMonth() ? '' : 'out'}${key === today ? ' today' : ''}${key === selected ? ' sel' : ''}`}
+              onClick={() => { if (adding) openForm(false); setSelected(key); }}
+            >
+              {date.getDate()}
+              <i>{pinned && <em className="pin" />}{due > 0 && <em className="del" />}{list.some(e => !isPinned(e)) && <em className="evt" />}</i>
+            </button>
+          );
+        })}
       </div>
+      <p className="cal-key"><span><em className="del" />{t('Delivery')}</span><span><em className="pin" />{t('Important')}</span><span><em className="evt" />{t('Reminder')}</span></p>
 
-      <div className="pos-cal-side">
-        <div className="pos-data-card pos-cal-day-card">
-          <div className="pos-data-heading"><div><h2>{selected === today ? 'Today' : selectedLabel}</h2><span>{selected === today ? selectedLabel : `${dayDeliveries.length} deliveries · ${dayEvents.length} events`}</span></div></div>
-          <div className="space-y-3 p-4 pt-0 text-xs">
-            {dayDeliveries.length > 0 && (
-              <div className="space-y-1.5">
-                <b className="pos-cal-sub"><Truck size={13} /> Deliveries</b>
-                {dayDeliveries.map((d) => (
-                  <div key={d.id} className="pos-cal-delivery">
-                    <button type="button" className="pos-cal-item del w-full text-left" onClick={() => onOpenDelivery?.(d)} title="Open full order details">
-                      <div className="min-w-0">
-                        <b>{d.title}</b>
-                        <small>{[d.source === 'website' ? 'Website order' : 'Shop pre-order', d.itemCount ? `${d.itemCount} item${d.itemCount === 1 ? '' : 's'}` : '', d.total ? money(d.total) : ''].filter(Boolean).join(' · ')}</small>
-                        {d.subtitle && <small>{d.subtitle}</small>}
-                      </div>
-                      {d.balanceDue ? <span className="due">Due {money(d.balanceDue)}</span> : <span className="ok">Paid</span>}
-                    </button>
-                    <div className="pos-cal-delivery-actions">
-                      <button type="button" onClick={() => onOpenDelivery?.(d)}><Eye size={13} /> Order details</button>
-                      <button type="button" onClick={() => onOpenBill?.(d)}><Receipt size={13} /> Bill</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <b className="pos-cal-sub"><Star size={13} /> Events</b>
-              {dayEvents.length ? dayEvents.map((e) => {
-                const pinned = e.important || e.kind === 'important';
-                return (
-                  <div key={e.id} className={`pos-cal-item ${pinned ? 'pin' : 'evt'}`}>
-                    <div className="min-w-0">
-                      <b>{e.title}</b>
-                      <small>{e.allDay ? 'All day' : new Date(e.startsAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}{e.kind ? ` · ${KIND_LABEL[e.kind]}` : ''}{e.note ? ` · ${e.note}` : ''}</small>
-                    </div>
-                    <div className="flex flex-none gap-1">
-                      <button type="button" className="pos-row-action" title={pinned ? 'Unpin' : 'Pin as important'} aria-label={pinned ? `Unpin ${e.title}` : `Pin ${e.title}`} onClick={() => onTogglePin(e.id)}>{pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>
-                      <button type="button" className="pos-row-action" title="Delete" aria-label={`Delete ${e.title}`} onClick={() => onDelete(e.id)}><Trash2 size={14} /></button>
-                    </div>
-                  </div>
-                );
-              }) : <p className="text-slate-500">Nothing planned. Add an event below.</p>}
-            </div>
-
-            <form onSubmit={add} className="pos-cal-form">
-              <b className="pos-cal-sub"><Plus size={13} /> Add to {selected === today ? 'today' : new Date(`${selected}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</b>
-              <input required maxLength={100} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Diwali bulk order, supplier payment, wedding cake" />
-              <div className="grid grid-cols-2 gap-2">
-                <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CalendarEventKind })}>
-                  {(Object.keys(KIND_LABEL) as CalendarEventKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                </select>
-                <input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} aria-label="Time (optional)" />
-              </div>
-              <input maxLength={240} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Note (optional)" />
-              <label className="flex items-center gap-2 text-slate-700">
-                <input type="checkbox" checked={form.pinned || form.kind === 'important'} disabled={form.kind === 'important'} onChange={(e) => setForm({ ...form, pinned: e.target.checked })} />
-                <Pin size={13} /> Pin as important date
-              </label>
-              <button type="submit" className="pos-primary-action justify-center"><Plus size={14} /> Save to calendar</button>
-            </form>
-          </div>
-        </div>
-
-        <div className="pos-data-card">
-          <div className="pos-data-heading"><div><h2>Pinned dates</h2><span>Upcoming important days</span></div><Pin size={18} /></div>
-          <div className="space-y-1.5 p-4 pt-0 text-xs">
-            {pinnedUpcoming.length ? pinnedUpcoming.map((e) => (
-              <button key={e.id} type="button" className="pos-cal-item pin w-full text-left" onClick={() => { const d = new Date(e.startsAt); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSelected(dayOf(e.startsAt)); }}>
-                <div className="min-w-0"><b>{e.title}</b><small>{new Date(e.startsAt).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}{e.note ? ` · ${e.note}` : ''}</small></div>
-              </button>
-            )) : <p className="text-slate-500">No pinned dates yet. Pin festivals, bulk orders and payment due dates so you never miss them.</p>}
-          </div>
-        </div>
+      <div className="cal-day">
+        <h3>{selected === today ? `${t('Today')}, ` : ''}{label(selected, { weekday: selected === today ? undefined : 'short', day: 'numeric', month: 'long' })}</h3>
+        <button type="button" className={adding ? 'pos-secondary-action' : 'pos-primary-action'} aria-expanded={adding} onClick={() => openForm(!adding)}>{adding ? <><X size={14} /> {t('Cancel')}</> : <><Plus size={14} /> {t('Add reminder')}</>}</button>
       </div>
+      {adding && (
+        <form onSubmit={add} className="cal-form">
+          <label>{t('What is it?')}<input required autoFocus maxLength={100} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Wedding cake for Priya" /></label>
+          <div>
+            <label>{t('Type')}<select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as CalendarEventKind })}>{(Object.keys(KIND_LABEL) as CalendarEventKind[]).map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
+            <label>{t('Time')}<input type="time" value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} /></label>
+          </div>
+          <label>{t('Note')}<input maxLength={240} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
+          <label className="check"><input type="checkbox" checked={form.pinned || form.kind === 'important'} disabled={form.kind === 'important'} onChange={e => setForm({ ...form, pinned: e.target.checked })} /> {t('Mark as important')}</label>
+          <button type="submit" className="pos-primary-action">{t('Save')}</button>
+        </form>
+      )}
+      <ul className="cal-list">
+        {dayDeliveries.map(d => (
+          <li key={d.id} className="del">
+            <span><b>{d.title}</b><small>{[d.source === 'website' ? 'Website order' : 'Shop pre-order', d.itemCount ? `${d.itemCount} item${d.itemCount === 1 ? '' : 's'}` : '', d.total ? money(d.total) : ''].filter(Boolean).join(' · ')}</small>{d.subtitle && <small>{d.subtitle}</small>}</span>
+            <mark className={d.balanceDue ? 'due' : ''}>{d.balanceDue ? `Due ${money(d.balanceDue)}` : 'Paid'}</mark>
+            <div><button type="button" onClick={() => onOpenDelivery?.(d)}>Order details</button><button type="button" onClick={() => onOpenBill?.(d)}>{t('View bill')}</button></div>
+          </li>
+        ))}
+        {dayEvents.map(e => (
+          <li key={e.id} className={isPinned(e) ? 'pin' : 'evt'}>
+            <span><b>{e.title}</b><small>{[e.allDay ? '' : new Date(e.startsAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }), e.kind && e.kind !== 'reminder' ? KIND_LABEL[e.kind] : '', e.note].filter(Boolean).join(' · ') || 'All day'}</small></span>
+            <button type="button" className="icon" title={isPinned(e) ? 'Not important' : 'Mark as important'} aria-label={isPinned(e) ? `Unpin ${e.title}` : `Pin ${e.title}`} onClick={() => onTogglePin(e.id)}>{isPinned(e) ? <PinOff size={15} /> : <Pin size={15} />}</button>
+            <button type="button" className="icon" title="Delete" aria-label={`Delete ${e.title}`} onClick={() => onDelete(e.id)}><Trash2 size={15} /></button>
+          </li>
+        ))}
+        {!dayDeliveries.length && !dayEvents.length && !adding && <li className="none">{t('Nothing planned for this day.')}</li>}
+      </ul>
+
+      {next.length > 0 && (
+        <>
+          <h3 className="cal-next">{t('Coming up')}</h3>
+          <ul className="cal-soon">
+            {next.map(item => (
+              <li key={item.key}><button type="button" onClick={() => goTo(item.day)}><em className={item.tone} /><span>{item.title}</span><small>{label(item.day, { day: 'numeric', month: 'short' })}</small></button></li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

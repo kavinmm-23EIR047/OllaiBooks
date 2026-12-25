@@ -1,0 +1,57 @@
+/* Toasts and question boxes, shared by billing, the dashboard and the admin console. */
+
+/* ---- Toasts: top centre, so they never cover the pay buttons ---- */
+.ob-toast-stack { position: fixed; z-index: 90; inset: 10px 0 auto; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+.ob-toast {
+  --ob-accent: var(--brand-blue, #2563eb); --ob-soft: var(--brand-blue-soft, #eff6ff);
+  position: relative; display: flex; align-items: center; gap: 11px; width: min(420px, calc(100vw - 24px)); padding: 11px 10px 12px 12px;
+  border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; color: #0f172a; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  overflow: hidden; pointer-events: auto; animation: ob-toast-in 0.2s ease-out;
+}
+.ob-toast-leave { animation: ob-toast-out 0.18s ease-in forwards; }
+.ob-toast-success { --ob-accent: #15803d; --ob-soft: #dcfce7; }
+.ob-toast-error { --ob-accent: #be123c; --ob-soft: #ffe4e6; }
+.ob-toast-warning { --ob-accent: #b45309; --ob-soft: #fef3c7; }
+.ob-toast-offline { --ob-accent: #c2410c; --ob-soft: #ffedd5; }
+.ob-toast-sync { --ob-accent: #4f46e5; --ob-soft: #e0e7ff; }
+.ob-toast-sync .ob-toast-icon svg { animation: ob-toast-spin 1s linear infinite; }
+.ob-toast-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--ob-soft); color: var(--ob-accent); }
+.ob-toast-body { flex: 1; min-width: 0; }
+.ob-toast-body b { display: block; font-size: 14px; font-weight: 550; line-height: 19px; }
+.ob-toast-body p { margin: 1px 0 0; color: #475569; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.ob-toast-action { flex: none; min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--ob-accent); color: #fff; font-size: 13px; font-weight: 550; cursor: pointer; }
+.ob-toast-close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: #64748b; cursor: pointer; }
+.ob-toast-close:hover { background: #f1f5f9; color: #334155; }
+.ob-toast-progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--ob-accent); opacity: 0.45; transform-origin: left; animation: ob-toast-progress linear forwards; }
+@keyframes ob-toast-in { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes ob-toast-out { to { opacity: 0; transform: translateY(-12px); } }
+@keyframes ob-toast-progress { to { transform: scaleX(0); } }
+@keyframes ob-toast-spin { to { transform: rotate(360deg); } }
+
+/* ---- Question box ---- */
+.ob-ask { position: fixed; z-index: 95; inset: 0; width: min(420px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px); margin: auto; padding: 20px; border: 0; border-radius: 14px; background: #fff; color: var(--ink, #0f172a); box-shadow: 0 20px 60px rgba(15, 23, 42, 0.3); overflow-y: auto; animation: ob-ask-in 0.14s ease-out; }
+.ob-ask::backdrop { background: rgba(15, 23, 42, 0.5); }
+.ob-ask-head { display: flex; align-items: center; gap: 12px; }
+.ob-ask-head > span { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: var(--brand-blue-soft, #eff6ff); color: var(--brand-blue, #2563eb); }
+.ob-ask.danger .ob-ask-head > span { background: #ffe4e6; color: #be123c; }
+.ob-ask h2 { min-width: 0; margin: 0; font-size: 17px; font-weight: 600; line-height: 23px; overflow-wrap: anywhere; }
+.ob-ask p { margin: 12px 0 0; color: #475569; font-size: 14px; line-height: 21px; white-space: pre-line; }
+.ob-ask label { display: block; margin-top: 14px; font-size: 13px; }
+.ob-ask input { display: block; width: 100%; height: 44px; margin-top: 5px; padding: 0 12px; border: 1px solid #94a3b8; border-radius: 9px; background: #fff; color: inherit; font-size: 16px; }
+.ob-ask input:focus-visible { border-color: var(--brand-blue, #2563eb); outline: 2px solid var(--brand-blue-border, #bfdbfe); }
+.ob-ask-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ob-ask-chips button { min-height: 34px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 17px; background: #fff; color: inherit; font-size: 13px; }
+.ob-ask-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.ob-ask-foot button { min-height: 44px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: inherit; font-size: 14px; font-weight: 550; }
+.ob-ask-foot button:hover { background: #f8fafc; }
+.ob-ask-foot .yes { border-color: transparent; background: var(--brand-blue, #2563eb); color: #fff; }
+.ob-ask-foot .yes:hover { background: var(--brand-blue-hover, #1d4ed8); }
+.ob-ask.danger .yes { background: #be123c; }
+.ob-ask.danger .yes:hover { background: #9f1239; }
+.ob-ask-foot .yes:disabled { opacity: 0.5; }
+.ob-ask button:focus-visible { outline: 3px solid var(--brand-blue-border, #93c5fd); outline-offset: 2px; }
+@keyframes ob-ask-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .ob-toast, .ob-toast-leave, .ob-ask { animation: none; }
+  .ob-toast-progress { display: none; }
+}

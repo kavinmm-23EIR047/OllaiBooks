@@ -127,6 +127,8 @@ export interface Sale {
 
 export interface HeldOrder {
   id: string;
+  /** Counter number, 1, 2, 3… Never shared by two bills on hold. Older saved bills get one when they load. */
+  no?: number;
   label: string;
   createdAt: string;
   orderType: string;
@@ -144,6 +146,23 @@ export interface HeldOrder {
   discount: number;
   discountMode?: 'flat' | 'percent';
   websiteOrderId?: string;
+}
+
+/** Every held bill gets its own number and the list is in number order. Numbers already given out do not change. */
+export function numberHeldOrders(list: HeldOrder[]): HeldOrder[] {
+  const byAge = [...list].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const taken = new Set<number>();
+  const keeps = new Set(byAge.filter(order => {
+    if (!order.no || taken.has(order.no)) return false;
+    taken.add(order.no);
+    return true;
+  }));
+  let last = Math.max(0, ...Array.from(taken));
+  return byAge.map(order => {
+    if (keeps.has(order)) return order;
+    last += 1;
+    return { ...order, no: last, label: order.label.replace(/#\d+$/, `#${last}`) };
+  }).sort((a, b) => a.no! - b.no!);
 }
 
 export interface SalaryPayment {
@@ -226,6 +245,8 @@ export interface Shop {
   cloudStorage?: 'local' | 'cloud';
   /** 'auto': compressed copy syncs automatically whenever online. 'manual': device only until "Sync now". */
   cloudSync?: 'auto' | 'manual';
+  /** Ask for the customer's name and mobile on every bill. Off: a counter bill can be saved without them. */
+  requireCustomer?: boolean;
   /** Bill number format; restarts at 1 every 1 April. Default INV/{FY}/{N}. */
   billSeries?: BillSeries;
   /** Automatic WhatsApp bills and reminders. */
@@ -314,38 +335,57 @@ export function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** The colour, darkened or lightened only as far as needed to read easily on every given background (WCAG 4.5:1). */
+export function readableOn(color: string, ...backgrounds: string[]): string {
+  const ratio = (a: string, b: string) => {
+    const [x, y] = [luminance(a), luminance(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const target = luminance(backgrounds[0]) < 0.18 ? '#ffffff' : '#000000';
+  for (let step = 0; step < 20; step += 1) {
+    const next = mixHex(color, target, step / 20);
+    if (backgrounds.every(background => ratio(next, background) >= 4.6)) return next;
+  }
+  return target;
+}
+
 export function buildAppThemeVars(theme?: { accent?: string; sidebar?: string }): React.CSSProperties {
   const accent = safeHex(theme?.accent || '', BRAND_ACCENT);
   const sidebar = safeHex(theme?.sidebar || '', BRAND_SIDEBAR);
-  const darkSidebar = luminance(sidebar) < 0.35;
-  // Keep the accent readable on white buttons/text: darken very light picks.
-  const accentInk = luminance(accent) > 0.45 ? mixHex(accent, '#000000', 0.35) : accent;
+  // White text reads better than black below this lightness.
+  const darkSidebar = luminance(sidebar) < 0.18;
+  // White text on the accent, and accent text on white, must both be easy to read.
+  const accentInk = readableOn(accent, '#ffffff');
   // Page background is a soft tint of the theme so sidebar and page match:
   // a light sidebar colour tints the page; with a dark sidebar the accent does.
   const isDefaultSidebar = sidebar.toLowerCase() === BRAND_SIDEBAR;
   const tintSource = darkSidebar || isDefaultSidebar ? accentInk : sidebar;
-  const page = isDefaultSidebar ? mixHex(BRAND_SURFACE, accentInk, 0.03) : mixHex(tintSource, '#ffffff', darkSidebar ? 0.94 : 0.62);
+  const page = isDefaultSidebar ? '#f5f6f8' : mixHex(tintSource, '#ffffff', darkSidebar ? 0.94 : 0.62);
   // Text is a deep shade of the accent instead of plain slate, so the whole
   // page reads as one palette while staying high-contrast on white.
   const ink = mixHex(accentInk, '#0b1220', 0.82);
   const muted = mixHex(accentInk, '#475569', 0.80);
+  const soft = mixHex(accentInk, '#ffffff', 0.90);
+  const sidebarHover = darkSidebar ? mixHex(sidebar, '#ffffff', 0.10) : mixHex(sidebar, '#ffffff', 0.55);
+  const sidebarCard = darkSidebar ? mixHex(sidebar, '#ffffff', 0.08) : mixHex(sidebar, '#ffffff', 0.7);
+  const onSidebar = (color: string) => readableOn(color, sidebar, sidebarHover, sidebarCard);
   return {
     '--brand-blue': accentInk,
-    '--brand-blue-hover': mixHex(accentInk, '#000000', 0.18),
-    '--brand-blue-soft': mixHex(accentInk, '#ffffff', 0.90),
+    '--brand-blue-hover': readableOn(mixHex(accentInk, '#000000', 0.18), soft),
+    '--brand-blue-soft': soft,
     '--brand-blue-border': mixHex(accentInk, '#ffffff', 0.70),
     '--silver': page,
     '--silver-soft': mixHex(page, '#ffffff', 0.55),
-    '--line': mixHex(page, '#64748b', 0.28),
-    '--line-soft': mixHex(page, '#94a3b8', 0.22),
+    '--line': mixHex(page, '#64748b', 0.18),
+    '--line-soft': mixHex(page, '#94a3b8', 0.15),
     '--ink': ink,
-    '--muted': muted,
+    '--muted': readableOn(muted, '#ffffff', page, soft),
     '--sidebar-bg': sidebar,
-    '--sidebar-ink': darkSidebar ? '#f8fafc' : mixHex(sidebar, '#0b1220', 0.9),
-    '--sidebar-muted': darkSidebar ? mixHex(sidebar, '#ffffff', 0.72) : mixHex(sidebar, '#1e293b', 0.78),
-    '--sidebar-faint': darkSidebar ? mixHex(sidebar, '#ffffff', 0.5) : mixHex(sidebar, '#475569', 0.7),
-    '--sidebar-hover': darkSidebar ? mixHex(sidebar, '#ffffff', 0.10) : mixHex(sidebar, '#ffffff', 0.55),
-    '--sidebar-card': darkSidebar ? mixHex(sidebar, '#ffffff', 0.08) : mixHex(sidebar, '#ffffff', 0.7),
+    '--sidebar-ink': onSidebar(darkSidebar ? '#f8fafc' : mixHex(sidebar, '#0b1220', 0.9)),
+    '--sidebar-muted': onSidebar(darkSidebar ? mixHex(sidebar, '#ffffff', 0.78) : mixHex(sidebar, '#1e293b', 0.78)),
+    '--sidebar-faint': onSidebar(darkSidebar ? mixHex(sidebar, '#ffffff', 0.6) : mixHex(sidebar, '#475569', 0.7)),
+    '--sidebar-hover': sidebarHover,
+    '--sidebar-card': sidebarCard,
     '--sidebar-line': darkSidebar ? mixHex(sidebar, '#ffffff', 0.16) : mixHex(sidebar, '#0f172a', 0.12),
     // Active item: solid main colour with white text — clearly visible on any sidebar.
     '--sidebar-active-bg': accentInk,
@@ -384,6 +424,18 @@ export function blockNonIntKeyDown(event: React.KeyboardEvent<HTMLInputElement>)
   if (event.key.length === 1 && !/^\d$/.test(event.key)) {
     event.preventDefault();
   }
+}
+
+/** Name and state of the last customer billed with this mobile number. */
+export function findCustomerByPhone(sales: Sale[], phone: string): { name: string; state: string } | undefined {
+  const digits = phone.replace(/\D/g, '').slice(-10);
+  if (digits.length < 10) return undefined;
+  for (const sale of sales) {
+    if (!sale.phone || !String(sale.phone).replace(/\D/g, '').endsWith(digits)) continue;
+    const name = customerLabel(sale.customer).trim();
+    if (name && !/^walk-?in/i.test(name)) return { name, state: sale.placeOfSupply || '' };
+  }
+  return undefined;
 }
 
 export function customerLabel(value: unknown): string {

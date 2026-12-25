@@ -1,0 +1,128 @@
+/* Dashboard and calendar */
+.db { display: grid; gap: 14px; padding-top: 14px; }
+.db :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.db-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.db-period { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.db-period button { height: 34px; padding: 0 13px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 14px; }
+.db-period button:hover { background: var(--silver); }
+.db-period button.active { background: var(--brand-blue); color: #fff; font-weight: 550; }
+
+.db-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.db-cards > * { min-width: 0; display: grid; gap: 2px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); text-align: left; }
+.db-cards > button:hover { border-color: var(--brand-blue-border); }
+.db-cards span { color: var(--muted); font-size: 14px; line-height: 20px; }
+.db-cards b { overflow: hidden; font-size: 24px; font-weight: 600; line-height: 31px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.db-cards small { font-size: 13px; line-height: 18px; }
+.db-cards .main { border-color: transparent; background: var(--brand-blue); }
+.pos-app .db-cards .main * { color: #fff; }
+.db-cards .warn { border-color: #f3d9a4; background: #fffaf0; }
+.db-cards .warn b { color: #92400e; }
+
+.db-grid { display: grid; grid-template-columns: minmax(0, 1fr) 356px; align-items: start; gap: 14px; }
+.db-main { min-width: 0; display: grid; gap: 14px; }
+.db-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; gap: 14px; }
+.db-side { scroll-margin-top: 12px; }
+.db-card { min-width: 0; padding: 4px 16px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.db-card > header { display: flex; align-items: center; gap: 6px; min-height: 46px; }
+.db-card h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 550; }
+.db-card > header b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.db-card > header button { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--brand-blue-hover); font-size: 13px; }
+.db-card > header button:hover { background: var(--brand-blue-soft); }
+.db-card > header .icon { width: 32px; justify-content: center; padding: 0; color: var(--ink); }
+.db-empty { margin: 0; padding: 14px 0 12px; color: var(--muted); font-size: 14px; }
+
+.db-pay li { display: grid; grid-template-columns: 18px minmax(64px, auto) minmax(40px, 1fr) minmax(84px, auto); align-items: center; gap: 10px; height: 38px; font-size: 14px; }
+.db-pay svg { color: var(--brand-blue-hover); }
+.db-pay i { height: 8px; border-radius: 4px; background: var(--silver); overflow: hidden; }
+.db-pay em { display: block; height: 100%; border-radius: 4px; background: var(--brand-blue); }
+.db-pay b { text-align: right; font-variant-numeric: tabular-nums; }
+.db-list li { display: flex; align-items: center; gap: 11px; min-height: 52px; border-top: 1px solid var(--line-soft); }
+.db-list i { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--brand-blue-soft); color: var(--brand-blue-hover); font-size: 13px; font-style: normal; }
+.db-list span { flex: 1; min-width: 0; }
+.db-list :is(b, small) { display: block; overflow: hidden; font-size: 14px; line-height: 19px; text-overflow: ellipsis; white-space: nowrap; }
+.db-list small { font-size: 13px; line-height: 17px; }
+.db-list strong { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+.db-low { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 20px; }
+.db-low li { display: flex; align-items: center; gap: 9px; height: 38px; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.db-low svg { flex: none; color: #b45309; }
+.db-low span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-low b { color: #92400e; }
+
+.db-backup { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.db-backup > div { display: flex; align-items: center; gap: 11px; padding: 10px 12px 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.db-backup svg { flex: none; color: var(--muted); }
+.db-backup .ok { color: #15803d; }
+.db-backup .warn { border-color: #f3d9a4; background: #fffaf0; }
+.db-backup .warn svg { color: #b45309; }
+.db-backup span { flex: 1; min-width: 0; font-size: 14px; }
+.db-backup :is(b, small) { display: block; }
+.db-backup small { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.db-backup button { flex: none; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 13px; }
+.db-backup button:hover { background: var(--brand-blue-soft); }
+
+/* Calendar */
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-grid > span { padding: 4px 0; color: var(--muted); font-size: 12px; text-align: center; }
+.cal-grid button { position: relative; height: 40px; padding: 0 0 8px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.cal-grid button:not(.sel):hover { background: var(--silver); }
+.cal-grid .out { color: #64748b; }
+.cal-grid .today { border-color: var(--brand-blue); color: var(--brand-blue-hover); font-weight: 550; }
+.cal-grid .sel { background: var(--brand-blue); color: #fff; font-weight: 550; }
+.cal-grid .sel:hover { background: var(--brand-blue-hover); }
+.cal-grid button i { position: absolute; inset: auto 0 6px; display: flex; justify-content: center; gap: 3px; }
+.cal em { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 3px; }
+.cal em.del { background: #2563eb; }
+.cal em.pin { background: #e11d48; }
+.cal em.evt { background: #64748b; }
+.cal .sel em { box-shadow: 0 0 0 1px #fff; }
+.cal-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.cal-key span { display: inline-flex; align-items: center; gap: 5px; }
+.cal-day { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.cal h3 { margin: 0; font-size: 15px; font-weight: 550; }
+.cal-day button { flex: none; height: 34px; padding: 0 11px; font-size: 13px; }
+.cal-form { display: grid; gap: 9px; margin-top: 10px; padding: 12px; border-radius: 10px; background: var(--silver-soft); }
+.cal-form > div { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.cal-form label { min-width: 0; color: var(--ink); font-size: 13px; }
+.cal-form label:not(.check) :is(input, select) { display: block; width: 100%; height: 38px; margin-top: 3px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; }
+.cal-form .check { display: flex; align-items: center; gap: 8px; }
+.cal-form .check input { width: 17px; height: 17px; accent-color: var(--brand-blue); }
+.cal-form > button { justify-content: center; }
+.cal-list { display: grid; gap: 7px; margin-top: 10px !important; }
+.cal-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid #64748b; border-radius: 9px; }
+.cal-list .del { border-left-color: #2563eb; }
+.cal-list .pin { border-left-color: #e11d48; }
+.cal-list li > span { flex: 1; min-width: 0; }
+.cal-list :is(b, small) { display: block; font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }
+.cal-list small { font-size: 13px; line-height: 17px; }
+.cal-list mark { padding: 2px 8px; border-radius: 9px; background: #dcfce7; color: #166534; font-size: 12px; }
+.cal-list mark.due { background: #fef3c7; color: #92400e; }
+.cal-list li > div { flex: 1 0 100%; display: flex; gap: 14px; }
+.cal-list li > div button { padding: 3px 0; border: 0; background: none; color: var(--brand-blue-hover); font-size: 13px; text-decoration: underline; }
+.cal-list .icon { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); }
+.cal-list .icon:hover { background: var(--silver); color: var(--ink); }
+.cal-list .none { padding: 4px 0; border: 0; color: var(--muted); font-size: 14px; }
+.cal .cal-next { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.cal-soon button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 14px; text-align: left; }
+.cal-soon button:hover span { text-decoration: underline; }
+.cal-soon span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-soon small { flex: none; font-size: 13px; }
+
+@media (max-width: 1240px) { .db-grid { grid-template-columns: minmax(0, 1fr) 320px; } }
+/* One column: the calendar comes right after the payments. */
+@media (max-width: 1100px) {
+  .db-grid { grid-template-columns: minmax(0, 1fr); }
+  .db-main { display: contents; }
+  .db-side { order: 1; }
+  .db-main > :not(:first-child) { order: 2; }
+}
+@media (max-width: 640px) {
+  .db-period { flex: 1 1 100%; display: grid; grid-template-columns: repeat(4, auto); }
+  .db-period button { padding: 0 6px; font-size: 13px; }
+  .db-head > .pos-secondary-action { flex: 1; justify-content: center; }
+  .db-cards { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .db-cards > * { padding: 11px 13px; }
+  .db-cards .main { grid-column: 1 / -1; }
+  .db-cards b { font-size: 20px; line-height: 27px; }
+  .db-two { grid-template-columns: minmax(0, 1fr); }
+  .cal-grid button { height: 44px; }
+}

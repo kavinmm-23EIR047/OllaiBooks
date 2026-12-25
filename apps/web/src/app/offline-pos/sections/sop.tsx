@@ -1,9 +1,10 @@
-import { ClipboardCheck, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import * as React from 'react';
 import { sopTemplates, type SopFrequency } from '@/lib/business-domains';
 import { live, sopStatus, type SopChecklist } from '@/lib/business-books';
 import { dayLabel, localDate } from '@/lib/software-business';
 import type { Pos } from '../use-offline-pos';
+import { ask } from '@/components/ui/ask';
 
 const FREQUENCY: Record<SopFrequency, string> = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
 const field = 'mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900';
@@ -37,8 +38,7 @@ export function SopSection({ pos }: { pos: Pos }) {
     <section className="pos-section space-y-4">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><ClipboardCheck size={14} /> DAILY WORK</div>
-          <h1>SOP Checklists<span>.</span></h1>
+          <h1>SOP Checklists</h1>
           <p>{rows.length ? `${finished} of ${rows.length} checklists finished for now.` : 'Standard steps your staff follow every day, week and month.'}</p>
         </div>
         <button type="button" className="pos-primary-action" onClick={() => setForm({ title: '', area: '', frequency: 'daily', steps: '' })}><Plus size={15} /> New checklist</button>
@@ -77,7 +77,7 @@ export function SopSection({ pos }: { pos: Pos }) {
                   <div className="flex items-center">
                     <span className={`mr-1 text-xs font-bold tabular-nums ${complete ? 'text-emerald-700' : 'text-slate-600'}`}>{done}/{sop.steps.length}</span>
                     <button type="button" title="Edit checklist" aria-label={`Edit ${sop.title}`} onClick={() => edit(sop)} className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700"><Pencil size={14} /></button>
-                    <button type="button" title="Delete checklist" aria-label={`Delete ${sop.title}`} onClick={() => { if (window.confirm(`Delete the checklist “${sop.title}”?`)) bookActions.deleteSop(sop.id); }} className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600"><Trash2 size={14} /></button>
+                    <button type="button" title="Delete checklist" aria-label={`Delete ${sop.title}`} onClick={async () => { if (await ask(`Delete the checklist “${sop.title}”?`, { yes: 'Delete checklist', danger: true })) bookActions.deleteSop(sop.id); }} className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600"><Trash2 size={14} /></button>
                   </div>
                 </div>
                 <ul className="mt-2 space-y-0.5">

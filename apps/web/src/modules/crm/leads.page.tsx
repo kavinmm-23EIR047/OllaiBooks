@@ -9,6 +9,7 @@ import { CrmListView, type ListColumn } from '@/components/crm/crm-list-view';
 import { RecordTimeline } from '@/components/crm/crm-timeline';
 import { Avatar, Btn, EmptyState, Field, inputCls, inr, PageHeader, Pill, relativeTime, SidePanel, StatStrip, type PillTone } from '@/components/crm/crm-ui';
 import { CrmLeadsIllustration } from '@/components/illustrations/crm-illustrations';
+import { ask } from '@/components/ui/ask';
 
 const STATUS_TONE: Record<LeadStatus, PillTone> = { new: 'blue', contacted: 'sky', qualified: 'indigo', unqualified: 'silver', converted: 'green' };
 const RATING_TONE = { hot: 'red', warm: 'amber', cold: 'silver' } as const;
@@ -153,7 +154,7 @@ export function LeadsPage() {
               <option value="">Change status…</option>
               {LEAD_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
-            <Btn variant="danger" className="h-8" onClick={() => { if (!window.confirm(`Delete ${sel.length} lead(s)?`)) return; sel.forEach((l) => crm.remove(l.id)); notify('info', `${sel.length} lead${sel.length === 1 ? '' : 's'} deleted`); clear(); }}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
+            <Btn variant="danger" className="h-8" onClick={async () => { if (!await ask(`Delete ${sel.length} lead${sel.length === 1 ? '' : 's'}?`, { yes: 'Delete', danger: true })) return; sel.forEach((l) => crm.remove(l.id)); notify('info', `${sel.length} lead${sel.length === 1 ? '' : 's'} deleted`); clear(); }}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
           </>
         )}
         emptyState={(
@@ -174,7 +175,7 @@ export function LeadsPage() {
         subtitle={current ? <span className="flex flex-wrap items-center gap-2"><Pill tone={STATUS_TONE[current.status]}>{LEAD_STATUSES.find((s) => s.id === current.status)?.label}</Pill>{current.source} · added {relativeTime(current.createdAt)}</span> : 'Saved on this device instantly — syncs when online'}
         footer={(
           <>
-            {current && <Btn variant="danger" className="mr-auto" onClick={() => { if (window.confirm(`Delete ${current.name}?`)) { crm.remove(current.id); notify('info', 'Lead deleted'); close(); } }}><Trash2 className="h-4 w-4" /></Btn>}
+            {current && <Btn variant="danger" className="mr-auto" onClick={async () => { if (await ask(`Delete ${current.name}?`, { yes: 'Delete lead', danger: true })) { crm.remove(current.id); notify('info', 'Lead deleted'); close(); } }}><Trash2 className="h-4 w-4" /></Btn>}
             {current && current.status !== 'converted' && <Btn onClick={() => convert(current)}><ArrowRightLeft className="h-4 w-4" /> Convert to deal</Btn>}
             {current?.convertedDealId && <Btn onClick={() => router.push(`/deals?open=${current.convertedDealId}`)}>View deal</Btn>}
             <Btn variant="primary" onClick={save}>{panel?.mode === 'create' ? 'Save lead' : 'Save changes'}</Btn>

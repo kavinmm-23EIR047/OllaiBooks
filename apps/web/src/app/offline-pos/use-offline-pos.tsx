@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Activity, ArrowDownToLine, CircleHelp, FileSpreadsheet, Package, Settings2, ShoppingBag,
-  ShoppingCart, X, CheckCircle2, AlertCircle, RefreshCw, Boxes, Receipt, ShieldCheck, Database,
-  Plug, HandCoins, Users, CalendarClock, MessageCircle, TrendingUp, ClipboardCheck,
+  AlertCircle, ArrowDownToLine, BarChart3, Building2, CalendarClock, CheckCircle2, ClipboardList, Database,
+  FilePlus2, LayoutDashboard, LifeBuoy, ListChecks, MessageCircle, Package, Plug, RefreshCw, Settings,
+  ShieldCheck, TrendingUp, Truck, Users, Warehouse, X,
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { capitalizeFirst } from '@/lib/text-case';
@@ -50,7 +50,7 @@ import { collectsGst, detectGstState, isInterstateGst, withIncludedGst } from '@
 import { appendAudit, type AuditEntry, type AuditAction } from '@/lib/audit-trail';
 import { useToasts } from '@/components/ui/pos-toast';
 import {
-  getDesktopBridge, isAndroidApp, saveMobileDocumentFile, listMobileDocumentFiles, safeSegment,
+  getDesktopBridge, updateRestart, isAndroidApp, saveMobileDocumentFile, listMobileDocumentFiles, safeSegment,
   type DesktopPaths, type CloudDbStatus, type MobileSavedFile,
 } from '@/lib/native-app';
 import { webCloudDb } from '@/lib/web-cloud-db';
@@ -67,18 +67,22 @@ import { sendKey } from '@/lib/whatsapp-automation';
 import { useCurrentAppVersion } from '@/lib/app-version';
 import { fetchFreshNativeDownloads } from '@/lib/native-download-client';
 import {
-  useKeyboardShortcuts, lineKeyOf, splitRemaining, describePayments,
+  lineKeyOf, splitRemaining, describePayments,
   playNewOrderChime, optionRowsFrom, optionsFromRows, choiceDraftsFrom, choicesFromDrafts,
   choiceDraftProblems, formatChoiceGroup, type ChoiceDraft, type ConfiguredItem, type ItemOption,
   type OptionRow, type PaymentPart, type RunningTable,
 } from './restaurant-tools';
+import { useBillingKeys, focusBillSearch } from './use-billing-keys';
+import { useLazy, useMemoWhile } from './stable';
 import {
-  type Product, type LineItem, type Sale, type HeldOrder, type PendingWebsiteUpdate, type SalaryPayment,
+  numberHeldOrders, type Product, type LineItem, type Sale, type HeldOrder, type PendingWebsiteUpdate, type SalaryPayment,
   type PosReminder, type Shop, STORAGE_CONSENT_KEY, LEGACY_STORAGE_CONSENT_KEY,
   moveLegacyPurchaseProducts, canWriteDeviceFiles, safeHex, mixHex, BRAND_ACCENT, luminance,
   GSTIN_PATTERN, sanitizeIntDigits, customerLabel, resizeCustomisationImage, type WorkspaceItem,
   roundMoney, money, csvCell, makeId, getIndustryProfile,
 } from './pos-shared';
+import { ask, askText } from '@/components/ui/ask';
+import { itemCount, t } from './language';
 
 /**
  * All state and actions of the offline POS: data, billing, orders, sync, backup
@@ -120,7 +124,13 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   // POS Inventory, Cart & Sales
   const [products, setProducts] = React.useState<Product[]>([]);
   const [sales, setSales] = React.useState<Sale[]>([]);
-  const [heldOrders, setHeldOrders] = React.useState<HeldOrder[]>([]);
+  const [heldOrders, setHeldOrdersRaw] = React.useState<HeldOrder[]>([]);
+  const setHeldOrders = React.useCallback((next: React.SetStateAction<HeldOrder[]>) => {
+    setHeldOrdersRaw(current => numberHeldOrders(typeof next === 'function' ? next(current) : next));
+  }, []);
+  /** Number of the held bill now open, so holding it again keeps the same number. */
+  const openHeldNo = React.useRef<number | null>(null);
+  const nextHeldNo = () => openHeldNo.current ?? Math.max(0, ...heldOrders.map(order => order.no || 0)) + 1;
   const [pendingWebsiteUpdates, setPendingWebsiteUpdates] = React.useState<PendingWebsiteUpdate[]>([]);
   const [remoteWebsiteOrders, setWebsiteOrders] = React.useState<any[]>([]);
   const [websiteOrdersRevision, setWebsiteOrdersRevision] = React.useState(0);
@@ -325,9 +335,6 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [reminderDate, setReminderDate] = React.useState('');
   const [reminderNote, setReminderNote] = React.useState('');
   const [cart, setCart] = React.useState<LineItem[]>([]);
-  const [query, setQuery] = React.useState('');
-  const deferredProductQuery = React.useDeferredValue(query);
-  const [category, setCategory] = React.useState('All items');
   const [tab, setTab] = React.useState<'dashboard' | 'billing' | 'website-orders' | 'shop-orders' | 'all-orders' | 'purchases' | 'inventory' | 'sales-report' | 'purchase-report' | 'products' | 'client-accounts' | 'contracts' | 'salary' | 'profit' | 'sop' | 'settings' | 'integrations' | 'whatsapp' | 'help'>('dashboard');
   const [purchases, setPurchases] = React.useState<PurchaseRecord[]>([]);
   const [salaryPayments, setSalaryPayments] = React.useState<SalaryPayment[]>([]);
@@ -364,7 +371,6 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const [billStartNextInput, setBillStartNextInput] = React.useState('');
   const [importingOldBills, setImportingOldBills] = React.useState(false);
   // Billing: customer fields fold away unless needed (opens automatically for preorders).
-  const [customerOpen, setCustomerOpen] = React.useState(false);
   const [checkoutOpen, setCheckoutOpen] = React.useState(false);
   const [checkoutStep, setCheckoutStep] = React.useState<'customer' | 'delivery' | 'payment'>('payment');
   const [orderDetailsTab, setOrderDetailsTab] = React.useState<'items' | 'custom' | 'payment'>('items');
@@ -440,9 +446,9 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     const accent = safeHex(shop.appAccentColor || '', BRAND_ACCENT);
     const ink = luminance(accent) > 0.45 ? mixHex(accent, '#000000', 0.35) : accent;
     root.dataset.posScroll = shop.appScrollbar || 'theme';
-    root.style.setProperty('--pos-scroll-thumb', mixHex(ink, '#ffffff', 0.35));
-    root.style.setProperty('--pos-scroll-thumb-hover', ink);
-    root.style.setProperty('--pos-scroll-track', mixHex(ink, '#ffffff', 0.93));
+    root.style.setProperty('--pos-scroll-thumb', mixHex(ink, '#ffffff', 0.7));
+    root.style.setProperty('--pos-scroll-thumb-hover', mixHex(ink, '#ffffff', 0.45));
+    root.style.setProperty('--pos-scroll-track', 'transparent');
     return () => {
       delete root.dataset.posScroll;
       ['--pos-scroll-thumb', '--pos-scroll-thumb-hover', '--pos-scroll-track'].forEach(v => root.style.removeProperty(v));
@@ -545,7 +551,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   // Refresh keeps you on the same page: the open tab lives in the URL hash.
   const tabRestored = React.useRef(false);
   React.useEffect(() => {
-    const valid = ['dashboard', 'billing', 'website-orders', 'shop-orders', 'all-orders', 'purchases', 'inventory', 'sales-report', 'purchase-report', 'products', 'settings', 'integrations', 'help'] as const;
+    if (tabRestored.current) return;
+    const valid = ['dashboard', 'billing', 'website-orders', 'shop-orders', 'all-orders', 'purchases', 'inventory', 'sales-report', 'purchase-report', 'products', 'client-accounts', 'contracts', 'salary', 'profit', 'sop', 'settings', 'integrations', 'help'] as const;
     const fromHash = window.location.hash.replace(/^#/, '');
     const saved = (valid as readonly string[]).includes(fromHash) ? fromHash : window.sessionStorage.getItem('ob:pos-tab') || '';
     if ((valid as readonly string[]).includes(saved)) {
@@ -596,7 +603,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setHasCounterPin(Boolean(getOfflinePinHash(activeTenantId)));
   }, [activeTenantId]);
 
-  const recentCustomers = React.useMemo(() => {
+  const readRecentCustomers = useLazy(() => {
     const map = new Map<string, { name: string; phone: string; state: string }>();
     sales.forEach(s => {
       const name = customerLabel(s.customer).trim();
@@ -1255,40 +1262,6 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     return ['All items', ...list];
   }, [activeProducts, industry.extraCategories, hiddenCategorySet]);
 
-  React.useEffect(() => {
-    if (category !== 'All items' && !categories.some(c => c.toLowerCase() === category.toLowerCase())) {
-      setCategory('All items');
-    }
-  }, [category, categories]);
-
-  const filteredProducts = React.useMemo(() => {
-    const searchTerm = query.trim().toLowerCase();
-    const hasSearch = searchTerm.length > 0;
-    return activeProducts.filter(p => {
-      const catLower = String(p.category || '').trim().toLowerCase();
-      if (hiddenCategorySet.has(catLower)) return false;
-      // Product search is global: a selected category only controls the empty-search view.
-      const matchCat = hasSearch || category === 'All items' || catLower === category.toLowerCase();
-      const searchableText = [p.name, p.category, p.hsn, p.weight, ...(p.variants || []).map(v => v.name)].filter(Boolean).join(' ').toLowerCase();
-      const matchQuery = !hasSearch || searchableText.includes(searchTerm);
-      return matchCat && matchQuery;
-    });
-  }, [activeProducts, category, hiddenCategorySet, query]);
-
-  /** Items per category for the category sidebar badges ('all items' = every visible item). */
-  const categoryCounts = React.useMemo(() => {
-    const counts = new Map<string, number>();
-    let all = 0;
-    for (const p of activeProducts) {
-      const catLower = String(p.category || '').trim().toLowerCase();
-      if (hiddenCategorySet.has(catLower)) continue;
-      all += 1;
-      counts.set(catLower, (counts.get(catLower) || 0) + 1);
-    }
-    counts.set('all items', all);
-    return counts;
-  }, [activeProducts, hiddenCategorySet]);
-
   const [nativeModalOpen, setNativeModalOpen] = React.useState(false);
   const [activePlatformTab, setActivePlatformTab] = React.useState<'android' | 'windows' | 'mac' | 'ios'>('android');
   const [nativeDownloads, setNativeDownloads] = React.useState<{
@@ -1375,7 +1348,9 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const cashChange = typeof cashTendered === 'number' && cashTendered > 0 ? roundMoney(cashTendered - amountCollectedNow) : 0;
   const today = new Date().toDateString();
   const { todaySales, todayRevenue, averageBill } = React.useMemo(() => {
-    const list = sales.filter(s => s.status !== 'void' && new Date(s.date).toDateString() === today);
+    const start = new Date(today).getTime();
+    const end = new Date(today).setDate(new Date(today).getDate() + 1);
+    const list = sales.filter(s => { const at = Date.parse(s.date); return at >= start && at < end && s.status !== 'void'; });
     const rev = list.reduce((sum, sale) => sum + sale.total, 0);
     return { todaySales: list, todayRevenue: rev, averageBill: list.length ? rev / list.length : 0 };
   }, [sales, today]);
@@ -1401,11 +1376,15 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   };
   const dashLabel = { today: 'today', yesterday: 'yesterday', week: 'last 7 days', month: 'this month' }[dashPeriod];
-  const { dashSales, dashRevenue, dashAverageBill } = React.useMemo(() => {
+  // Totals and lists over every bill are worked out only while their screen is open,
+  // so saving a bill does not make the next customer wait.
+  const dashboardOpen = tab === 'dashboard';
+  const orderBookOpen = dashboardOpen || tab === 'website-orders' || tab === 'shop-orders' || tab === 'all-orders';
+  const { dashSales, dashRevenue, dashAverageBill } = useMemoWhile(dashboardOpen, () => {
     const list = sales.filter(s => s.status !== 'void' && inDashPeriod(s.date));
     const rev = list.reduce((sum, sale) => sum + sale.total, 0);
     return { dashSales: list, dashRevenue: rev, dashAverageBill: list.length ? rev / list.length : 0 };
-  }, [sales, dashPeriod]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sales, dashPeriod, today], { dashSales: [] as Sale[], dashRevenue: 0, dashAverageBill: 0 });
   const todayPaymentTotals = React.useMemo(() => dashSales.reduce<Record<string, number>>((totals, sale) => {
     const key = sale.method || 'Other';
     totals[key] = (totals[key] || 0) + sale.paid;
@@ -1582,7 +1561,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [cloudAuto, online, ready, loadedTenantId, activeTenantId, pendingCount, syncAttempt, syncPendingSales]);
 
-  const orderBook = React.useMemo(() => buildOrderBook(sales, websiteOrders), [sales, websiteOrders]);
+  const orderBook = useMemoWhile(orderBookOpen, () => buildOrderBook(sales, websiteOrders), [sales, websiteOrders], [] as ReturnType<typeof buildOrderBook>);
   const liveSalesCount = React.useMemo(() => sales.reduce((n, s) => (s.deletedAt ? n : n + 1), 0), [sales]);
   const printAuditReport = (opts: { title: string; kind: 'sales' | 'purchase'; rows: AuditBillRow[]; from: string; to: string; financialYear?: string }) => {
     const { css, html } = buildAuditReportHtml({ ...opts, shop: auditShop });
@@ -1758,16 +1737,17 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setOptionsProduct(null);
   };
 
-  const addToCart = (p: Product) => {
+  const addToCart = (p: Product, count = 1) => {
     if (features.variants && (p.variants?.length || p.addons?.length || p.choices?.length)) {
       setOptionsProduct(p);
       return;
     }
-    const step = p.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
+    // One tap adds 0.1 kg of a weighed item; a typed amount (2*rice) is taken as it is.
+    const step = count !== 1 ? count : p.stockUnit?.toLowerCase() === 'kg' ? 0.1 : 1;
     setCart(prev => {
       const existing = prev.find(item => item.productId === p.id && !item.lineId);
       if (existing) {
-        return prev.map(item => item === existing ? { ...item, quantity: item.quantity + step } : item);
+        return prev.map(item => item === existing ? { ...item, quantity: Math.round((item.quantity + step) * 1000) / 1000 } : item);
       }
       return [...prev, { productId: p.id, name: p.name, ...(p.weight ? { weight: p.weight, variant: p.weight } : {}), quantity: step, price: p.price, hsn: p.hsn, unit: p.stockUnit || 'pcs' }];
     });
@@ -1785,15 +1765,32 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     }).filter(item => item.quantity > 0));
   };
 
+  /** Sets one cart line to a typed quantity (12 pcs, 0.75 kg). Zero removes it. */
+  const setLineQuantity = (key: string, quantity: number) => {
+    const next = Math.round(Math.min(99999, Math.max(0, Number(quantity) || 0)) * 1000) / 1000;
+    setCart(prev => prev.map(item => (lineKeyOf(item) === key ? { ...item, quantity: next } : item)).filter(item => item.quantity > 0));
+  };
+
+  /** Empties the counter for the next customer. */
+  const startNewBill = async () => {
+    if (cart.length && !await ask(t('Start a new bill?'), { text: t('The items on this bill will be cleared. To keep them, use Hold (F3).'), yes: t('Start new bill'), no: t('Cancel') })) return;
+    setCart([]); setCustomer(''); setPhone(''); setNote(''); setTableNumber(''); setCustomisationDescription(''); setCustomisationCharge(''); setCustomisationImage(''); setAdvanceAmount(''); setDeliveryDate(''); setCustomerAddress(''); setCustomerGstin(''); setCustomerState(''); setDiscount(0); setSplitParts([]); setCashTendered('');
+    if (method === 'Split') setMethod('UPI');
+    setBillingWebsiteOrderId(null); setBillingWebsiteOrderNumber(null); setMobileCartOpen(false); setTab('billing');
+    focusBillSearch();
+  };
+
   // Petpooja-style Hold / Running Tables & KOT helpers
   const holdCurrentBill = (printKotToo = false) => {
     if (!hasBillableItems) {
       notify('warning', 'Cart is empty', 'Add items before putting a bill on hold.');
       return;
     }
-    const label = (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${heldOrders.length + 1}`;
+    const no = nextHeldNo();
+    const label = (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${no}`;
     const held: HeldOrder = {
       id: makeId(),
+      no,
       label,
       createdAt: new Date().toISOString(),
       orderType,
@@ -1839,6 +1836,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
         notify('info', 'Kitchen already has everything', 'No new items since the last KOT.');
       }
     }
+    openHeldNo.current = null;
     setHeldOrders(prev => [held, ...prev]);
     setCart([]);
     setCustomer('');
@@ -1856,16 +1854,19 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setBillingWebsiteOrderId(null);
     setBillingWebsiteOrderNumber(null);
     setMobileCartOpen(false);
-    notify('success', `Saved "${label}"`, 'Recall it anytime from the Running / Held bar at the top.');
+    notify('success', t('Bill {n} is on hold', { n: no }), t('Tap it above the items to continue.'));
+    focusBillSearch();
   };
 
   const resumeHeldOrder = (heldId: string) => {
     const target = heldOrders.find(h => h.id === heldId);
     if (!target) return;
     if (cart.length) {
+      const autoNo = nextHeldNo();
       const autoHold: HeldOrder = {
         id: makeId(),
-        label: (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${heldOrders.length + 1}`,
+        no: autoNo,
+        label: (tableNumber.trim() ? `Table ${tableNumber.trim()}` : customer.trim()) || `${orderType} #${autoNo}`,
         createdAt: new Date().toISOString(),
         orderType,
         tableNumber: tableNumber.trim() || undefined,
@@ -1887,6 +1888,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     } else {
       setHeldOrders(prev => prev.filter(h => h.id !== heldId));
     }
+    openHeldNo.current = target.no ?? null;
     setCart(target.items);
     setOrderType(target.orderType || industry.orderTypes[0] || 'Counter sale');
     setTableNumber(target.tableNumber || '');
@@ -1908,8 +1910,17 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     notify('info', `Resumed "${target.label}"`, 'Add more items or complete the bill.');
   };
 
+  React.useEffect(() => { if (!cart.length) openHeldNo.current = null; }, [cart.length]);
+
+  /** Removes a held bill at once. A slip is put right with Undo in the message, which is faster than a question every time. */
   const discardHeldOrder = (heldId: string) => {
+    const held = heldOrders.find(h => h.id === heldId);
+    if (!held) return;
     setHeldOrders(prev => prev.filter(h => h.id !== heldId));
+    notify('info', t('Held bill {n} deleted', { n: held.no || '' }), `${itemCount(held.items.length)} · ${money(held.items.reduce((sum, item) => sum + item.price * item.quantity, 0))}`, {
+      duration: 8000,
+      action: { label: t('Undo'), onClick: () => setHeldOrders(prev => (prev.some(h => h.id === heldId) ? prev : [...prev, held])) },
+    });
   };
 
   /** Kitchen note on one cart line. A noted line no longer merges with plain lines. */
@@ -1926,21 +1937,31 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
    * - An older bill: later numbers already exist, so its number is not reused
    *   and the series has a gap (the user is warned first).
    */
-  const deleteSale = (saleId: string) => {
+  const deleteSale = async (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
     if (!target) return;
     const series = shop.billSeries || DEFAULT_BILL_SERIES;
     const targetDate = new Date(target.date);
     const sameFy = financialYearStart(targetDate) === financialYearStart(new Date());
-    const others = [
+    const others = () => [
       ...salesRef.current.filter(s => s.id !== saleId),
       ...issuedBillNumbers.current.filter(n => n.number !== target.number),
     ];
-    const numberReusable = sameFy && !Number.isNaN(targetDate.getTime()) && nextBillNumber(series, others, targetDate) === target.number;
-    const question = numberReusable
-      ? `Delete bill ${target.number} (${money(target.total)})?\n\nIt is your latest bill, so it is erased and your next bill will use number ${target.number} again.`
-      : `Delete bill ${target.number} (${money(target.total)}) permanently?\n\nLater bills already exist, so number ${target.number} cannot be used again and will be missing from your bill series. For GST, Cancel is usually better: it keeps the number in history.`;
-    if (!window.confirm(question)) return;
+    const canReuse = () => sameFy && !Number.isNaN(targetDate.getTime()) && nextBillNumber(series, others(), targetDate) === target.number;
+    const numberReusable = canReuse();
+    if (!await ask(`Delete bill ${target.number} (${money(target.total)})?`, {
+      danger: true,
+      yes: 'Delete bill',
+      no: 'Keep bill',
+      text: numberReusable
+        ? `It is your latest bill, so it is erased and your next bill will use number ${target.number} again.`
+        : `Later bills already exist, so number ${target.number} cannot be used again and will be missing from your bill series.\n\nFor GST, Cancel is usually better: it keeps the number in history.`,
+    })) return;
+    // A sync may have changed the bills while the question was open.
+    if (!salesRef.current.some(s => s.id === saleId) || canReuse() !== numberReusable) {
+      notify('warning', 'Your bills just changed', 'Nothing was deleted. Please try again.');
+      return;
+    }
     purgedSaleIdsRef.current.add(saleId);
     savePurgedSaleIds(activeTenantId);
     if (numberReusable) releaseBillNumber(target.number);
@@ -1970,7 +1991,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   /** Deletes an imported or synced website order (and removes synced orders on the server). */
   const deleteWebsiteOrder = React.useCallback(async (orderId: string, label: string, totalAmount?: number): Promise<boolean> => {
     if (isImportedOrderId(orderId)) {
-      if (!window.confirm(`Delete imported order ${label}?\n\nIt will be removed from this device.`)) return false;
+      if (!await ask(`Delete imported order ${label}?`, { text: 'It will be removed from this device.', yes: 'Delete order', danger: true })) return false;
       setImportedWebsiteOrders(current => current.filter(o => o.id !== orderId));
       setDeletedWebsiteOrderIds(prev => Array.from(new Set([...prev, orderId])).slice(-5000));
       notify('success', `Order ${label} deleted`, 'Removed from the imported orders on this device.');
@@ -1978,7 +1999,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     }
 
     const amountHint = typeof totalAmount === 'number' && Number.isFinite(totalAmount) ? ` (${money(totalAmount)})` : '';
-    if (!window.confirm(`Delete website order ${label}${amountHint}?\n\nIt will be removed from Website Orders and All Orders.`)) return false;
+    if (!await ask(`Delete website order ${label}${amountHint}?`, { text: 'It will be removed from Website Orders and All Orders.', yes: 'Delete order', danger: true })) return false;
 
     setWorkingWebsiteOrderId(orderId);
     const nextDeletedIds = Array.from(new Set([...deletedWebsiteOrderIdsRef.current, orderId])).slice(-5000);
@@ -2019,7 +2040,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   const deleteWebsiteOrdersBatch = React.useCallback(async (orderIds: string[], description: string) => {
     const uniqueIds = Array.from(new Set(orderIds.map(String))).filter(Boolean);
     if (!uniqueIds.length) return;
-    if (!window.confirm(`Delete ${uniqueIds.length} ${description}?\n\nThey will be removed from this device, Setting Cloud DB, and Main DB inbox.`)) return;
+    if (!await ask(`Delete ${uniqueIds.length} ${description}?`, { text: 'They will be removed from this device and from your cloud.', yes: `Delete ${uniqueIds.length}`, danger: true })) return;
 
     const importedIds = new Set(uniqueIds.filter(id => isImportedOrderId(id)));
     const syncedIds = uniqueIds.filter(id => !importedIds.has(id));
@@ -2053,12 +2074,16 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     notify('success', `${uniqueIds.length} website order${uniqueIds.length === 1 ? '' : 's'} deleted`, 'Removed from Website Orders and synced to Setting Cloud.');
   }, [activeTenantId, notify, serverOnline, posSessionMode, recordAudit]);
 
-  const voidSale = (saleId: string) => {
+  const voidSale = async (saleId: string) => {
     const target = sales.find(s => s.id === saleId);
     if (!target || target.status === 'void') return;
-    const reason = window.prompt(`Cancel bill ${target.number} (${money(target.total)})?\nEnter the reason:`, '');
-    if (reason === null) return;
-    if (!reason.trim()) { notify('warning', 'Reason needed', 'Enter why this bill is being cancelled.'); return; }
+    const reason = await askText(`Cancel bill ${target.number} (${money(target.total)})?`, {
+      text: 'It stays in history but is not counted in sales.', label: 'Reason', placeholder: 'Why is it cancelled?',
+      choices: ['Wrong items', 'Customer changed their mind', 'Wrong payment', 'Test bill'], yes: 'Cancel bill', no: 'Keep bill', danger: true,
+    });
+    if (!reason) return;
+    // A sync may have cancelled or removed it while the question was open.
+    if (!salesRef.current.some(s => s.id === saleId && s.status !== 'void')) return;
     const at = new Date().toISOString();
     setSales(current => current.map(s => s.id === saleId ? { ...s, status: 'void', voidReason: reason.trim(), voidedAt: at, sync: 'pending' } : s));
     setInventory(current => reverseSaleFromInventory(current, target));
@@ -2251,18 +2276,30 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   };
 
   // Complete & Save Bill Offline
-  /** Opens the checkout popup at the first step that still needs input. */
+  /** Bookings and client invoices always need the customer; counter bills only when the shop asks for it in Settings. */
+  const customerRequired = usesAdvancePayment || Boolean(shop.requireCustomer);
+
+  /** Opens the payment popup with the cursor on the first thing that still needs input. */
   const openCheckout = (step?: 'customer' | 'delivery' | 'payment') => {
-    const phoneOk = phone.replace(/\D/g, '').length >= 10;
-    const first = step
-      || (!customer.trim() || !phoneOk || !customerGstinValid ? 'customer'
+    const digits = phone.replace(/\D/g, '').length;
+    const customerMissing = customerRequired ? !customer.trim() || digits < 10 : digits > 0 && digits < 10;
+    setCheckoutStep(step
+      || (customerMissing || !customerGstinValid ? 'customer'
         : isPreorder && !deliveryDate ? 'delivery'
-        : 'payment');
-    setCheckoutStep(first);
+        : 'payment'));
     setCheckoutOpen(true);
   };
 
-  const finishSale = async () => {
+  /** One press: saves the bill as fully paid by the chosen method and prints it. Opens the popup when something is missing. */
+  const quickSale = () => {
+    if (!hasBillableItems) { notify('warning', 'No items yet', 'Add an item first.'); return; }
+    const digits = phone.replace(/\D/g, '').length;
+    const customerMissing = customerRequired ? !customer.trim() || digits < 10 : digits > 0 && digits < 10;
+    if (usesAdvancePayment || method === 'Split' || customerMissing || !customerGstinValid) { openCheckout(); return; }
+    void finishSale({ print: true });
+  };
+
+  const finishSale = async (options?: { print?: boolean }) => {
     if (!hasBillableItems || saleInProgress.current) return;
     if (isPreorder && (!customer.trim() || phone.replace(/\D/g, '').length < 10)) {
       notify('warning', 'Customer details needed', 'A pre-order needs the customer name and a 10-digit phone number.');
@@ -2392,7 +2429,11 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     setBillingWebsiteOrderId(null);
     setBillingWebsiteOrderNumber(null);
     setMobileCartOpen(false);
-    setCompletedSale(sale);
+    // "Save & print" prints even when automatic printing is off in Settings; "Save, no print" never does.
+    const printMode = options?.print === false ? 'none' : options?.print && autoPrintOnComplete === 'none' ? 'bill' : autoPrintOnComplete;
+    // A printed bill needs no popup: the screen is free for the next customer at once.
+    // Phones show the bill itself, with its own print and share buttons.
+    if (printMode === 'none') setCompletedSale(sale);
     const saveInvoiceInBackground = () => { void saveInvoiceToLaptop(sale); };
     if (typeof window.requestIdleCallback === 'function') {
       window.requestIdleCallback(saveInvoiceInBackground, { timeout: 3000 });
@@ -2418,28 +2459,25 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     }
     notify(
       'success',
-      isPreorder ? `Preorder ${number} booked` : isSoftwareBilling ? `Client invoice ${number} saved` : `Bill ${number} saved`,
-      isPreorder
-        ? `Total ${money(total)} · Advance ${money(amountCollectedNow)} · Balance ${money(preorderBalance)} (Delivery ${deliveryDate}).`
-        : isSoftwareBilling
-          ? `Total ${money(total)} · Paid ${money(amountCollectedNow)} · Pending balance ${money(preorderBalance)}.`
-        : online && posSessionMode === 'online'
-          ? `${money(total)} received via ${effectiveMethodLabel}. Syncing to the cloud in the background.`
-          : `${money(total)} received via ${effectiveMethodLabel}. Saved securely on this device — it will sync when you’re back online.`,
+      isPreorder ? `Pre-order ${number} booked` : isSoftwareBilling ? `Client invoice ${number} saved` : t('Bill {n} saved', { n: number }),
+      usesAdvancePayment
+        ? `Total ${money(total)} · Paid ${money(amountCollectedNow)} · Balance ${money(preorderBalance)}`
+        : `${money(total)} · ${effectiveMethodLabel}`,
+      { duration: 2600 },
     );
     const printAfterBilling = () => {
-      if (autoPrintOnComplete === 'bill') {
+      if (printMode === 'bill') {
         try {
           printInvoiceDocument(sale, shop, { template: 'thermal', paperWidth });
-          if (window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
         } catch (err) {
+          setCompletedSale(sale);
           setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print bill.');
         }
-      } else if (autoPrintOnComplete === 'kot-and-bill') {
+      } else if (printMode === 'kot-and-bill') {
         try {
           printKotAndBill(sale, shop, { paperWidth });
-          if (window.innerWidth > 768 && !isAndroidApp()) setCompletedSale(null);
         } catch (err) {
+          setCompletedSale(sale);
           setToast(err instanceof Error ? err.message : 'Allow pop-ups to auto-print KOT & bill.');
         }
       }
@@ -2449,7 +2487,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
     // Release the billing lock before opening the print window. Printing must
     // stay in the click call stack so browsers/Electron keep the user gesture,
     // while persistence and PDF generation remain off the critical path.
-    if (autoPrintOnComplete !== 'none') printAfterBilling();
+    if (printMode !== 'none') printAfterBilling();
+    focusBillSearch();
   };
 
   const settlePreorderBalance = async (event: React.FormEvent) => {
@@ -2560,8 +2599,8 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   };
 
   /** Loads the next period of an agreement into billing. It counts as billed once the invoice is saved. */
-  const billContract = (contract: ServiceContract) => {
-    if (cart.length && !window.confirm('Start this invoice? The items in the current invoice will be cleared.')) return;
+  const billContract = async (contract: ServiceContract) => {
+    if (cart.length && !await ask('Start this invoice?', { text: 'The items in the current invoice will be cleared.', yes: 'Start invoice' })) return;
     const period = nextPeriod(contract, billedPeriods(sales).get(contract.id) || 0);
     const label = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
     setCart([{
@@ -2877,7 +2916,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
   };
 
   /** Bills with their GST, for every report. Use `sales` for changing or saving a bill. */
-  const reportSales = React.useMemo(() => sales.map(sale => withIncludedGst(sale, shop.gstRegistration)), [sales, shop.gstRegistration]);
+  const readReportSales = useLazy(() => sales.map(sale => withIncludedGst(sale, shop.gstRegistration)), [sales, shop.gstRegistration]);
 
   // Export Sales Report to CSV (Excel / Sheets)
   const exportSales = () => {
@@ -2886,7 +2925,7 @@ export function useOfflinePos({ webMode = false }: { webMode?: boolean }) {
       'Subtotal (INR)', 'Discount (INR)', 'GST Rate (%)', 'GST Amount (INR)',
       'Grand Total (INR)', 'Advance / Paid (INR)', 'Balance Due (INR)', 'Payment Method', 'Order Type', 'Table', 'Pickup / Appointment', 'Notes', 'Sync Status'
     ];
-    const rows = reportSales.map(s => [
+    const rows = readReportSales().map(s => [
       s.number, s.date, s.orderDate || localDate(s.date), s.deliveryDate || '', s.customer, s.phone,
       s.deliveryAddress || s.customerAddress || '', s.customisationDescription || '',
       s.items.map(i => `${displayName(i)} (Qty ${i.quantity} @ ₹${i.price})`).join('; '),
@@ -3029,7 +3068,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     } : null);
   };
 
-  const confirmImportProducts = () => {
+  const confirmImportProducts = async () => {
     if (!importPreview) return;
     const selectedRows = importPreview.rows.filter(r => r.selected && r.name.trim());
     if (!selectedRows.length) {
@@ -3095,7 +3134,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     }
     // "Replace all": products not in the file are deleted (and kept deleted on cloud sync).
     const removed = importReplaceAll ? products.filter(p => !updates.has(p.id)) : [];
-    if (removed.length && !window.confirm(`Remove ${removed.length} product${removed.length === 1 ? '' : 's'} that ${removed.length === 1 ? 'is' : 'are'} not in this file? Past bills stay unchanged.`)) return;
+    if (removed.length && !await ask(`Remove ${removed.length} product${removed.length === 1 ? '' : 's'}?`, { text: `${removed.length === 1 ? 'It is' : 'They are'} not in this file. Past bills stay unchanged.`, yes: 'Remove and import', danger: true })) return;
     const removedIds = new Set(removed.map(p => p.id));
     setProducts(prev => [...newProducts, ...prev.filter(p => !removedIds.has(p.id)).map(p => updates.get(p.id) ?? p)]);
     if (removed.length) {
@@ -4001,7 +4040,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
 
   const disconnectOwnDatabase = async () => {
     const api = getCloudDbApi();
-    if (!api || !window.confirm('Stop syncing to this database? Data already in the database stays there; this computer keeps everything.')) return;
+    if (!api || !await ask('Stop syncing to this database?', { text: 'Data already in the database stays there. This computer keeps everything.', yes: 'Stop syncing', danger: true })) return;
     try {
       await api.disconnect();
       setCloudDb({ configured: false });
@@ -4013,7 +4052,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
 
   const restoreFromOwnDatabase = async () => {
     const api = getCloudDbApi();
-    if (!api || !window.confirm('Bring the copy in your database onto this computer? Missing bills, products and purchases are added; nothing here is deleted.')) return;
+    if (!api || !await ask('Bring your database copy onto this computer?', { text: 'Missing bills, products and purchases are added. Nothing here is deleted.', yes: 'Bring the copy' })) return;
     setCloudDbBusy('restore');
     try {
       const result = await api.pull(cloudDbWorkspaceId);
@@ -4055,8 +4094,14 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
       notify('warning', 'Sync local changes first', 'Finish billing and sync pending bills, deletions and website updates before replacing this device.');
       return;
     }
-    if (!window.confirm('Replace this device’s workspace with Setting Cloud?\n\nA local backup will be saved first. Local-only changes may be replaced.')) return;
     const tenant = activeTenantId;
+    if (!await ask('Replace everything on this device with your cloud copy?', { text: 'A backup of this device is saved first. Changes that are only on this device may be replaced.', yes: 'Replace', danger: true })) return;
+    // Something may have been billed or synced while the question was open.
+    if (replacementTenantRef.current !== tenant || cloudReplacementInProgress.current || saleInProgress.current
+        || salesRef.current.some(s => s.sync === 'pending') || purgedSaleIdsRef.current.size) {
+      notify('warning', 'Your data just changed', 'Nothing was replaced. Sync, then try again.');
+      return;
+    }
     const before = latestPosPayloadRef.current;
     const webBefore = remoteWebsiteOrdersRef.current;
     const importsBefore = importedWebsiteOrdersRef.current;
@@ -4491,20 +4536,32 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     }
   };
 
-  useKeyboardShortcuts({
-    F1: () => { setTab('billing'); window.setTimeout(() => document.querySelector<HTMLInputElement>('.pos-search input')?.focus(), 0); },
-    F2: () => {
-      if (cart.length && !window.confirm('Start a new bill? The current items will be cleared.')) return;
-      setCart([]); setCustomer(''); setPhone(''); setNote(''); setTableNumber(''); setCustomisationDescription(''); setCustomisationCharge(''); setCustomisationImage(''); setAdvanceAmount(''); setDeliveryDate(''); setCustomerAddress(''); setDiscount(0); setSplitParts([]); setCashTendered('');
-      setBillingWebsiteOrderId(null); setBillingWebsiteOrderNumber(null); setTab('billing');
-    },
-    F3: () => { if (tab === 'billing') holdCurrentBill(false); },
-    F4: () => { if (tab === 'billing') holdCurrentBill(true); },
-    F6: features.tables ? () => { setTab('billing'); setShowTables(v => !v); } : undefined,
-    F8: () => { if (tab === 'billing') setMethod('Split'); },
-    F9: () => { if (tab === 'billing' && hasBillableItems) openCheckout(); },
+  const keyActions = {
+    payment: () => { if (hasBillableItems) openCheckout(); else notify('warning', 'No items yet', 'Add an item first.'); },
+    savePrint: () => quickSale(),
+    hold: () => holdCurrentBill(false),
+    holdKot: () => holdCurrentBill(true),
+  };
+  const keyActionsRef = React.useRef(keyActions);
+  keyActionsRef.current = keyActions;
+  /** Leaves the customer field first, so a phone number typed a moment ago is on the bill too. */
+  const afterTyping = (action: keyof typeof keyActions) => () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.closest('[data-bill-cart]')) active.blur();
+    window.setTimeout(() => keyActionsRef.current[action](), 0);
+  };
+  const onBilling = tab === 'billing';
+  useBillingKeys({
+    F1: features.billing ? () => { setTab('billing'); setShowTables(false); focusBillSearch(); } : undefined,
+    F2: features.billing ? startNewBill : undefined,
+    F3: onBilling ? afterTyping('hold') : undefined,
+    F4: onBilling && features.kot ? afterTyping('holdKot') : undefined,
+    F6: features.tables ? () => { setTab('billing'); setShowTables(v => (onBilling ? !v : true)); } : undefined,
+    F7: onBilling ? afterTyping('savePrint') : undefined,
+    F8: onBilling ? () => { if (!hasBillableItems) return; setMethod('Split'); if (!checkoutOpen) openCheckout('payment'); } : undefined,
+    F9: onBilling ? afterTyping('payment') : undefined,
     F10: () => setDayEndOpen(true),
-  }, authReady && ready);
+  }, { enabled: authReady && ready && !counterLocked, billing: onBilling });
 
   const whatsappReady = authReady && ready && loadedTenantId === activeTenantId;
   const gstExtra = effectiveTaxEnabled && !taxInclusive;
@@ -4520,34 +4577,34 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
   });
 
   // Sidebar: grouped, merged tabs filtered by Admin feature toggles.
-  const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = [
+  const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = React.useMemo(() => [
     { label: 'SELL', items: ([
-      { id: 'dashboard' as const, label: 'Dashboard', icon: Activity, visible: true },
-      { id: 'billing' as const, label: industry.key === 'salon' ? 'Appointments' : industry.key === 'software' ? 'Client Invoices' : 'New Bill', icon: ShoppingCart, visible: features.billing },
-      { id: 'all-orders' as const, label: 'Orders', icon: Receipt, visible: features.orders || features.websiteOrders },
+      { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard, visible: true },
+      { id: 'billing' as const, label: industry.key === 'salon' ? 'Appointments' : industry.key === 'software' ? 'Client Invoices' : 'New Bill', icon: FilePlus2, visible: features.billing },
+      { id: 'all-orders' as const, label: 'Orders', icon: ClipboardList, visible: features.orders || features.websiteOrders },
     ]).filter(item => item.visible) },
     { label: 'BUY & STOCK', items: ([
-      { id: 'purchases' as const, label: 'Purchases', icon: ShoppingBag, visible: features.purchases },
-      { id: 'inventory' as const, label: 'Stock', icon: Boxes, visible: features.inventory },
+      { id: 'purchases' as const, label: 'Purchases', icon: Truck, visible: features.purchases },
+      { id: 'inventory' as const, label: 'Stock', icon: Warehouse, visible: features.inventory },
       { id: 'products' as const, label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', icon: Package, visible: features.products },
     ]).filter(item => item.visible) },
     { label: 'INSIGHTS', items: ([
-      { id: 'sales-report' as const, label: 'Reports', icon: FileSpreadsheet, visible: features.reports },
+      { id: 'sales-report' as const, label: 'Reports', icon: BarChart3, visible: features.reports },
       { id: 'profit' as const, label: 'Profit & Audit', icon: TrendingUp, visible: features.profit },
     ]).filter(item => item.visible) },
     { label: 'MANAGE', items: ([
-      { id: 'client-accounts' as const, label: 'Client Accounts', icon: Users, visible: industry.key === 'software' },
+      { id: 'client-accounts' as const, label: 'Client Accounts', icon: Building2, visible: industry.key === 'software' },
       { id: 'contracts' as const, label: 'Subscriptions & AMC', icon: CalendarClock, visible: industry.key === 'software' },
-      { id: 'salary' as const, label: 'Staff & Salary', icon: HandCoins, visible: features.salary },
-      { id: 'sop' as const, label: 'SOP Checklists', icon: ClipboardCheck, visible: features.sop },
+      { id: 'salary' as const, label: 'Staff & Salary', icon: Users, visible: features.salary },
+      { id: 'sop' as const, label: 'SOP Checklists', icon: ListChecks, visible: features.sop },
       { id: 'whatsapp' as const, label: 'WhatsApp', icon: MessageCircle, visible: whatsapp.connection.enabled },
     ]).filter(item => item.visible) },
     { label: 'SETUP', items: ([
-      { id: 'settings' as const, label: 'Settings', icon: Settings2, visible: features.settings },
+      { id: 'settings' as const, label: 'Settings', icon: Settings, visible: features.settings },
       { id: 'integrations' as const, label: 'Integrations', icon: Plug, visible: features.websiteOrders },
-      { id: 'help' as const, label: 'Backup & Help', icon: CircleHelp, visible: true },
+      { id: 'help' as const, label: 'Backup & Help', icon: LifeBuoy, visible: true },
     ]).filter(item => item.visible) },
-  ].filter(group => group.items.length > 0);
+  ].filter(group => group.items.length > 0), [industry.key, features, whatsapp.connection.enabled]);
   const navItems: ReadonlyArray<{ id: string; label: string }> = navGroups.flatMap(group => [...group.items] as Array<{ id: string; label: string }>);
   /** Which sidebar item a tab belongs to (merged tabs share one item). */
   const navIdFor = (t: typeof tab) =>
@@ -4557,7 +4614,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
 
   const isOrderTab = tab === 'website-orders' || tab === 'shop-orders' || tab === 'all-orders';
 
-  // Keep an update from closing the app while a bill or a form is being edited.
+  // An update never restarts the app by itself. While a bill or a form is open, the strip also asks first.
   const canRestartForUpdate = ready && loadedTenantId === activeTenantId && !storageLocked
     && ((tab === 'dashboard' && (dashTab === 'overview' || dashTab === 'orders')) || tab === 'billing' || isOrderTab)
     && !cart.length && !checkoutOpen && !savingSale && !syncingSales
@@ -4570,10 +4627,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     && !workspaceMenuOpen && !calculatorOpen && !stockModalProduct
     && cloudBusy === 'idle' && cloudDbBusy === 'idle';
   React.useEffect(() => {
-    const bridge = getDesktopBridge();
-    if (!bridge?.setUpdateRestartReady) return;
-    bridge.setUpdateRestartReady(canRestartForUpdate);
-    return () => bridge.setUpdateRestartReady?.(false);
+    updateRestart.safe = canRestartForUpdate;
+    return () => { updateRestart.safe = true; };
   }, [canRestartForUpdate]);
 
   return {
@@ -4588,8 +4643,8 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     setOrderImportOpen, enrichWebsiteOrder, websiteOrders, orderBookTab, setOrderBookTab,
     orderSearch, setOrderSearch, reminders, setReminders,
     reminderTitle, setReminderTitle, reminderDate, setReminderDate, reminderNote, setReminderNote,
-    cart, setCart, query, setQuery, deferredProductQuery, category, setCategory, tab, setTab, purchases, setPurchases,
-    reportSales, inventory, setInventory, books, bookActions, salaryPayments, setSalaryPayments, customer, setCustomer, phone, setPhone, note, setNote, pickup,
+    cart, setCart, tab, setTab, purchases, setPurchases,
+    get reportSales() { return readReportSales(); }, inventory, setInventory, books, bookActions, salaryPayments, setSalaryPayments, customer, setCustomer, phone, setPhone, note, setNote, pickup,
     setPickup, orderType, setOrderType, tableNumber, setTableNumber, customerState,
     setCustomerState, customerGstin, setCustomerGstin, customerAddress, setCustomerAddress,
     todayIsoDate, deliveryDate, setDeliveryDate, customisationDescription,
@@ -4598,7 +4653,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     setCollectBalanceSale, editPaymentSale, setEditPaymentSale, orderDetails, setOrderDetails, websiteOrderDetails,
     setWebsiteOrderDetails, oldLastBill, setOldLastBill, billFormatInput, setBillFormatInput,
     billStartNextInput, setBillStartNextInput, importingOldBills, setImportingOldBills,
-    customerOpen, setCustomerOpen, checkoutOpen, setCheckoutOpen, checkoutStep, setCheckoutStep,
+    checkoutOpen, setCheckoutOpen, checkoutStep, setCheckoutStep,
     orderDetailsTab, setOrderDetailsTab, openOrderDetails, collectBalanceMethod,
     setCollectBalanceMethod, collectBalanceAmount, setCollectBalanceAmount, method, setMethod,
     discount, setDiscount, discountMode, setDiscountMode, cashTendered, setCashTendered, splitParts,
@@ -4631,7 +4686,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     setHasCounterPin, counterLocked, setCounterLocked, pinInput, setPinInput, pinError, setPinError,
     newPinInput, setNewPinInput, mobileSavedFiles, setMobileSavedFiles, invoiceViewer,
     setInvoiceViewer, workingWebsiteOrderId, setWorkingWebsiteOrderId, tabRestored, openOrderTab,
-    refreshMobileFiles, recentCustomers, newProdName, setNewProdName, newProdCategory,
+    refreshMobileFiles, get recentCustomers() { return readRecentCustomers(); }, newProdName, setNewProdName, newProdCategory,
     setNewProdCategory, newProdPrice, setNewProdPrice, newProdStock, setNewProdStock,
     newProdTracksStock, setNewProdTracksStock, newProdHsn, setNewProdHsn, newProdEmoji,
     setNewProdEmoji, newProdUnit, setNewProdUnit, newProdPurchaseDate, setNewProdPurchaseDate,
@@ -4645,7 +4700,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     auditActor, recordAudit, latestPosPayloadRef, settingsSnapshot, previousOnline,
     websiteOrdersSavedAt, setWebsiteOrdersSavedAt, websiteOrdersSavedAtRef, refreshWebsiteOrders,
     isImportedOrderId, patchImportedOrder, knownWebsiteOrders, handleSwitchWorkspace,
-    activeProducts, hiddenCategorySet, categories, filteredProducts, categoryCounts,
+    activeProducts, hiddenCategorySet, categories,
     nativeModalOpen, setNativeModalOpen, activePlatformTab, setActivePlatformTab, nativeDownloads,
     setNativeDownloads, triggerDirectInstall, resolvedShopState, customerGstinClean,
     customerGstinValid, resolvedCustomerState, isInterstateSale, subtotal, isPreorder,
@@ -4663,7 +4718,7 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
     orderMenu, setOrderMenu, todayWebsiteOrders, dashWebsiteOrders, lowStockProducts,
     calendarDeliveries, todayYmd, upcomingDeliveryCount, pinnedUpcomingCount, upcomingReminders,
     calculate, calculatorPress, addReminder, cartQtyOf, addConfiguredLine, addToCart, setQuantity,
-    holdCurrentBill, resumeHeldOrder, discardHeldOrder, setLineNote, deleteSale,
+    setLineQuantity, startNewBill, quickSale, customerRequired, holdCurrentBill, resumeHeldOrder, discardHeldOrder, setLineNote, deleteSale,
     legacyDeleteCleaned, deleteWebsiteOrder, selectedWebsiteOrderIds, setSelectedWebsiteOrderIds,
     deleteWebsiteOrdersBatch, voidSale, runningTables, openTable, updateWebsiteOrderStatus,
     generateWebsiteCloudInvoice, billWebsiteOrderInPos, openCheckout, finishSale,

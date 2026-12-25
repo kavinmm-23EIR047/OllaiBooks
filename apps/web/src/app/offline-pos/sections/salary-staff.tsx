@@ -4,6 +4,7 @@ import { live, monthPay, payRegister, sameText, type DayMark, type MonthPay } fr
 import { dayLabel, localDate } from '@/lib/software-business';
 import { money, roundMoney } from '../pos-shared';
 import type { Pos } from '../use-offline-pos';
+import { ask } from '@/components/ui/ask';
 
 const field = 'mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900';
 const cell = 'px-3 py-2.5 text-right tabular-nums';
@@ -135,7 +136,7 @@ export function StaffView({ pos }: { pos: Pos }) {
               <div><b className="block text-sm text-slate-900">{item.name}</b><span className="text-xs text-slate-500">{[item.role, item.phone, `${money(item.rate)} ${item.payType === 'daily' ? 'a day' : 'a month'}`, item.joinedOn && `joined ${dayLabel(item.joinedOn)}`, item.leftOn && `left ${dayLabel(item.leftOn)}`].filter(Boolean).join(' · ')}</span></div>
               <div className="flex">
                 <button type="button" aria-label={`Edit ${item.name}`} onClick={() => setForm({ id: item.id, name: item.name, role: item.role || '', phone: item.phone || '', payType: item.payType, rate: String(item.rate), joinedOn: item.joinedOn || '', leftOn: item.leftOn || '' })} className="rounded-lg p-2 text-slate-400 hover:text-slate-700"><Pencil size={15} /></button>
-                <button type="button" aria-label={`Remove ${item.name}`} onClick={() => { if (window.confirm(`Remove ${item.name}? If they left the job, set “Left on” instead so earlier months stay correct.`)) bookActions.removeStaff(item.id); }} className="rounded-lg p-2 text-slate-400 hover:text-rose-600"><Trash2 size={15} /></button>
+                <button type="button" aria-label={`Remove ${item.name}`} onClick={async () => { if (await ask(`Remove ${item.name}?`, { text: 'If they left the job, set “Left on” instead, so earlier months stay correct.', yes: 'Remove', danger: true })) bookActions.removeStaff(item.id); }} className="rounded-lg p-2 text-slate-400 hover:text-rose-600"><Trash2 size={15} /></button>
               </div>
             </div>
           ))}

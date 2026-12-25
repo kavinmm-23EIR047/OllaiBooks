@@ -28,7 +28,6 @@
     "files": [
       "main.js",
       "cloud-db.js",
-      "update-restart.js",
       "preload.js",
       "package.json"
     ],

@@ -35,8 +35,10 @@ import {
   AiTelephonyIllustration,
   ComplianceIllustration,
 } from '@/components/illustrations/portal-illustrations';
+import { useNotify } from '@/components/ui/toast-provider';
 
 export function HomePage() {
+  const notify = useNotify();
   const [prompt, setPrompt] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [aiResponse, setAiResponse] = React.useState<string | null>(null);
@@ -542,9 +544,9 @@ export function HomePage() {
               });
               setInvoiceModalOpen(false);
               setInvoiceForm({ customerName: '', itemName: '', amount: '', taxRate: '18' });
-              alert('Invoice draft created successfully!');
+              notify('success', 'Invoice draft created');
             } catch (err: any) {
-              alert(err.message || 'Error creating invoice');
+              notify('error', 'Could not create the invoice', err.message);
             } finally {
               setSavingAction(false);
             }
@@ -641,9 +643,9 @@ export function HomePage() {
               });
               setCustomerModalOpen(false);
               setCustomerForm({ name: '', email: '', phone: '', city: '' });
-              alert('Customer profile registered successfully!');
+              notify('success', 'Customer saved');
             } catch (err: any) {
-              alert(err.message || 'Error saving customer');
+              notify('error', 'Could not save the customer', err.message);
             } finally {
               setSavingAction(false);
             }

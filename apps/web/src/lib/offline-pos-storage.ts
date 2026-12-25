@@ -1,3 +1,4 @@
+import { stringifyRecords } from './fast-json';
 import { isAndroidApp, loadMobileVaultSnapshot, saveMobileVaultSnapshot } from './native-app';
 
 export type OfflinePosData = {
@@ -75,6 +76,21 @@ function bytesToBase64(bytes: Uint8Array): string {
     parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[]));
   }
   return btoa(parts.join(''));
+}
+
+/** Same text as bytesToBase64, but the browser does the work off the main thread, so typing never waits. */
+async function bytesToBase64InBackground(bytes: Uint8Array): Promise<string> {
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([bytes as BlobPart]));
+    });
+    const comma = url.indexOf(',');
+    if (comma > 0) return url.slice(comma + 1);
+  } catch { /* use the plain way below */ }
+  return bytesToBase64(bytes);
 }
 
 function base64ToBytes(base64: string): Uint8Array {
@@ -193,7 +209,7 @@ async function encryptPayload(keyId: string, data: OfflinePosData, jsonOf?: () =
     encrypted: true,
     alg: 'AES-GCM-256',
     iv: bytesToBase64(iv),
-    ciphertext: bytesToBase64(new Uint8Array(cipherBuffer)),
+    ciphertext: await bytesToBase64InBackground(new Uint8Array(cipherBuffer)),
     integrityHash,
   };
 }
@@ -367,7 +383,7 @@ async function saveOfflinePosDataNow(data: OfflinePosData, explicitTenantId?: st
   // built for the Android-only file copy on every platform, and again to encrypt.
   let json: string | undefined;
   const jsonOf = () => {
-    if (json === undefined) json = JSON.stringify(data);
+    if (json === undefined) json = stringifyRecords(data);
     return json;
   };
   if (isAndroidApp()) void saveMobileVaultSnapshot(tenantId, jsonOf());

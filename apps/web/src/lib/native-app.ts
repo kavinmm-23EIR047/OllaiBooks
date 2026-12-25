@@ -335,6 +335,9 @@ export async function loadMobileVaultSnapshot(tenantId: string): Promise<string 
   return null;
 }
 
+/** False while a bill or form is open: the update strip then asks before restarting. */
+export const updateRestart = { safe: true };
+
 export function getDesktopBridge(): DesktopBridge | null {
   if (typeof window === 'undefined') return null;
   const api = window.electronAPI;
@@ -387,7 +390,7 @@ export const SUPPORT = {
   phone: '+91 96007 32162',
   phoneHref: 'tel:+919600732162',
   whatsapp: 'https://wa.me/919600732162',
-  email: 'support@olaibooks.in',
+  email: 'olaibooks@gmail.com',
   hours: 'Mon–Sat, 9:00 AM – 8:00 PM IST',
 };
 

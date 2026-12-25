@@ -1,6 +1,6 @@
 import {
   ArrowDownToLine, ArrowUpFromLine, BadgeIndianRupee, Check, Cloud, CloudOff, Download,
-  FileSpreadsheet, Printer, Settings2, Trash2, Wifi, WifiOff, Building2, Upload, FileText,
+  FileSpreadsheet, Printer, Trash2, Wifi, WifiOff, Building2, Upload, FileText,
   CheckCircle2, RefreshCw, Receipt, ShieldCheck, Calculator, Lock, KeyRound, Eye, MonitorSmartphone,
   Palette, PenLine,
 } from 'lucide-react';
@@ -46,10 +46,7 @@ export function SettingsSection({ pos }: { pos: Pos }) {
     <section className="pos-section">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow">
-            <Settings2 size={14} /> MULTI-TENANT CONFIGURATION
-          </div>
-          <h1>Store & Tax Settings<span>.</span></h1>
+          <h1>Settings</h1>
           <p>Customize your legal business profile, receipt header, and default GST rates.</p>
         </div>
       </div>
@@ -635,15 +632,19 @@ export function SettingsSection({ pos }: { pos: Pos }) {
               </select>
             </label>
             <label>
-              After Completing Sale (Auto-Print)
+              When a bill is saved
               <select
                 value={autoPrintOnComplete}
                 onChange={e => setAutoPrintOnComplete(e.target.value as 'none' | 'bill' | 'kot-and-bill')}
               >
-                <option value="none">Show Print &amp; KOT Popup (Recommended)</option>
-                <option value="bill">Auto-Print Customer Bill Immediately</option>
-                <option value="kot-and-bill">Auto-Print KOT + Customer Bill Together</option>
+                <option value="bill">Print the bill at once (fastest)</option>
+                <option value="kot-and-bill">Print KOT and bill at once</option>
+                <option value="none">Do not print. Show a popup with print and share buttons</option>
               </select>
+            </label>
+            <label className="pos-check-row">
+              <input type="checkbox" checked={Boolean(shop.requireCustomer)} onChange={e => setShop(prev => ({ ...prev, requireCustomer: e.target.checked }))} />
+              <span><b>Ask customer name and mobile on every bill</b><small>Off is faster: a counter bill can be saved without them. Pre-orders and client invoices always ask.</small></span>
             </label>
             <div className="flex flex-wrap gap-2">
               <button type="button" className="pos-secondary-action" onClick={() => setShowTemplatePreview(v => !v)}>

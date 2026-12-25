@@ -1,12 +1,28 @@
 'use client';
 
 import * as React from 'react';
-import { Download, RefreshCw, X } from 'lucide-react';
-import { DesktopUpdateState, getDesktopBridge, isAndroidApp } from '@/lib/native-app';
+import { createPortal } from 'react-dom';
+import { RefreshCw } from 'lucide-react';
+import { ask } from '@/components/ui/ask';
+import { t, useLanguage } from '@/app/offline-pos/language';
+import { DesktopUpdateState, getDesktopBridge, isAndroidApp, updateRestart } from '@/lib/native-app';
+import './app-update-banner.css';
+
+/** The billing app gives the strip a place above its top bar. */
+export const UPDATE_SLOT_ID = 'ob-update-slot';
+export const UPDATE_SLOT_EVENT = 'ob:update-slot';
+export function AppUpdateSlot() {
+  React.useEffect(() => {
+    const tell = () => window.dispatchEvent(new CustomEvent(UPDATE_SLOT_EVENT));
+    tell();
+    return () => { window.setTimeout(tell, 0); };
+  }, []);
+  return <div id={UPDATE_SLOT_ID} />;
+}
 
 type BannerState =
   | { kind: 'desktop-downloading'; version?: string; percent?: number }
-  | { kind: 'desktop-ready'; version?: string; restartAt?: number }
+  | { kind: 'desktop-ready'; version?: string }
   | { kind: 'desktop-manual'; version?: string }
   | { kind: 'apk-downloading'; version: string; percent?: number; downloadUrl: string }
   | { kind: 'apk-ready'; version: string; downloadUrl: string }
@@ -59,7 +75,7 @@ function mapDesktopState(state: DesktopUpdateState): BannerState | null {
     return { kind: 'desktop-downloading', version: state.nextVersion, percent: state.percent };
   }
   if (state.status === 'downloaded') {
-    return { kind: 'desktop-ready', version: state.nextVersion, restartAt: state.restartAt };
+    return { kind: 'desktop-ready', version: state.nextVersion };
   }
   if (state.status === 'manual-download') {
     if (alreadyHandled('desktop', state.nextVersion)) return null;
@@ -68,27 +84,21 @@ function mapDesktopState(state: DesktopUpdateState): BannerState | null {
   return null;
 }
 
-function isUserTyping(): boolean {
-  if (typeof document === 'undefined') return false;
-  const tag = document.activeElement?.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-    || Boolean((document.activeElement as HTMLElement | null)?.isContentEditable);
-}
-
+/** Updates download by themselves. The app restarts only when the person presses the button. */
 export function AppUpdateBanner() {
   const [banner, setBanner] = React.useState<BannerState | null>(null);
   const [dismissedKey, setDismissedKey] = React.useState<string | null>(null);
-  const [autoPaused, setAutoPaused] = React.useState(false);
-  const [now, setNow] = React.useState(Date.now);
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
+  useLanguage();
   const autoStartedApkRef = React.useRef<string | null>(null);
   const lastApkCheckRef = React.useRef<number>(0);
-  const restartAt = banner?.kind === 'desktop-ready' ? banner.restartAt : undefined;
+
   React.useEffect(() => {
-    if (!restartAt) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [restartAt]);
+    const find = () => setSlot(document.getElementById(UPDATE_SLOT_ID));
+    find();
+    window.addEventListener(UPDATE_SLOT_EVENT, find);
+    return () => window.removeEventListener(UPDATE_SLOT_EVENT, find);
+  }, []);
 
   // Desktop (Windows / macOS Electron) live update events
   React.useEffect(() => {
@@ -106,7 +116,6 @@ export function AppUpdateBanner() {
   // Service Worker & Web build updates (applies across all web & Capacitor routes)
   React.useEffect(() => {
     const onSwReady = () => {
-      setAutoPaused(false);
       setBanner((prev) => {
         if (
           prev?.kind === 'desktop-ready'
@@ -123,9 +132,7 @@ export function AppUpdateBanner() {
     return () => window.removeEventListener('ob:sw-update-ready', onSwReady);
   }, []);
 
-  // Never force-reload automatically while the user is working; show the "Refresh Now" banner instead so there are zero unexpected reload loops.
-
-  // Native Android APK release check + automatic background download & in-app installer
+  // Android: check for a new version and download it. The installer opens only when the person asks.
   React.useEffect(() => {
     if (!isAndroidApp()) return;
     const getInfo = window.Capacitor?.Plugins?.App?.getInfo;
@@ -193,7 +200,7 @@ export function AppUpdateBanner() {
             autoStartedApkRef.current = targetVersion;
             setBanner({ kind: 'apk-downloading', version: targetVersion, percent: 0, downloadUrl });
             const installRes = await apkUpdater
-              .downloadAndInstall({ url: downloadUrl, version: targetVersion, autoLaunch: true })
+              .downloadAndInstall({ url: downloadUrl, version: targetVersion, autoLaunch: false })
               .catch(() => null);
             if (cancelled) return;
             if (installRes?.status === 'permission-required') {
@@ -242,50 +249,20 @@ export function AppUpdateBanner() {
   const key = banner.kind === 'sw-ready' ? 'sw-ready' : `${banner.kind}:${banner.version || ''}`;
   if (dismissedKey === key) return null;
 
-  const isDownloading = banner.kind === 'desktop-downloading' || banner.kind === 'apk-downloading';
-  const title =
-    banner.kind === 'desktop-downloading'
-      ? `Downloading update${banner.version ? ` v${banner.version}` : ''} (${banner.percent ?? 0}%)...`
-      : banner.kind === 'desktop-ready'
-        ? `Update${banner.version ? ` v${banner.version}` : ''} ready to install`
-        : banner.kind === 'desktop-manual'
-          ? `Desktop update${banner.version ? ` v${banner.version}` : ''} available`
-          : banner.kind === 'apk-downloading'
-            ? `Downloading Android APK v${banner.version} (${banner.percent ?? 0}%)...`
-            : banner.kind === 'apk-ready'
-              ? `Android APK v${banner.version} ready to install`
-              : banner.kind === 'apk-permission'
-                ? `Allow install access for APK v${banner.version}`
-                : banner.kind === 'apk-update'
-                  ? `New Android APK v${banner.version} available`
-                  : 'New POS update is ready';
+  // The download runs quietly; the strip comes when something can be done.
+  if (banner.kind === 'desktop-downloading' || banner.kind === 'apk-downloading') return null;
 
-  const subtitle =
-    banner.kind === 'desktop-ready'
-      ? banner.restartAt
-        ? `Restarting in ${Math.max(1, Math.ceil((banner.restartAt - now) / 1000))}s. Close this notice to postpone.`
-        : 'Update downloaded. Restart when billing is idle.'
-      : banner.kind === 'apk-permission'
-        ? 'Enable "Install unknown apps", then tap Install Update.'
-        : banner.kind === 'sw-ready'
-          ? 'Click Refresh Now when convenient — your local bills stay safe.'
-          : 'Your local bills and backups stay safe.';
-
-  const actionLabel =
-    banner.kind === 'desktop-ready'
-      ? 'Restart & Update'
-      : banner.kind === 'desktop-manual'
-        ? 'Download'
-        : banner.kind === 'apk-ready' || banner.kind === 'apk-permission'
-          ? 'Install Update'
-          : banner.kind === 'apk-update'
-            ? 'Update APK'
-            : 'Refresh Now';
+  const restarts = banner.kind === 'sw-ready' || banner.kind === 'desktop-ready';
+  const title = restarts ? t('New update is ready.') : banner.kind === 'apk-permission' ? t('Allow OlaiBooks to install apps, then press Install.') : t('A new version of the app is ready.');
+  const actionLabel = restarts ? t('Restart now') : banner.kind === 'apk-update' || banner.kind === 'desktop-manual' ? t('Download') : t('Install');
 
   const handleAction = async () => {
+    if (restarts && !updateRestart.safe && !(await ask(t('Restart now?'), { text: t('A bill or form is still open. What is not saved will be lost.'), yes: t('Restart now'), no: t('Not now'), danger: true }))) return;
     if (banner.kind === 'desktop-ready' || banner.kind === 'desktop-manual') {
       if (banner.kind === 'desktop-manual') { markHandled('desktop', banner.version); setBanner(null); }
-      void getDesktopBridge()?.installUpdate?.();
+      const bridge = getDesktopBridge();
+      if (banner.kind === 'desktop-ready') bridge?.setUpdateRestartReady?.(true);
+      void bridge?.installUpdate?.();
     } else if (banner.kind === 'apk-ready' || banner.kind === 'apk-permission') {
       const apkUpdater = window.Capacitor?.Plugins?.ApkUpdater;
       if (apkUpdater?.installCachedUpdate) {
@@ -322,44 +299,19 @@ export function AppUpdateBanner() {
     }
   };
 
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="fixed bottom-4 right-4 z-[9998] flex max-w-sm items-center gap-3 rounded-xl border border-blue-200 bg-white/95 px-3.5 py-2.5 text-slate-900 shadow-lg backdrop-blur"
-    >
-      <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg bg-blue-600 text-white">
-        {isDownloading
-          ? <RefreshCw className="h-4 w-4 animate-spin" />
-          : <Download className="h-4 w-4" />}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold text-slate-900">{title}</p>
-        <p className="text-[11px] text-slate-500">{subtitle}</p>
-      </div>
-      {!isDownloading && (
-        <button
-          type="button"
-          onClick={() => { void handleAction(); }}
-          className="flex-shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
-        >
-          {actionLabel}
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={() => {
-          setAutoPaused(true);
-          setDismissedKey(key);
-          if (banner.kind === 'desktop-ready') void getDesktopBridge()?.deferUpdateRestart?.();
-          if (banner.kind.startsWith('apk-') && 'version' in banner) markHandled('apk', banner.version);
-          if (banner.kind === 'desktop-manual') markHandled('desktop', banner.version);
-        }}
-        aria-label="Dismiss update notification"
-        className="flex-shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-      >
-        <X className="h-4 w-4" />
-      </button>
+  const later = () => {
+    setDismissedKey(key);
+    if (banner.kind === 'desktop-ready') void getDesktopBridge()?.deferUpdateRestart?.();
+    if (banner.kind.startsWith('apk-') && 'version' in banner) markHandled('apk', banner.version);
+    if (banner.kind === 'desktop-manual') markHandled('desktop', banner.version);
+  };
+  const strip = (
+    <div role="status" className={`ob-update${slot ? '' : ' float'}`}>
+      <RefreshCw size={16} />
+      <p><b>{title}</b>{restarts && <small>{t('Restart the app to use it. Your bills are safe.')}</small>}</p>
+      <button type="button" onClick={later}>{t('Later')}</button>
+      <button type="button" className="go" onClick={() => { void handleAction(); }}>{actionLabel}</button>
     </div>
   );
+  return slot ? createPortal(strip, slot) : strip;
 }

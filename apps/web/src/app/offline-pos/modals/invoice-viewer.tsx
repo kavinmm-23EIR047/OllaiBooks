@@ -149,9 +149,9 @@ export function InvoiceViewerModal({ pos }: { pos: Pos }) {
           <button
             type="button"
             onClick={() => setInvoiceViewer(null)}
-            className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+            className="flex-1 rounded-xl bg-green-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-green-800 sm:flex-none"
           >
-            Close
+            {pos.tab === 'billing' ? 'Next bill' : 'Close'}
           </button>
         </div>
       </section>

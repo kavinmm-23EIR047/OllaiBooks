@@ -7,8 +7,10 @@ import { Badge } from '@/components/ui/badge';
 import { Check, Zap, Package, Sparkles, CreditCard, ShieldCheck } from 'lucide-react';
 import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
 import { AiSymbol } from '@/components/ui/ai-symbol';
+import { useNotify } from '@/components/ui/toast-provider';
 
 export function SubscriptionsPage() {
+  const notify = useNotify();
   const plans = [
     {
       name: 'Starter',
@@ -56,7 +58,7 @@ export function SubscriptionsPage() {
         badge="Active Tier: Growth"
         primaryAction={{
           label: 'Manage Billing',
-          onClick: () => alert('Stripe/Billdesk Customer Portal opened.'),
+          onClick: () => notify('info', 'Not available yet', 'Contact support to change your billing details.'),
           icon: <CreditCard className="h-3.5 w-3.5" />,
         }}
       />
@@ -105,7 +107,7 @@ export function SubscriptionsPage() {
             </div>
 
             <button
-              onClick={() => alert(`Selected plan: ${p.name}`)}
+              onClick={() => notify('info', `${p.name} plan`, 'Contact support to change your plan.')}
               className={`w-full rounded-xl py-2.5 text-xs font-bold transition shadow-xs ${
                 p.current
                   ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-blue-500/20'

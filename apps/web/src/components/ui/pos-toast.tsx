@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { AlertTriangle, CheckCircle2, CloudOff, Info, RefreshCw, X, XCircle, type LucideIcon } from 'lucide-react';
+import './messages.css';
 
 export type ToastKind = 'success' | 'error' | 'warning' | 'info' | 'offline' | 'sync';
 
@@ -115,12 +116,12 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
       <div className="ob-toast-body">
         <b>{toast.title}</b>
         {toast.message && <p>{toast.message}</p>}
-        {toast.action && (
-          <button type="button" className="ob-toast-action" onClick={() => { toast.action?.onClick(); close(); }}>
-            {toast.action.label}
-          </button>
-        )}
       </div>
+      {toast.action && (
+        <button type="button" className="ob-toast-action" onClick={() => { toast.action?.onClick(); close(); }}>
+          {toast.action.label}
+        </button>
+      )}
       <button type="button" className="ob-toast-close" onClick={close} aria-label="Dismiss notification">
         <X size={15} />
       </button>

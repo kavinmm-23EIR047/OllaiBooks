@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { Download, FileSpreadsheet } from 'lucide-react';
 import { buildAuditXlsx, indianDate, isVoidRow, summariseAuditRows, type AuditBillRow, type AuditReportShop } from '@/lib/audit-report';
 
 import { ListPagination, useListPage } from './list-pagination';
@@ -48,7 +48,7 @@ export function AuditBillReport({ title, description, kind, shop, rows, money, o
   };
   const paidLabel = kind === 'sales' ? 'Received' : 'Paid';
   return <section className="pos-section">
-    <div className="pos-page-heading"><div><div className="pos-eyebrow"><FileText size={14} /> AUDIT REGISTER</div><h1>{title}<span>.</span></h1><p>{description}</p></div>
+    <div className="pos-page-heading"><div><h1>{title}</h1><p>{description}</p></div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="pos-secondary-action" onClick={exportExcel}><FileSpreadsheet size={15} /> Download Excel</button>
         <button type="button" className="pos-primary-action" onClick={() => onPrint({ title, kind, rows: filtered, from, to, financialYear: fyLabel })}><Download size={15} /> Print / PDF</button>

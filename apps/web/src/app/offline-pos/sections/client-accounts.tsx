@@ -18,8 +18,7 @@ export function ClientAccountsSection({ pos }: { pos: Pos }) {
     <section className="pos-section space-y-4">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><Users size={14} /> CLIENT MONEY</div>
-          <h1>Client Accounts<span>.</span></h1>
+          <h1>Client Accounts</h1>
           <p>Every part payment by client and invoice, and what each kind of work brought in.</p>
         </div>
       </div>

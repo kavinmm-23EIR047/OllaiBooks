@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { PageTabs } from './page-tabs';
+import { ask } from '@/components/ui/ask';
 
 type ConnectionState = 'CONNECTED' | 'AWAITING_SIGNAL' | 'DEGRADED' | 'ERROR' | 'PAUSED';
 
@@ -232,7 +233,7 @@ export function IntegrationsPanel({
   };
 
   const rotate = async (website: Website) => {
-    if (!window.confirm(`Create a new secret for ${website.domain}? The old secret stops working immediately, so update your website right after.`)) return;
+    if (!await ask(`Create a new secret for ${website.domain}?`, { text: 'The old secret stops working immediately, so update your website right after.', yes: 'Create new secret', danger: true })) return;
     setError('');
     try {
       const result = await ApiClient.post<any>(`/integrations/websites/${website.id}/rotate-secret`);
@@ -275,7 +276,7 @@ export function IntegrationsPanel({
   };
 
   const resetWebsiteCounter = async (website: Website) => {
-    if (!window.confirm(`Reset "Orders received" counter to 0 for ${website.name}?\n\nExisting saved orders on your device stay untouched.`)) return;
+    if (!await ask(`Reset “Orders received” to 0 for ${website.name}?`, { text: 'Orders saved on this device are kept.', yes: 'Reset to 0' })) return;
     setResettingId(website.id);
     setError('');
     try {
@@ -297,8 +298,7 @@ export function IntegrationsPanel({
     <section className="pos-section">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><Plug size={14} /> WEBSITE ORDERS</div>
-          <h1>Integrations<span>.</span></h1>
+          <h1>Integrations</h1>
           <p>Connect your online store so its orders arrive in Orders → Website automatically, with KOT and invoices.</p>
         </div>
         <div className="flex flex-wrap gap-2">

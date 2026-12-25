@@ -4,6 +4,7 @@ import * as React from 'react';
 import { localDate, receiptsOf, type PaymentReceipt } from '@/lib/software-business';
 import { Banknote, Clock, CreditCard, Minus, Plus, Printer, QrCode, Utensils, X } from 'lucide-react';
 import { displayName as formatDisplayName } from '@/lib/display-name';
+import { t } from './language';
 
 /* ------------------------------------------------------------------ */
 /* Shared types                                                        */
@@ -503,6 +504,10 @@ export interface ConfiguredItem {
   displayName: string;
 }
 
+/** Cakes take a message, printed on the bill and kitchen ticket. */
+export const takesCakeMessage = (product: { name: string; category?: string; choices?: ChoiceGroup[] }) =>
+  /cake|bento/i.test(`${product.category || ''} ${product.name}`) || Boolean(product.choices?.some(group => /flavou?r/i.test(group.name)));
+
 export function ItemOptionsModal({
   product,
   money,
@@ -527,8 +532,7 @@ export function ItemOptionsModal({
   const [tried, setTried] = React.useState(false);
 
   const variant = variants[variantIndex];
-  // Cakes take a message (printed on the bill and kitchen ticket), like the website's "Message on cake".
-  const isCake = /cake|bento/i.test(`${product.category || ''} ${product.name}`);
+  const isCake = takesCakeMessage(product);
   const chosenAddons = addons.filter((_, index) => picked.has(index));
   const addonTotal = chosenAddons.reduce((sum, a) => sum + a.price, 0);
 
@@ -722,7 +726,7 @@ export function SplitPaymentEditor({
         );
       })}
       <div className={`pos-rt-split-left ${Math.abs(remaining) < 0.01 ? 'ok' : 'due'}`}>
-        <span>{remaining > 0 ? 'Still to collect' : remaining < 0 ? 'More than the bill' : 'Fully paid'}</span>
+        <span>{t(remaining > 0 ? 'Still to collect' : remaining < 0 ? 'More than the bill' : 'Fully paid')}</span>
         <b>{money(Math.abs(remaining))}</b>
       </div>
     </div>
@@ -1020,39 +1024,4 @@ export function playNewOrderChime() {
   } catch {
     /* audio not available */
   }
-}
-
-/* ------------------------------------------------------------------ */
-/* Keyboard shortcuts                                                  */
-/* ------------------------------------------------------------------ */
-
-export const BILLING_SHORTCUTS: Array<[string, string]> = [
-  ['F1', 'Search items'],
-  ['F2', 'New bill'],
-  ['F3', 'Hold'],
-  ['F4', 'KOT & hold'],
-  ['F6', 'Tables'],
-  ['F8', 'Split pay'],
-  ['F9', 'Save bill'],
-  ['F10', 'Day-end'],
-];
-
-/** Calls handlers['F1'] … handlers['F10'] on key press (and Ctrl+Enter → F9). */
-export function useKeyboardShortcuts(handlers: Record<string, (() => void) | undefined>, enabled: boolean) {
-  const ref = React.useRef(handlers);
-  ref.current = handlers;
-  React.useEffect(() => {
-    if (!enabled) return;
-    const onKey = (event: KeyboardEvent) => {
-      const key = event.ctrlKey && event.key === 'Enter' ? 'F9' : event.key;
-      const handler = ref.current[key];
-      if (!handler || !/^F\d{1,2}$/.test(key)) return;
-      // Don't steal shortcuts while a dialog is open.
-      if (document.querySelector('.pos-rt-backdrop, [aria-modal="true"]')) return;
-      event.preventDefault();
-      handler();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [enabled]);
 }

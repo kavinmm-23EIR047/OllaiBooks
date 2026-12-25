@@ -12,6 +12,8 @@ import {
   type InventoryItem,
 } from '@/lib/inventory';
 import { localDate } from '@/lib/software-business';
+import { ListPagination, useListPage } from '@/components/pos/list-pagination';
+import { ask } from '@/components/ui/ask';
 
 interface InventoryPanelProps {
   inventory: InventoryItem[];
@@ -49,6 +51,7 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
       .filter((i) => !q || i.name.toLowerCase().includes(q) || (i.lastSupplier || '').toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [inventory, query, filter, nearExpiry]);
+  const pagination = useListPage(visible.length, `${filter}|${query}`, 50);
 
   const stats = React.useMemo(() => ({
     total: inventory.length,
@@ -113,7 +116,7 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
   };
 
   const removeItem = async (item: InventoryItem) => {
-    if (!window.confirm(`Remove ${item.name} from inventory?`)) return;
+    if (!await ask(`Remove ${item.name} from stock?`, { text: 'Its quantity is no longer tracked.', yes: 'Remove', danger: true })) return;
     await onChange(inventory.filter((i) => i.id !== item.id), `Inventory item removed: ${item.name}`);
   };
 
@@ -123,16 +126,15 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
     <section className="space-y-5">
       <div className="pos-section-head">
         <div>
-          <span className="pos-eyebrow">RAW MATERIALS · PARTS · TOOLS</span>
-          <h2>Catalog &amp; Stock</h2>
-          <p>Items bought on supplier bills are stocked here. This is separate from your Products (what you sell), so purchases never change your product list.</p>
+          <h2>Stock</h2>
+          <p>Raw materials, parts and tools from supplier bills. Your product list is separate.</p>
         </div>
         <button type="button" onClick={() => setAddOpen(true)} className="pos-primary-action">
-          <Plus size={15} /> Add Inventory Item
+          <Plus size={15} /> Add stock item
         </button>
       </div>
 
-      <div className={`grid grid-cols-2 gap-3 ${trackExpiry ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+      <div className={`grid gap-3 ${trackExpiry ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
         <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Items</span>
           <b className="mt-1 block text-lg font-extrabold text-slate-900">{stats.total}</b>
@@ -160,7 +162,7 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
               <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)} className={`pos-chip ${filter === id ? 'active' : ''}`}>{label}</button>
             ))}
           </div>
-          <label className="relative flex-1 max-w-xs">
+          <label className="relative w-full sm:w-72">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               value={query}
@@ -190,7 +192,7 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visible.map((item) => (
+                {visible.slice(pagination.start, pagination.end).map((item) => (
                   <tr key={item.id} className="hover:bg-blue-50/30">
                     <td className="px-3 py-2 font-semibold text-slate-900">
                       {item.name}
@@ -208,7 +210,7 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{item.lastRate ? money(item.lastRate) : '—'}</td>
                     <td className="px-3 py-2 text-slate-600">{item.lastSupplier || '—'}{item.lastPurchaseDate ? <small className="block text-[10px] text-slate-400">{item.lastPurchaseDate}</small> : null}</td>
                     <td className="px-3 py-2">
-                      <div className="flex justify-end gap-1.5">
+                      <div className="pos-stock-buttons flex justify-end gap-1.5">
                         <button type="button" onClick={() => openAction(item, 'OUT')} className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100" title="Record usage">
                           <Minus size={12} /> Use
                         </button>
@@ -231,6 +233,7 @@ export function InventoryPanel({ inventory, money, onChange, onNotify, trackExpi
             </table>
           </div>
         )}
+        <ListPagination {...pagination} count={visible.length} />
       </div>
 
       {addOpen && (

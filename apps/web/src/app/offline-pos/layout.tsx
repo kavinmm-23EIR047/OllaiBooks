@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import './offline-pos.css';
+import './billing.css';
+import './pos-theme.css';
+import './dashboard.css';
 
 export const metadata: Metadata = {
   title: 'OlaiBooks',

@@ -1,18 +1,19 @@
 'use client';
 
 import { BrandLogo } from '@/components/ui/brand-logo';
-import { Printer, Building2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react';
 import { WebsiteOrderDetails } from '@/components/pos/website-order-details';
 import { CardTableLabels } from '@/components/pos/card-table-labels';
 import { PermissionsCenter } from '@/components/pos/permissions-center';
 import { printReportDocument } from '@/lib/print-documents';
 import { ToastStack } from '@/components/ui/pos-toast';
 import { ItemOptionsModal, DayEndReportModal } from './restaurant-tools';
-import { OfflineCounterIllustration } from '@/components/illustrations/pos-illustrations';
 import { buildAppThemeVars, shortOrderNumber, money } from './pos-shared';
 import { useOfflinePos } from './use-offline-pos';
 import { Sidebar } from './sections/sidebar';
+import { AppUpdateSlot } from '@/components/native/app-update-banner';
 import { TopBar } from './sections/top-bar';
+import { MobileNav } from './sections/mobile-nav';
 import { DashboardSection } from './sections/dashboard';
 import { BillingSection } from './sections/billing';
 import { CheckoutModal } from './modals/checkout';
@@ -36,6 +37,7 @@ import dynamic from 'next/dynamic';
 import { useAiBusiness } from './use-ai-business';
 import { profitReport, type ProfitReport } from '@/lib/profit';
 import { billItems, billStatus, topCustomers } from '@/lib/ai-bill-answer';
+import { t, useLanguage } from './language';
 
 const PanelLoading = () => <div role="status" className="p-4 text-sm text-slate-600">Loading…</div>;
 
@@ -82,6 +84,7 @@ const profitSummary = ({ items, expensesByCategory, ...report }: ProfitReport) =
 
 export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
   const pos = useOfflinePos({ webMode });
+  const language = useLanguage();
   const [aiChatOpen, setAiChatOpen] = React.useState(false);
 
   const ai = useAiBusiness(pos, () => setAiChatOpen(false));
@@ -234,7 +237,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         })),
       },
     };
-  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop, pos.reportSales, pos.inventory, pos.salaryPayments, pos.books, pos.features]);
+  }, [aiChatOpen, pos.sales, pos.products, pos.purchases, pos.websiteOrders, pos.lowStockProducts, pos.shop, pos.inventory, pos.salaryPayments, pos.books, pos.features]); // eslint-disable-line react-hooks/exhaustive-deps -- reportSales follows sales; reading it here would work it out on every keystroke
 
   React.useEffect(() => {
     if (!pos.ready) return;
@@ -269,16 +272,16 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
     };
   }, [pos.ready]);
   const {
-    activeTenantId, shop, industry, features, sales, orderImportOpen, tab, setTab,
+    activeTenantId, shop, features, orderImportOpen, tab, setTab,
     collectBalanceSale, editPaymentSale, orderDetails, websiteOrderDetails, setWebsiteOrderDetails, checkoutOpen,
     optionsProduct, setOptionsProduct, dayEndOpen, setDayEndOpen, online, ready, loadedTenantId,
     authReady, toasts, dismissToast, setToast, mobileMenu, setMobileMenu, sidebarCollapsed,
-    storageMode, storageLocked, storageConsent, calculatorOpen, lastBackupAt, addProductModalOpen,
+    storageLocked, storageConsent, calculatorOpen, lastBackupAt, addProductModalOpen,
     importExcelModalOpen, completedSale, paperWidth, vaultEncrypted, counterLocked, invoiceViewer,
-    openOrderTab, deleteProductTarget, stockModalProduct, recordAudit, nativeModalOpen, isPreorder,
-    hasBillableItems, syncMode, cloudActive, pendingCount, requestSync, scopedOrderBook,
+    deleteProductTarget, stockModalProduct, recordAudit, nativeModalOpen, isPreorder,
+    hasBillableItems, cloudActive, pendingCount, requestSync, 
     addConfiguredLine, deleteWebsiteOrder, billWebsiteOrderInPos, exportBackup, backupAgeDays,
-    billsSinceBackup, backupOverdue, allowDeviceStorage, deferDeviceStorage, navIdFor, isOrderTab,
+    billsSinceBackup, backupOverdue, allowDeviceStorage, deferDeviceStorage, isOrderTab,
   } = pos;
   return !authReady || !ready || loadedTenantId !== activeTenantId ? (
     <main className="pos-auth-loading">
@@ -288,13 +291,14 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
       </div>
     </main>
   ) : (
-    <main className={`pos-app ${sidebarCollapsed ? 'pos-sidebar-is-collapsed' : ''}`} style={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}>
+    <main lang={language} className={`pos-app ${sidebarCollapsed ? 'pos-sidebar-is-collapsed' : ''}`} style={buildAppThemeVars({ accent: shop.appAccentColor, sidebar: shop.appSidebarColor })}>
       <CardTableLabels />
       {/* 1. Sidebar Navigation */}
       <Sidebar pos={pos} />
 
       {/* 2. Main Work Area */}
-      <section className="pos-main">
+      <section className={`pos-main${tab === 'billing' ? ' is-billing' : ''}`}>
+        <AppUpdateSlot />
         {/* Top Header Bar */}
         <TopBar pos={pos} onOpenAiChat={() => setAiChatOpen(true)} />
 
@@ -311,56 +315,12 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           </div>
         )}
 
-        {/* Mobile Quick-Switch Strip (1-tap access on phone/tablet) */}
-        <div className="pos-mobile-quick-tabs md:hidden" role="navigation" aria-label="Quick tabs">
-          {([
-            { id: 'billing', label: industry.key === 'software' ? 'Client Invoices' : 'New Bill', visible: features.billing },
-            { id: 'all-orders', label: `Orders (${scopedOrderBook.length})`, visible: features.orders || features.websiteOrders },
-            { id: 'client-accounts', label: 'Client Accounts', visible: industry.key === 'software' },
-            { id: 'contracts', label: 'Subscriptions & AMC', visible: industry.key === 'software' },
-            { id: 'salary', label: 'Staff & Salary', visible: features.salary },
-            { id: 'purchases', label: 'Purchases', visible: features.purchases },
-            { id: 'inventory', label: 'Stock', visible: features.inventory },
-            { id: 'products', label: industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', visible: features.products },
-            { id: 'sales-report', label: 'Reports', visible: features.reports },
-            { id: 'profit', label: 'Profit & Audit', visible: features.profit },
-            { id: 'sop', label: 'Checklists', visible: features.sop },
-            { id: 'help', label: 'Backup', visible: true },
-          ] as const).filter(item => item.visible).map(item => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                if (item.id === 'all-orders') openOrderTab('all-orders');
-                else setTab(item.id);
-              }}
-              className={`pos-mobile-quick-pill ${navIdFor(tab) === item.id ? 'active' : ''}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        {!online && (
-          <div className="pos-offline-banner" role="status">
-            <OfflineCounterIllustration className="pos-offline-art" />
-            <div className="pos-offline-copy">
-              <b>You’re offline — and that’s completely fine.</b>
-              <span>
-                Keep billing as usual. {pendingCount
-                  ? `${pendingCount} bill${pendingCount === 1 ? ' is' : 's are'} saved and encrypted on this device, ready to sync.`
-                  : 'New bills will be saved and encrypted on this device.'}{' '}
-                We’ll sync everything automatically when the internet returns.
-              </span>
-              <div className="pos-offline-chips">
-                <span><ShieldCheck size={13} /> {vaultEncrypted ? 'AES-256 encrypted' : 'Stored locally'}</span>
-                <span><Printer size={13} /> Printing works</span>
-                <span><Building2 size={13} /> {shop.name}{shop.gstin ? ` · ${shop.gstin}` : ''}</span>
-              </div>
-            </div>
-            <button type="button" className="pos-offline-action" onClick={requestSync}>
-              <RefreshCw size={14} /> Try sync
-            </button>
+        {/* The billing screen keeps its full height: the top bar already says "Offline". */}
+        {!online && tab !== 'billing' && (!webMode || pos.cloudDb?.configured) && (
+          <div className="pos-strip" role="status">
+            <WifiOff size={16} />
+            <span><b>You’re offline.</b> Keep billing. {pendingCount ? `${pendingCount} bill${pendingCount === 1 ? '' : 's'} saved here will sync when the internet is back.` : 'New bills are saved on this device.'}</span>
+            <button type="button" onClick={requestSync}><RefreshCw size={14} /> Try sync</button>
           </div>
         )}
 
@@ -385,23 +345,17 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         )}
 
         {webMode && !pos.cloudDb?.configured && tab !== 'help' && (
-          <div className="pos-backup-banner" role="status">
-            <AlertCircle size={18} />
-            <span>
-              <b>Web mode uses Setting Cloud only.</b>{' '}
-              Connect your Postgres database in Settings to load and save your bills, products, and reports in the cloud.
-            </span>
-            <button type="button" onClick={() => { setTab('help'); pos.setHelpTab('backup'); }}>Connect Cloud DB</button>
+          <div className="pos-strip warn" role="status">
+            <AlertCircle size={16} />
+            <span><b>{t('Connect your cloud database.')}</b> {t('In the browser, bills, products and reports are saved only there.')}</span>
+            <button type="button" onClick={() => { setTab('help'); pos.setHelpTab('backup'); }}>{t('Connect')}</button>
           </div>
         )}
 
         {!webMode && backupOverdue && tab !== 'help' && (
-          <div className="pos-backup-banner" role="status">
-            <AlertCircle size={18} />
-            <span>
-              <b>{lastBackupAt ? `No backup for ${backupAgeDays} days.` : 'You haven’t made a backup yet.'}</b>{' '}
-              {billsSinceBackup} bill{billsSinceBackup === 1 ? '' : 's'} exist only inside this app. A backup takes 2 seconds.
-            </span>
+          <div className="pos-strip warn" role="status">
+            <AlertCircle size={16} />
+            <span><b>{lastBackupAt ? `No backup for ${backupAgeDays} days.` : 'No backup yet.'}</b> {billsSinceBackup} bill{billsSinceBackup === 1 ? ' is' : 's are'} only on this device.</span>
             <button type="button" onClick={() => void exportBackup()}>Back up now</button>
           </div>
         )}
@@ -439,18 +393,16 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
         {tab === 'profit' && <ProfitSection pos={pos} />}
         {tab === 'sop' && <SopSection pos={pos} />}
 
-        {/* Global Footer */}
-        <footer className="pos-footer">
-          <span>
-            OlaiBooks POS · {shop.name}
-          </span>
-          <span>
-            <span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {webMode ? (cloudActive ? (pendingCount ? `${pendingCount} to sync (Cloud only)` : 'Cloud only (Setting Cloud)') : 'Connect Setting Cloud') : `${storageMode === 'indexeddb' ? (vaultEncrypted ? 'Encrypted device vault' : 'Device database') : 'Browser storage'} · ${cloudActive ? (pendingCount ? `${pendingCount} to sync (${syncMode === 'auto' ? 'Auto' : 'Manual'})` : `Setting Cloud (${syncMode === 'auto' ? 'Auto' : 'Manual'})`) : 'Local only'}`}
-          </span>
-        </footer>
+        {tab !== 'billing' && (
+          <footer className="pos-footer">
+            <span>OlaiBooks · {shop.name}</span>
+            <span><span className={`pos-dot ${online ? '' : 'offline'}`} /> {online ? 'Online' : 'Offline'} · {webMode ? (cloudActive ? 'Saved in your cloud' : 'Cloud not connected') : `${vaultEncrypted ? 'Encrypted on this device' : 'Saved on this device'}${cloudActive ? ' and in your cloud' : ''}`}</span>
+          </footer>
+        )}
       </section>
+      <MobileNav pos={pos} />
 
-      {/* Checkout: ONE popup with drop-down steps — Customer → Delivery & design (pre-order) → Advance & payment */}
+      {/* Payment popup */}
       {checkoutOpen && (hasBillableItems || isPreorder) && <CheckoutModal pos={pos} />}
 
       {orderImportOpen && <OrderImportModal pos={pos} />}
@@ -540,7 +492,7 @@ export function OfflinePosApp({ webMode = false }: { webMode?: boolean }) {
           localAnswer={ai.answer}
           command={ai.command}
           examples={[
-            ...(features.billing && pos.products[0] ? [`Bill 1 ${pos.products[0].name} for Prem`] : []),
+            ...(features.billing && pos.products[0] ? [`Bill 1 ${pos.products[0].name} for Sanjay`] : []),
             ...(features.profit ? ['Profit this month', 'Add expense 500 for petrol'] : []),
             ...(features.salary ? ['Salary due this month'] : []),
             ...(features.inventory ? ['Low stock items'] : []),

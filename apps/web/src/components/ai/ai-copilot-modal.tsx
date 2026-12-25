@@ -2,9 +2,17 @@
 
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Sparkles, Send, X, AlertTriangle, FileText, CheckCircle2, Bot, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, FileText, Loader2, MessageCircle, Send, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { AiAnswerTable, isTableLine } from './ai-answer-table';
+import { ExtractedBill } from './ai-extracted-bill';
+import './ai-window.css';
+
+const TABS = [
+  { id: 'chat', label: 'Ask', icon: MessageCircle },
+  { id: 'audit', label: 'Check bills', icon: ShieldCheck },
+  { id: 'ocr', label: 'Read a bill', icon: FileText },
+] as const;
 
 interface AiCopilotModalProps {
   isOpen: boolean;
@@ -37,7 +45,7 @@ function FormattedAssistantMessage({ text }: { text: string }) {
   const cleaned = cleanDisplayText(text);
   const lines = cleaned.split('\n');
   return (
-    <div className="space-y-1.5 font-sans text-[13px] leading-[1.6] text-slate-800 dark:text-slate-100">
+    <div className="space-y-1.5">
       {lines.map((rawLine, idx) => {
         const line = rawLine.trim();
         if (!line) return <div key={idx} className="h-1" />;
@@ -58,11 +66,11 @@ function FormattedAssistantMessage({ text }: { text: string }) {
               <span className="mt-[9px] h-1.5 w-1.5 flex-none rounded-full bg-[var(--brand-blue,#0066FF)]" />
               {kv ? (
                 <p className="min-w-0 flex-1">
-                  <span className="font-semibold text-slate-900 dark:text-white">{kv[1]}:</span>{' '}
-                  <span className="tabular-nums text-slate-700 dark:text-slate-200">{kv[2]}</span>
+                  <span className="font-semibold text-slate-900">{kv[1]}:</span>{' '}
+                  <span className="tabular-nums text-slate-700">{kv[2]}</span>
                 </p>
               ) : (
-                <p className="min-w-0 flex-1 text-slate-700 dark:text-slate-200">{content}</p>
+                <p className="min-w-0 flex-1 text-slate-700">{content}</p>
               )}
             </div>
           );
@@ -72,9 +80,9 @@ function FormattedAssistantMessage({ text }: { text: string }) {
         const kv = line.match(/^([A-Za-z0-9 &/'()-]{2,36}):\s*(.+)$/);
         if (kv) {
           return (
-            <div key={idx} className="flex items-baseline justify-between gap-3 rounded-lg bg-slate-100/70 px-2.5 py-1 dark:bg-slate-900/50">
-              <span className="font-medium text-slate-600 dark:text-slate-300">{kv[1]}</span>
-              <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{kv[2]}</span>
+            <div key={idx} className="flex items-baseline justify-between gap-3 rounded-lg bg-slate-100/70 px-2.5 py-1">
+              <span className="font-medium text-slate-600">{kv[1]}</span>
+              <span className="font-semibold tabular-nums text-slate-900">{kv[2]}</span>
             </div>
           );
         }
@@ -82,14 +90,14 @@ function FormattedAssistantMessage({ text }: { text: string }) {
         // Short standalone heading ending with "?" or ":"
         if (line.length <= 48 && /[:?]$/.test(line)) {
           return (
-            <p key={idx} className="pt-1 font-semibold text-slate-900 dark:text-white">
+            <p key={idx} className="pt-1 font-semibold text-slate-900">
               {line}
             </p>
           );
         }
 
         return (
-          <p key={idx} className="text-slate-700 dark:text-slate-200">
+          <p key={idx} className="text-slate-700">
             {line}
           </p>
         );
@@ -102,18 +110,12 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
   const [activeTab, setActiveTab] = React.useState<'chat' | 'ocr' | 'audit'>('chat');
   const [query, setQuery] = React.useState('');
   const [loading, setLoading] = React.useState(false);
-  const [chatHistory, setChatHistory] = React.useState<Array<{ role: 'user' | 'assistant'; text: string; facts?: any }>>([
-    {
-      role: 'assistant',
-      text: 'Hello! I am your OlaiBooks Smart Financial Assistant. How can I assist you with your business billing, receivables, or customers today?',
-    },
-  ]);
+  const [chatHistory, setChatHistory] = React.useState<Array<{ role: 'user' | 'assistant'; text: string; facts?: any }>>([]);
   /** The request waiting for the user's yes or no. */
   const [pending, setPending] = React.useState<AiCommandReply | null>(null);
   const [ocrInput, setOcrInput] = React.useState('');
   const [ocrResult, setOcrResult] = React.useState<any>(null);
   const [auditResult, setAuditResult] = React.useState<any>(null);
-  const [status, setStatus] = React.useState<any>(null);
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
 
   const [mounted, setMounted] = React.useState(false);
@@ -123,14 +125,20 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
   }, []);
 
   React.useEffect(() => {
-    if (isOpen) {
-      setStatus({ configured: true });
-    }
-  }, [isOpen]);
-
-  React.useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatHistory, loading]);
+
+  const box = React.useRef<HTMLDivElement>(null);
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
+  // Esc closes the window; on a computer the cursor starts in the question box.
+  React.useEffect(() => {
+    if (!isOpen || !mounted) return;
+    if (activeTab === 'chat' && !window.matchMedia('(pointer: coarse)').matches) box.current?.querySelector<HTMLInputElement>('.ai-ask input')?.focus();
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeRef.current(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, mounted, activeTab]);
 
   // Lock background scroll when open
   React.useEffect(() => {
@@ -268,238 +276,76 @@ export function AiCopilotModal({ isOpen, onClose, businessContext, localAnswer, 
   }
 
   return createPortal(
-    <div
-      style={themeStyle}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150"
-    >
-      <div className="flex h-[min(600px,90vh)] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl border border-[#CBD5E1] overflow-hidden my-auto">
-        {/* Header - follows active app theme */}
-        <div className="flex items-center justify-between border-b border-[var(--brand-blue-hover,#0052CC)] bg-[var(--brand-blue,#0066FF)] px-5 py-3.5 text-white">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-[2px] bg-white/20">
-              <Sparkles className="h-4 w-4 text-white" />
+    <div style={themeStyle} className="ai-back" role="dialog" aria-modal="true" aria-label="OlaiBooks AI" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="ai-win" ref={box}>
+        <header className="ai-head">
+          <span aria-hidden="true"><Sparkles size={19} /></span>
+          <div><h2>OlaiBooks AI</h2><p>Ask about your shop, or tell it what to bill or save</p></div>
+          <button type="button" aria-label="Close" onClick={onClose}><X size={19} /></button>
+        </header>
+        <div className="ai-tabs" role="tablist">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" role="tab" aria-selected={activeTab === id} onClick={() => setActiveTab(id)}><Icon size={16} /> {label}</button>
+          ))}
+        </div>
+
+        {activeTab === 'chat' && (
+          <>
+            <div className="ai-body" aria-live="polite">
+              {!chatHistory.length && (
+                <>
+                  <div className="ai-hello"><h3>What do you want to know?</h3><p>Type a question below, or tap one of these.</p></div>
+                  <div className="ai-examples">
+                    {examples.map((example) => <button key={example} type="button" onClick={() => void ask(example)}>{example}<ArrowRight size={16} /></button>)}
+                  </div>
+                </>
+              )}
+              {chatHistory.map((msg, i) => (
+                <div key={i} className={`ai-msg ${msg.role}`}>{msg.role === 'assistant' ? <FormattedAssistantMessage text={msg.text} /> : msg.text}</div>
+              ))}
+              {pending && !loading && (
+                <div className="ai-confirm">
+                  <button type="button" className="ai-btn main" onClick={() => void answerPending(true)}>{pending.applyLabel || 'Save'}</button>
+                  <button type="button" className="ai-btn" onClick={() => void answerPending(false)}>Cancel</button>
+                </div>
+              )}
+              {loading && <p className="ai-wait"><Loader2 size={16} className="animate-spin" /> Looking at your records…</p>}
+              <div ref={messagesEndRef} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-semibold text-[15px] leading-tight">OlaiBooks AI Copilot</h3>
-                <span className="rounded-[2px] bg-white/20 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase tracking-wider">
-                  AI ASSISTANT
-                </span>
+            <form onSubmit={handleSend} className="ai-ask">
+              <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Type here…" aria-label="Your question" />
+              <button type="submit" className="ai-btn main" disabled={loading || !query.trim()}><Send size={16} /> Ask</button>
+            </form>
+          </>
+        )}
+
+        {activeTab === 'audit' && (
+          <div className="ai-body ai-tool">
+            <h3>Check my bills for mistakes</h3>
+            <p>Adds up your latest bills, payments and GST again, and tells you if something does not match.</p>
+            <button type="button" className="ai-btn main" onClick={handleRunAudit} disabled={loading}>{loading ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />} {loading ? 'Checking…' : 'Check now'}</button>
+            {auditResult && (
+              <div className={`ai-result ${auditResult.error ? 'bad' : auditResult.anomaliesFound ? 'warn' : 'ok'}`} role="status">
+                <b>{auditResult.error || auditResult.anomaliesFound ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}{auditResult.error ? 'The check could not finish' : auditResult.anomaliesFound ? `${auditResult.anomaliesFound} thing${auditResult.anomaliesFound === 1 ? '' : 's'} to look at` : 'Everything matches'}</b>
+                <p>{auditResult.aiEvaluation}</p>
+                {auditResult.anomalies?.length > 0 && <ul>{auditResult.anomalies.map((a: string, i: number) => <li key={i}>{a}</li>)}</ul>}
               </div>
-              <p className="text-[11px] text-white/80 mt-0.5">
-                Always Ready · Secure Multi-Tenant Architecture
-              </p>
-            </div>
+            )}
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-[2px] p-1 text-white/80 hover:bg-white/20 hover:text-white transition"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        )}
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-gray-100 bg-gray-50/70 px-6 dark:border-gray-800 dark:bg-gray-900/50">
-          <button
-            onClick={() => setActiveTab('chat')}
-            className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'chat'
-                ? 'border-[var(--brand-blue,#0066FF)] text-[var(--brand-blue,#0066FF)]'
-                : 'border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-          >
-            Business Q&A Assistant
-          </button>
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'audit'
-                ? 'border-[var(--brand-blue,#0066FF)] text-[var(--brand-blue,#0066FF)]'
-                : 'border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-          >
-            Financial Anomaly Audit
-          </button>
-          <button
-            onClick={() => setActiveTab('ocr')}
-            className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'ocr'
-                ? 'border-[var(--brand-blue,#0066FF)] text-[var(--brand-blue,#0066FF)]'
-                : 'border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-          >
-            Smart Invoice OCR Parser
-          </button>
-        </div>
-
-        {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          {activeTab === 'chat' && (
-            <div className="flex flex-col h-full justify-between">
-              <div className="space-y-3 overflow-y-auto max-h-[380px] pr-2">
-                {chatHistory.map((msg, i) => (
-                  <div
-                    key={i}
-                    className={`flex items-start gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'
-                      }`}
-                  >
-                    {msg.role === 'assistant' && (
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-blue-soft,#eef4ff)] text-[var(--brand-blue-hover,#0052CC)] border border-[var(--brand-blue-border,#bfdbfe)]">
-                        <Bot className="h-4 w-4" />
-                      </div>
-                    )}
-                    <div
-                      className={`max-w-[88%] rounded-2xl px-4 py-3 ${msg.role === 'user'
-                          ? 'rounded-tr-sm bg-[var(--brand-blue,#0066FF)] text-[13px] font-medium leading-relaxed text-white shadow-sm'
-                          : 'rounded-tl-sm border border-slate-200/90 bg-slate-50/90 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
-                        }`}
-                    >
-                      {msg.role === 'assistant' ? (
-                        <FormattedAssistantMessage text={msg.text} />
-                      ) : (
-                        <p className="whitespace-pre-line font-sans">{msg.text}</p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {pending && !loading && (
-                  <div className="flex gap-2 pl-10">
-                    <button type="button" onClick={() => void answerPending(true)} className="rounded-lg bg-[var(--brand-blue,#0066FF)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-blue-hover,#0052CC)]">{pending.applyLabel || 'Save'}</button>
-                    <button type="button" onClick={() => void answerPending(false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-                  </div>
-                )}
-                {chatHistory.length === 1 && examples.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pl-10">
-                    {examples.map((example) => (
-                      <button key={example} type="button" onClick={() => setQuery(example)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-[var(--brand-blue,#0066FF)]">{example}</button>
-                    ))}
-                  </div>
-                )}
-                {loading && (
-                  <div className="flex items-center gap-2 text-xs text-gray-400">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    OlaiBooks AI is analyzing your records...
-                  </div>
-                )}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* Chat Input */}
-              <form onSubmit={handleSend} className="mt-4 flex gap-2">
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Ask a question, or say what to bill or save"
-                  className="flex-1 rounded-lg border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[var(--brand-blue,#0066FF)] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loading || !query.trim()}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--brand-blue,#0066FF)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--brand-blue-hover,#0052CC)] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Ask
-                </button>
-              </form>
-            </div>
-          )}
-
-          {activeTab === 'audit' && (
-            <div className="space-y-4">
-              <div className="rounded-lg bg-[var(--brand-blue-soft,#EEF6FF)] p-4 border border-[var(--brand-blue-border,#BAE0FF)]">
-                <h4 className="text-xs font-semibold text-[var(--brand-blue,#0066FF)]">
-                  AI Multi-Tenant Anomaly & Discrepancy Detection
-                </h4>
-                <p className="text-[11px] text-[#475569] mt-1">
-                  Runs mathematical reconciliation across your latest invoices, payment records, and GST totals, then evaluates any anomalies automatically.
-                </p>
-                <button
-                  onClick={handleRunAudit}
-                  disabled={loading}
-                  className="mt-3 flex items-center gap-2 rounded-lg bg-[var(--brand-blue,#0066FF)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-blue-hover,#0052CC)] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
-                >
-                  {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                  Run Instant Audit
-                </button>
-              </div>
-
-              {auditResult && (
-                <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Audit Status</span>
-                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                      auditResult.error
-                        ? 'bg-red-100 text-red-800'
-                        : auditResult.anomaliesFound === 0
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}>
-                      {auditResult.error
-                        ? 'Audit Failed'
-                        : auditResult.anomaliesFound === 0
-                          ? 'Reconciled Perfectly'
-                          : `${auditResult.anomaliesFound} Anomalies Detected`}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 p-3 rounded-lg">
-                    {auditResult.aiEvaluation}
-                  </p>
-
-                  {auditResult.anomalies?.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-semibold text-rose-600">Discrepancy Details:</p>
-                      {auditResult.anomalies.map((a: string, i: number) => (
-                        <p key={i} className="text-[11px] text-gray-500 font-mono bg-rose-50/50 p-2 rounded">
-                          {a}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'ocr' && (
-            <div className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-gray-700 dark:text-gray-300 block mb-1.5">
-                  Paste Raw Invoice Text / Receipt Dump:
-                </label>
-                <textarea
-                  rows={5}
-                  value={ocrInput}
-                  onChange={(e) => setOcrInput(e.target.value)}
-                  placeholder="Example: Acme Supplies, Invoice #INV-8891, Date: 2026-10-15, Items: 2x Cloud Storage @ 500, Tax 18% GST, Total: 1180..."
-                  className="w-full rounded-[3px] border border-[#CBD5E1] p-2.5 text-xs focus:border-[#0066FF] focus:outline-none"
-                />
-              </div>
-
-              <button
-                onClick={handleAnalyzeOcr}
-                disabled={loading || !ocrInput.trim()}
-                className="flex items-center gap-1.5 rounded-[3px] bg-[#0066FF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0052CC] active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
-              >
-                {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                Parse Invoice with Smart AI Assistant
-              </button>
-
-              {ocrResult?.extracted && (
-                <div className="rounded-[3px] border border-[#E2E8F0] bg-[#F8FAFC] p-3">
-                  <h5 className="text-xs font-semibold text-[#059669] mb-2 flex items-center gap-1.5">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Parsed Structured Invoice
-                  </h5>
-                  <pre className="max-h-48 overflow-y-auto text-[11px] font-mono text-[#0F172A] bg-white p-2.5 rounded-[3px] border border-[#E2E8F0]">
-                    {JSON.stringify(ocrResult.extracted, null, 2)}
-                  </pre>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+        {activeTab === 'ocr' && (
+          <div className="ai-body ai-tool">
+            <h3>Read a bill from text</h3>
+            <p>Copy the text of a supplier bill and paste it here. The AI picks out the items, tax and total.</p>
+            <textarea rows={6} value={ocrInput} onChange={(e) => setOcrInput(e.target.value)} aria-label="Bill text" placeholder="Acme Supplies, Invoice INV-8891, 15 Oct 2026, 2 x Sugar 50 kg @ 2,100, GST 5%, Total 4,410" />
+            <button type="button" className="ai-btn main" onClick={handleAnalyzeOcr} disabled={loading || !ocrInput.trim()}>{loading ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />} {loading ? 'Reading…' : 'Read this bill'}</button>
+            {ocrResult?.error && <div className="ai-result bad" role="alert"><b><AlertTriangle size={17} /> The bill could not be read</b><p>{ocrResult.error}</p></div>}
+            {ocrResult?.extracted && <div className="ai-result ok"><b><CheckCircle2 size={17} /> Details found</b><ExtractedBill data={ocrResult.extracted} /></div>}
+          </div>
+        )}
       </div>
     </div>,
     document.body
   );
 }
-

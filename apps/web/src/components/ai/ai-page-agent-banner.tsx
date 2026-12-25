@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ApiClient } from '@/lib/api-client';
 import { AiSymbol } from '../ui/ai-symbol';
+import { useNotify } from '@/components/ui/toast-provider';
 
 export interface AiPageAgentBannerProps {
   module:
@@ -36,6 +37,7 @@ export interface AiPageAgentBannerProps {
 }
 
 export function AiPageAgentBanner({ module, onActionComplete, className = '' }: AiPageAgentBannerProps) {
+  const notify = useNotify();
   const [data, setData] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
   const [insightError, setInsightError] = React.useState(false);
@@ -122,7 +124,7 @@ export function AiPageAgentBanner({ module, onActionComplete, className = '' }: 
         setModalOpen(true);
       }
     } catch (err: any) {
-      alert(`Action error: ${err.message}`);
+      notify('error', 'That didn’t work', err.message);
     } finally {
       setActionLoading(null);
     }

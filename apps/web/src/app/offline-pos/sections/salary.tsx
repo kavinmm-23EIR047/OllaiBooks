@@ -6,6 +6,7 @@ import { PageTabs } from '@/components/pos/page-tabs';
 import { live, payRegister, sameText } from '@/lib/business-books';
 import type { Pos } from '../use-offline-pos';
 import { AttendanceView, PayRegisterView, StaffView } from './salary-staff';
+import { ask } from '@/components/ui/ask';
 
 const today = () => localDate(new Date());
 
@@ -54,8 +55,7 @@ export function SalarySection({ pos }: { pos: Pos }) {
     <section className="pos-section space-y-4">
       <div className="pos-page-heading">
         <div>
-          <div className="pos-eyebrow"><HandCoins size={14} /> PAYROLL &amp; STAFF</div>
-          <h1>Staff &amp; Salary<span>.</span></h1>
+          <h1>Staff &amp; Salary</h1>
           <p>Mark attendance, see what each employee has earned, and record what you paid.</p>
         </div>
       </div>
@@ -111,7 +111,7 @@ export function SalarySection({ pos }: { pos: Pos }) {
             {salaryPayments.map((payment: SalaryPayment) => (
               <div key={payment.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div><b className="block text-sm text-slate-900">{payment.employeeName}</b><span className="text-xs text-slate-500">{payment.kind === 'advance' ? 'Advance · ' : ''}{payment.role || 'Staff'}{payment.salaryMonth ? ` · for ${dayLabel(`${payment.salaryMonth}-01`).slice(3)}` : ''}{!isSoftware && !payment.saleId ? '' : ' · '}{!isSoftware && !payment.saleId ? '' : payment.saleId && saleById.get(payment.saleId) ? `${saleById.get(payment.saleId)!.number} ${saleById.get(payment.saleId)!.customer}` : payment.workStream ? streamLabel(payment.workStream) : 'Shared / office'} · paid {dayLabel(payment.paymentDate)} · {payment.paymentMethod}{payment.note ? ` · ${payment.note}` : ''}</span></div>
-                <div className="flex items-center gap-3"><b className="text-sm tabular-nums text-slate-900">{money(payment.amount)}</b><button type="button" title="Delete salary payment" onClick={() => { if (window.confirm(`Delete salary payment for ${payment.employeeName}?`)) void deleteSalaryPayment(payment.id); }} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button></div>
+                <div className="flex items-center gap-3"><b className="text-sm tabular-nums text-slate-900">{money(payment.amount)}</b><button type="button" title="Delete salary payment" onClick={async () => { if (await ask('Delete this salary payment?', { text: `${payment.employeeName} · ${money(payment.amount)}`, yes: 'Delete payment', danger: true })) void deleteSalaryPayment(payment.id); }} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button></div>
               </div>
             ))}
           </div>

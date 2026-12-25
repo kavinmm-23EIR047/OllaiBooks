@@ -23,6 +23,8 @@ import { ApiClient } from '@/lib/api-client';
 import { AiPageAgentBanner } from '@/components/ai/ai-page-agent-banner';
 import { Modal, FormField } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
+import { askText } from '@/components/ui/ask';
+import { useNotify } from '@/components/ui/toast-provider';
 
 interface CustomerAgentAutoFillStatus {
   active: boolean;
@@ -39,6 +41,7 @@ interface CustomerAgentAutoFillStatus {
 }
 
 export function CustomersPage() {
+  const notify = useNotify();
   const [customers, setCustomers] = React.useState<any[]>([]);
   const [showForm, setShowForm] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -274,12 +277,12 @@ export function CustomersPage() {
 
   async function updateConsent(customer: any) {
     const current = customer.communicationConsents?.[0]?.status === 'GRANTED';
-    const source = window.prompt(
-      current ? 'Why are you revoking consent?' : 'Enter consent source or record reference (for example, signed form ID):'
-    );
-    if (source === null || !source.trim()) return;
+    const source = await askText(current ? 'Stop WhatsApp messages to this customer?' : 'Record WhatsApp consent', {
+      label: current ? 'Why?' : 'How did they agree?', placeholder: current ? 'Customer asked us to stop' : 'Signed form number, or “agreed at the counter”', yes: 'Save',
+    });
+    if (!source) return;
     try {
-      await ApiClient.post(`/whatsapp/consent/${customer.id}`, { granted: !current, source: source.trim() });
+      await ApiClient.post(`/whatsapp/consent/${customer.id}`, { granted: !current, source });
       await loadCustomers();
     } catch (reason: any) {
       setError(reason.message);
@@ -629,7 +632,7 @@ export function CustomersPage() {
                 </td>
                 <td className="px-6 py-4 text-right">
                   <button
-                    onClick={() => alert(`Customer ${c.name} profile opened.`)}
+                    onClick={() => notify('info', c.name, 'The customer profile page is not available yet.')}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
                   >
                     View Details

@@ -1,0 +1,13 @@
+/* "Update ready" strip: inside the billing app it sits above the top bar, elsewhere it floats at the top. */
+.ob-update { display: flex; align-items: center; gap: 10px; min-height: 42px; margin-top: 8px; padding: 4px 5px 4px 12px; border-radius: 10px; background: var(--brand-blue-soft, #eff6ff); box-shadow: inset 0 0 0 1px var(--brand-blue-border, #93c5fd); color: var(--ink, #0f172a); font-family: var(--font-inter), 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; line-height: 17px; }
+.ob-update.float { position: fixed; z-index: 9998; top: 8px; left: 50%; width: max-content; max-width: calc(100vw - 20px); margin: 0; background: #fff; box-shadow: 0 0 0 1px #93c5fd, 0 8px 24px rgba(15, 23, 42, 0.16); transform: translateX(-50%); }
+.ob-update > svg { flex: none; color: var(--brand-blue-hover, #1d4ed8); }
+.ob-update p { flex: 1; min-width: 0; margin: 0; }
+.ob-update b { font-weight: 550; }
+.ob-update button { flex: none; min-height: 32px; padding: 3px 12px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 13px; }
+.ob-update button:hover { background: rgba(15, 23, 42, 0.06); }
+.ob-update .go { background: var(--brand-blue, #2563eb); color: #fff; font-weight: 550; }
+.ob-update .go:hover { background: var(--brand-blue-hover, #1d4ed8); }
+#ob-update-slot { flex: none; }
+@media (max-width: 640px) { .ob-update { padding-left: 10px; } .ob-update small, .ob-update > svg { display: none; } }
+.ob-update small { margin-left: 6px; color: var(--muted, #475569); font-size: 13px; }
