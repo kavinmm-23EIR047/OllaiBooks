@@ -40,30 +40,44 @@
 .pos-strip.warn > svg { color: #b45309; }
 .pos-strip.warn > button { border-color: #b45309; background: #b45309; color: #fff; }
 
-/* ---- Sidebar ---- */
-.pos-sidebar { width: 228px; padding: 12px 10px 10px; overflow: hidden !important; }
-.pos-sidebar-header { padding-bottom: 8px; }
-.pos-sidebar .pos-store-select { height: auto; min-height: 50px; padding: 7px 8px; border-radius: 10px; }
-.pos-sidebar .pos-store-select > span { min-width: 0; flex: 1; }
+/* ---- Sidebar ----
+   One grid: every row is 36px, icons and headings start on the same line, 20px between groups. */
+.pos-sidebar { width: 240px; padding: 12px; overflow: hidden !important; }
+.pos-sidebar.pos-sidebar-collapsed { border: 0; }
+.pos-sidebar-header { flex: none; padding: 0 0 16px; }
+.pos-sidebar .pos-store-select { width: 100%; height: auto; min-height: 52px; gap: 10px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
+.pos-sidebar .pos-store-avatar { width: 36px; height: 36px; border: 0; border-radius: 9px; }
+.pos-sidebar .pos-store-select > span { flex: 1; min-width: 0; gap: 2px; }
 .pos-sidebar .pos-store-select > svg { flex: none; color: var(--sidebar-muted); }
-.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; font-weight: 550; line-height: 17px; white-space: normal; }
-.pos-sidebar .pos-store-select small { display: block; overflow: hidden; font-size: 11px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
-/* Only the links scroll, and only on a very small screen. Shop and sign-out stay in place. */
-.pos-nav { flex: 1; min-height: 0; gap: 9px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sidebar-line) transparent !important; }
-.pos-nav-group { gap: 1px; }
+.pos-sidebar .pos-store-select b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; font-weight: 550; line-height: 18px; white-space: normal; }
+.pos-sidebar .pos-store-select small { display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--sidebar-muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.pos-sidebar .pos-store-select .pos-dot { flex: none; width: 7px; height: 7px; margin: 0; border-radius: 4px; background: #22c55e; box-shadow: none; }
+.pos-sidebar .pos-store-select .is-offline .pos-dot { background: #f59e0b; }
+
+/* Only the links scroll, and only on a very small screen. */
+.pos-nav { flex: 1; min-height: 0; gap: 20px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sidebar-line) transparent !important; }
+.pos-nav-group { gap: 2px; }
 .pos-nav-group + .pos-nav-group { margin: 0; padding: 0; border: 0; }
-.pos-nav-group .pos-nav-label { padding: 0 10px 2px; font-size: 12px; font-weight: 450; line-height: 18px; letter-spacing: normal; text-transform: capitalize; }
-.pos-nav-item { height: 34px; padding: 0 10px; gap: 11px; border-radius: 8px; font-size: 14px; font-weight: 450; box-shadow: none; }
-.pos-nav-item > svg { flex: none; stroke-width: 1.75; }
-.pos-nav-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pos-nav-item.active { font-weight: 550; box-shadow: none; }
-.pos-sidebar-bottom { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 6px; padding-top: 8px; border-color: var(--sidebar-line); }
-.pos-sidebar .pos-sidebar-note { display: flex; align-items: center; gap: 7px; margin: 0; padding: 0 10px; font-size: 12px; }
-.pos-side-links { display: flex; gap: 2px; }
-@media (max-height: 740px) and (min-width: 761px) { .pos-nav { gap: 5px; } .pos-nav-item { height: 29px; } .pos-nav-group .pos-nav-label { padding-bottom: 0; line-height: 16px; } }
-.pos-side-links > * { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 32px; height: 34px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sidebar-muted); font-size: 13px; font-weight: 450; white-space: nowrap; }
-.pos-side-links .pos-signout { flex: 1; min-width: 0; width: auto; justify-content: flex-start; padding: 0 10px; overflow: hidden; }
-.pos-sidebar :is(.pos-signout, .pos-side-links > *, .pos-store-select, .pos-nav-item:not(.active), .pos-icon-button):hover { border-color: var(--sidebar-line); background: var(--sidebar-hover); color: var(--sidebar-ink); }
+.pos-nav-group:last-child:not(:first-child) { margin-top: auto; }
+.pos-nav-group .pos-nav-label { padding: 0 10px 4px; font-size: 12px; font-weight: 450; line-height: 18px; letter-spacing: normal; text-transform: none; }
+.pos-nav-item, .pos-signout, .pos-hide-menu { flex: none; display: flex; align-items: center; gap: 12px; height: 36px; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: none; box-shadow: none; font-size: 14px; font-weight: 450; line-height: 20px; text-align: left; cursor: pointer; }
+.pos-sidebar :is(.pos-nav-item, .pos-signout, .pos-hide-menu) > svg { flex: none; stroke-width: 1.75; }
+.pos-sidebar :is(.pos-nav-item, .pos-signout) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-nav-item.active { font-weight: 550; }
+.pos-sidebar-bottom { flex: none; display: flex; align-items: center; gap: 4px; margin-top: 10px; padding-top: 10px; border-color: var(--sidebar-line); }
+.pos-sidebar .pos-signout { flex: 1; min-width: 0; width: auto; }
+.pos-sidebar .pos-hide-menu { justify-content: center; width: 36px; padding: 0; color: var(--sidebar-muted); }
+.pos-sidebar :is(.pos-signout, .pos-hide-menu, .pos-store-select, .pos-nav-item:not(.active)):hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
+.pos-sidebar :is(.pos-nav-item, .pos-signout, .pos-hide-menu, .pos-store-select):focus-visible { outline: 2px solid var(--sidebar-ink); outline-offset: -2px; }
+/* Short laptop screens: the same grid, a little tighter, so the whole menu still fits. */
+@media (max-height: 760px) and (min-width: 961px) {
+  .pos-sidebar { padding-block: 8px; }
+  .pos-sidebar-header { padding-bottom: 8px; }
+  .pos-nav { gap: 10px; }
+  .pos-nav-item, .pos-signout, .pos-hide-menu { height: 31px; }
+  .pos-nav-group .pos-nav-label { padding-bottom: 1px; }
+  .pos-sidebar-bottom { margin-top: 6px; padding-top: 6px; }
+}
 
 /* ---- Page head, tabs, buttons ---- */
 .pos-page-heading, .pos-section-head { padding: 16px 0 12px; gap: 10px 16px; }
@@ -152,7 +166,7 @@
 
 /* ---- Phones ---- */
 .pos-bottom-nav { display: none; }
-@media (max-width: 960px) { .pos-sidebar { width: min(290px, 86vw); } .pos-nav-item { height: 44px; } }
+@media (max-width: 960px) { .pos-sidebar { width: min(290px, 86vw); } .pos-nav-item, .pos-signout, .pos-hide-menu { height: 44px; } }
 @media (max-width: 767px) {
   .pos-main { padding: 0 14px calc(70px + env(safe-area-inset-bottom)); }
   .pos-crumb span, .tb-actions .tb-btn.icon, .tb-actions .tb-btn.main { display: none; }
@@ -222,7 +236,7 @@
 .pos-app:not([lang="en"]) { font-family: var(--font-inter), 'Nirmala UI', 'Noto Sans', 'Noto Sans Tamil', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Segoe UI', sans-serif !important; }
 .pos-app:not([lang="en"]) .pos-nav-item { font-size: 13px; }
 .pos-app:not([lang="en"]) .pos-nav-label { font-size: 11px; }
-.pos-app:not([lang="en"]) .pos-signout { font-size: 12px; line-height: 14px; text-align: left; white-space: normal; }
+.pos-app:not([lang="en"]) .pos-signout { font-size: 13px; }
 .pos-app:not([lang="en"]) :is(.bl-actions, .bl-methods, .bl-types, .bp-foot, .bp-prints, .bp-links, .bl-search-row, .db-period) button { font-size: 13px; line-height: 16px; white-space: normal; }
 .pos-app:not([lang="en"]) .bl-types button { flex: 1 1 0; height: auto; min-height: 32px; font-size: 12px; }
 .pos-app:not([lang="en"]) .bl-methods button { flex-wrap: nowrap; padding: 0 3px; font-size: 12px; }

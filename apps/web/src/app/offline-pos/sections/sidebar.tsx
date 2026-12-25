@@ -1,17 +1,22 @@
-import { Check, ChevronsUpDown, LogOut, MessageCircle, PanelLeftClose, Phone } from 'lucide-react';
+import { Check, ChevronsUpDown, LogOut, PanelLeftClose } from 'lucide-react';
 import { signOutPosSession } from '@/lib/offline-auth';
 import type { Pos } from '../use-offline-pos';
 import { t, useLanguage } from '../language';
 
-/** Left sidebar: workspace switcher, section links and the bottom account area. */
+/** Left sidebar: shop and sync status, page links with settings at the bottom, sign out. */
 export function Sidebar({ pos }: { pos: Pos }) {
   const {
     router, workspaces, activeTenantId, workspaceMenuOpen, setWorkspaceMenuOpen, shop,
     tab, setTab, online, mobileMenu, setMobileMenu, sidebarCollapsed, setSidebarCollapsed,
-    lastSyncedAt, vaultEncrypted, openOrderTab, handleSwitchWorkspace, resolvedShopState,
+    lastSyncedAt, vaultEncrypted, openOrderTab, handleSwitchWorkspace,
     pendingCount, navGroups, navIdFor,
   } = pos;
   useLanguage();
+  const status = !online
+    ? t('Offline · {n} waiting', { n: pendingCount })
+    : pendingCount
+      ? t('{n} waiting', { n: pendingCount })
+      : lastSyncedAt ? t('Synced {time}', { time: new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }) : t('Saved on this device');
   return (
     <aside className={`pos-sidebar ${mobileMenu ? 'pos-sidebar-open' : ''} ${sidebarCollapsed ? 'pos-sidebar-collapsed' : ''}`}>
       <div className="pos-sidebar-header">
@@ -19,15 +24,16 @@ export function Sidebar({ pos }: { pos: Pos }) {
         <div className="relative flex-1 min-w-0">
           <button
             onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
-            className="pos-store-select w-full text-left cursor-pointer hover:border-[var(--brand-blue)] transition"
-            title="Switch shop"
+            className="pos-store-select"
+            aria-expanded={workspaceMenuOpen}
+            title={[shop.name, shop.gstin && `GSTIN ${shop.gstin}`, vaultEncrypted ? 'Your data is encrypted on this device' : 'Your data is saved on this device'].filter(Boolean).join('\n')}
           >
             <div className={`pos-store-avatar ${shop.logo ? 'has-logo' : ''}`}>
               {shop.logo ? <img src={shop.logo} alt={`${shop.name} logo`} /> : shop.name.slice(0, 1).toUpperCase()}
             </div>
             <span>
               <b>{shop.name}</b>
-              <small>{shop.gstin || resolvedShopState?.name || 'Tap to switch store'}</small>
+              <small className={online ? '' : 'is-offline'}><span className="pos-dot" />{status}</small>
             </span>
             <ChevronsUpDown size={15} />
           </button>
@@ -56,8 +62,8 @@ export function Sidebar({ pos }: { pos: Pos }) {
 
       <nav className="pos-nav" aria-label="Main">
         {navGroups.map(group => (
-          <div key={group.label} className="pos-nav-group">
-            <div className="pos-nav-label">{t(group.label)}</div>
+          <div key={group.items[0].id} className="pos-nav-group">
+            {group.label && <div className="pos-nav-label">{t(group.label)}</div>}
             {group.items.map(item => {
               const Icon = item.icon;
               const active = navIdFor(tab) === item.id;
@@ -85,20 +91,8 @@ export function Sidebar({ pos }: { pos: Pos }) {
       </nav>
 
       <div className="pos-sidebar-bottom">
-        <div className={`pos-sidebar-note ${online ? '' : 'is-offline'}`} title={vaultEncrypted ? 'Your data is encrypted on this device' : 'Your data is saved on this device'}>
-          <span className="pos-dot" />
-          {!online
-            ? t('Offline · {n} waiting', { n: pendingCount })
-            : pendingCount
-              ? t('{n} waiting', { n: pendingCount })
-              : lastSyncedAt ? t('Synced {time}', { time: new Date(lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }) : t('Saved on this device')}
-        </div>
-        <div className="pos-side-links">
-          <button type="button" className="pos-signout" onClick={() => { signOutPosSession(); router.replace('/login'); }}><LogOut size={16} /> {t('Sign out')}</button>
-          <a href="tel:+919600732162" title={`${t('Call us')}: +91 96007 32162`} aria-label={t('Call us')}><Phone size={16} /></a>
-          <a href="https://wa.me/919600732162" target="_blank" rel="noreferrer" title="WhatsApp" aria-label="WhatsApp"><MessageCircle size={16} /></a>
-          <button type="button" title="Hide menu" aria-label="Hide menu" onClick={() => { setSidebarCollapsed(true); setMobileMenu(false); }}><PanelLeftClose size={16} /></button>
-        </div>
+        <button type="button" className="pos-signout" onClick={() => { signOutPosSession(); router.replace('/login'); }}><LogOut size={18} /><span>{t('Sign out')}</span></button>
+        <button type="button" className="pos-hide-menu" title="Hide menu" aria-label="Hide menu" onClick={() => { setSidebarCollapsed(true); setMobileMenu(false); }}><PanelLeftClose size={18} /></button>
       </div>
     </aside>
   );

@@ -4578,28 +4578,26 @@ Device Screen Guard Installation,Services,299,999,service,2026-11-25,80,,Tempere
 
   // Sidebar: grouped, merged tabs filtered by Admin feature toggles.
   const navGroups: Array<{ label: string; items: Array<{ id: typeof tab; label: string; icon: React.ComponentType<{ size?: number | string }> }> }> = React.useMemo(() => [
-    { label: 'SELL', items: ([
+    { label: '', items: ([
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard, visible: true },
       { id: 'billing' as const, label: industry.key === 'salon' ? 'Appointments' : industry.key === 'software' ? 'Client Invoices' : 'New Bill', icon: FilePlus2, visible: features.billing },
       { id: 'all-orders' as const, label: 'Orders', icon: ClipboardList, visible: features.orders || features.websiteOrders },
     ]).filter(item => item.visible) },
-    { label: 'BUY & STOCK', items: ([
+    { label: 'Buy & stock', items: ([
       { id: 'purchases' as const, label: 'Purchases', icon: Truck, visible: features.purchases },
       { id: 'inventory' as const, label: 'Stock', icon: Warehouse, visible: features.inventory },
       { id: 'products' as const, label: industry.key === 'salon' ? 'Services' : industry.key === 'restaurant' ? 'Menu' : industry.key === 'boutique' ? 'Collection' : industry.key === 'software' ? 'Services & Products' : 'Products', icon: Package, visible: features.products },
     ]).filter(item => item.visible) },
-    { label: 'INSIGHTS', items: ([
+    { label: 'Business', items: ([
       { id: 'sales-report' as const, label: 'Reports', icon: BarChart3, visible: features.reports },
       { id: 'profit' as const, label: 'Profit & Audit', icon: TrendingUp, visible: features.profit },
-    ]).filter(item => item.visible) },
-    { label: 'MANAGE', items: ([
       { id: 'client-accounts' as const, label: 'Client Accounts', icon: Building2, visible: industry.key === 'software' },
       { id: 'contracts' as const, label: 'Subscriptions & AMC', icon: CalendarClock, visible: industry.key === 'software' },
       { id: 'salary' as const, label: 'Staff & Salary', icon: Users, visible: features.salary },
       { id: 'sop' as const, label: 'SOP Checklists', icon: ListChecks, visible: features.sop },
       { id: 'whatsapp' as const, label: 'WhatsApp', icon: MessageCircle, visible: whatsapp.connection.enabled },
     ]).filter(item => item.visible) },
-    { label: 'SETUP', items: ([
+    { label: '', items: ([
       { id: 'settings' as const, label: 'Settings', icon: Settings, visible: features.settings },
       { id: 'integrations' as const, label: 'Integrations', icon: Plug, visible: features.websiteOrders },
       { id: 'help' as const, label: 'Backup & Help', icon: LifeBuoy, visible: true },
