@@ -22,7 +22,7 @@ export function Sidebar({ pos }: { pos: Pos }) {
             type="button"
             disabled={!manyShops}
             onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
-            className="pos-store-select"
+            className={`pos-store-select${shop.logo ? ' has-logo' : ''}`}
             aria-expanded={manyShops ? workspaceMenuOpen : undefined}
             title={[shop.name, shop.gstin && `GSTIN ${shop.gstin}`, vaultEncrypted ? 'Your data is encrypted on this device' : 'Your data is saved on this device'].filter(Boolean).join('\n')}
           >
