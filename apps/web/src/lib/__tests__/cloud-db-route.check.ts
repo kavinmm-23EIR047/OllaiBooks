@@ -1,7 +1,10 @@
 /* Run: sucrase-node or npx tsx src/lib/__tests__/cloud-db-route.check.ts (from apps/web) */
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
+import { gunzipSync } from 'node:zlib';
 import { Pool } from 'pg';
+import { splitCloudPush } from '../cloud-push-parts';
+import { webCloudDb } from '../web-cloud-db';
 
 process.env.NEXT_PUBLIC_API_URL = 'http://api.test/api/v1';
 
@@ -11,6 +14,9 @@ const databases: Record<string, string[]> = { 'db-a.test': ['tenant-a'], 'db-b.t
   const host = new URL((this as any).options.connectionString).hostname;
   return { rows: /FROM olaibooks\.workspaces WHERE/.test(sql) && databases[host].includes(params![0]) ? [{ ok: 1 }] : [] };
 };
+
+const written: Array<{ sql: string; values: any[] }> = [];
+(Pool.prototype as any).connect = async () => ({ query: async (sql: string, values: any[] = []) => { written.push({ sql, values }); return { rows: [] }; }, release() {} });
 
 // Fake main API: what each account has saved.
 let accounts: Record<string, { url?: string; disconnected?: boolean }> = {};
@@ -78,6 +84,39 @@ async function main() {
   await second.status('tenant-a');
   assert.equal(accounts['tenant-a'].url, undefined);
   assert.equal((await oldChrome.status('tenant-a')).configured, false);
+
+  // A large upload goes in parts the host accepts, with every row once and the settings last.
+  const sales = Array.from({ length: 1000 }, (_, i) => ({ id: `s${i}`, number: `B${i}`, image: 'x'.repeat(6000) }));
+  const upload = { workspaceId: 'tenant-b', settings: { shop: { name: 'Shop B' } }, sales, products: [{ id: 'p1', name: 'Cake' }], purchases: [], stock: [], website_orders: [], deletedSaleIds: ['old'] };
+  const parts = splitCloudPush(upload);
+  assert.ok(parts.length > 3 && parts.every((p) => JSON.stringify(p).length < 1_600_000));
+  assert.deepEqual(parts.flatMap((p) => (p.sales as any[]) || []), sales);
+  assert.ok(parts.slice(0, -1).every((p) => p.rowsOnly && !('settings' in p) && !('deletedSaleIds' in p)));
+  assert.deepEqual(parts[parts.length - 1], { ...upload, sales: [], products: [] });
+
+  // The browser client sends them compressed; the route stores all of it.
+  let largest = 0;
+  const main = globalThis.fetch;
+  (globalThis as any).sessionStorage = { getItem: (k: string) => (k.includes('jwt') ? 't' : 'tenant-b') };
+  globalThis.fetch = (async (url: string, init: any) => {
+    if (url !== '/api/cloud-db') return main(url, init);
+    const bytes = Buffer.from(await new Response(init.body).arrayBuffer());
+    largest = Math.max(largest, bytes.length);
+    return POST(new NextRequest('http://web.test/api/cloud-db', { method: 'POST', headers: init.headers, body: bytes }));
+  }) as any;
+  const pushed = await webCloudDb.push(upload);
+  assert.equal(pushed.ok, true, pushed.error);
+  assert.equal(pushed.sent, 1001);
+  assert.ok(largest < 1_000_000);
+  assert.equal(written.filter((w) => /INTO olaibooks\.sales/.test(w.sql)).length, 1000);
+  assert.equal(written.filter((w) => /INTO olaibooks\.workspaces/.test(w.sql)).length, 1);
+  assert.equal(written.filter((w) => /DELETE FROM olaibooks\.sales/.test(w.sql)).length, 1);
+  // The download is compressed and streamed, and reads back as normal JSON.
+  const reply = await POST(new NextRequest('http://web.test/api/cloud-db', { method: 'POST', headers: { authorization: 'Bearer t', 'x-tenant-id': 'tenant-b' }, body: JSON.stringify({ action: 'pull', workspaceId: 'tenant-b' }) }));
+  assert.equal(reply.headers.get('content-encoding'), 'gzip');
+  const pulled = JSON.parse(gunzipSync(Buffer.from(await reply.arrayBuffer())).toString('utf8'));
+  assert.equal(pulled.ok, true);
+  assert.deepEqual(pulled.data.sales, []);
   console.log('cloud-db route checks passed');
 }
 main().catch((error) => { console.error(error); process.exit(1); });

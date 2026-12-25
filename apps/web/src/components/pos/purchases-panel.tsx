@@ -621,7 +621,7 @@ export function PurchasesPanel({
                   <div className="flex items-start gap-2 min-w-0 flex-1">
                     <AlertCircle size={16} className="mt-0.5 flex-shrink-0 text-rose-600" />
                     <div className="min-w-0">
-                      <b className="block text-rose-900">Vision AI scan failed — no automatic OCR fallback was used</b>
+                      <b className="block text-rose-900">This bill could not be read</b>
                       <p className="mt-0.5 break-words text-rose-700">{extractionError}</p>
                     </div>
                   </div>
@@ -873,11 +873,19 @@ export function PurchasesPanel({
                     </tr>
                     {referenceSummary && referenceSummary.total > 0 && (() => {
                       const roundOff = roundMoney(Number(referenceSummary.roundOff ?? 0) || 0);
-                      const computed = roundMoney(itemsSum + roundOff);
+                      const taxAdded = roundMoney(Number(referenceSummary.taxAdded) || 0);
+                      const computed = roundMoney(itemsSum + taxAdded + roundOff);
                       const diff = roundMoney(referenceSummary.total - computed);
                       const ok = verification.status === 'pass';
                       return (
                         <>
+                          {taxAdded > 0 && (
+                            <tr className="border-t border-slate-100 bg-slate-50/60 text-[11px] font-semibold text-slate-600">
+                              <td colSpan={5} className="px-2 py-1.5 text-right uppercase tracking-wide">GST / tax on bill</td>
+                              <td className="px-2.5 py-1.5 text-right tabular-nums">+{money(taxAdded)}</td>
+                              <td />
+                            </tr>
+                          )}
                           {roundOff !== 0 && (
                             <tr className="border-t border-slate-100 bg-slate-50/60 text-[11px] font-semibold text-slate-600">
                               <td colSpan={5} className="px-2 py-1.5 text-right uppercase tracking-wide">Round-off</td>

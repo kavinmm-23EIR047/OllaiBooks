@@ -4,6 +4,7 @@
  */
 
 export const BILL_AI_PROVIDER = 'OlaiBooks Bill AI';
+const RETRY_WAIT_MS = 4000;
 
 interface BillAiField {
   value: string | number | null;
@@ -36,6 +37,7 @@ export function mapBillAiResponse(res: BillAiResponse): Record<string, unknown> 
     bill_no: value('invoice_number'),
     date: value('invoice_date'),
     bill_total: value('total'),
+    tax_total: value('tax'),
     items: (res.line_items || []).map((item) => ({
       name: item.description,
       qty: item.quantity,
@@ -54,20 +56,30 @@ export async function readWithBillAi(
 ): Promise<{ content: string | null; error?: string }> {
   const { url, key, configured } = billAiSettings();
   if (!configured) return { content: null, error: 'BILL_API_URL / BILL_API_KEY is not configured on the server.' };
+  const giveUpAt = Date.now() + timeoutMs;
   try {
     const comma = dataUrl.indexOf(',');
     const type = dataUrl.slice(5, comma).split(';')[0];
-    const form = new FormData();
-    form.append('file', new Blob([Buffer.from(dataUrl.slice(comma + 1), 'base64')], { type }), fileName || 'bill');
-    const res = await fetch(`${url}/v1/extract`, {
-      method: 'POST',
-      headers: { 'X-API-Key': key },
-      body: form,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const json = (await res.json().catch(() => ({}))) as BillAiResponse & { detail?: unknown };
+    const file = new Blob([Buffer.from(dataUrl.slice(comma + 1), 'base64')], { type });
+    const send = async () => {
+      const form = new FormData();
+      form.append('file', file, fileName || 'bill');
+      const res = await fetch(`${url}/v1/extract`, {
+        method: 'POST',
+        headers: { 'X-API-Key': key },
+        body: form,
+        signal: AbortSignal.timeout(Math.max(1000, giveUpAt - Date.now())),
+      });
+      return { res, json: (await res.json().catch(() => ({}))) as BillAiResponse & { detail?: unknown } };
+    };
+    let { res, json } = await send();
+    // No reason given with a 5xx: the server is restarting. It is back within seconds.
+    for (let tries = 0; tries < 3 && res.status >= 500 && !json.detail && giveUpAt - Date.now() > 20000; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS));
+      ({ res, json } = await send());
+    }
     if (!res.ok) {
-      const detail = typeof json.detail === 'string' ? json.detail : `HTTP ${res.status}`;
+      const detail = typeof json.detail === 'string' ? json.detail : `the server stopped while reading this bill (HTTP ${res.status}). Please retry.`;
       return { content: null, error: `${BILL_AI_PROVIDER}: ${detail}` };
     }
     const mapped = mapBillAiResponse(json);

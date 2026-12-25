@@ -47,6 +47,8 @@ export interface PrintedBillSummary {
   itemCount?: number;
   qtyTotal?: number;
   roundOff?: number | null;
+  /** Tax printed below the rows and added to them. */
+  taxAdded?: number;
   source: 'ocr' | 'ai' | 'spreadsheet';
 }
 
@@ -114,7 +116,8 @@ export function verifyAgainstPrinted(
   const sum = round2(rows.reduce((s, it) => s + (it.unreadable?.amount ? 0 : (Number(it.amount) || 0)), 0));
   const qty = Math.round(rows.reduce((s, it) => s + (it.unreadable?.qty ? 0 : (Number(it.qty) || 0)), 0) * 1000) / 1000;
   const roundOff = round2(Number(printed.roundOff ?? 0) || 0);
-  const computedTotal = round2(sum + roundOff);
+  const tax = round2(Number(printed.taxAdded) || 0);
+  const computedTotal = round2(sum + tax + roundOff);
 
   if (printed.itemCount !== undefined && rows.length !== printed.itemCount) {
     reasons.push(`Bill lists ${printed.itemCount} items, ${rows.length} were read.`);
@@ -124,8 +127,8 @@ export function verifyAgainstPrinted(
   }
   if (Math.abs(computedTotal - printed.total) > BILL_MATH_TOLERANCE) {
     reasons.push(
-      roundOff
-        ? `Items (₹${sum.toFixed(2)}) + round-off (${roundOff >= 0 ? '+' : ''}₹${roundOff.toFixed(2)}) = ₹${computedTotal.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`
+      roundOff || tax
+        ? `Items (₹${sum.toFixed(2)})${tax ? ` + tax (₹${tax.toFixed(2)})` : ''} + round-off (${roundOff >= 0 ? '+' : ''}₹${roundOff.toFixed(2)}) = ₹${computedTotal.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`
         : `Rows add up to ₹${sum.toFixed(2)}, bill total is ₹${printed.total.toFixed(2)}.`,
     );
   }
@@ -1074,6 +1077,7 @@ interface AiExtractedPurchaseResponse {
   item_count?: number | null;
   total_qty?: number | null;
   round_off?: number | null;
+  tax_added?: number | null;
   bill_total?: number | null;
   payment_mode?: PurchasePaymentMethod | null;
   provider?: string;
@@ -1243,6 +1247,7 @@ function mapVisionResponseToPurchase(
   const printed: PrintedBillSummary | null = ai.bill_total !== null && ai.bill_total !== undefined && ai.bill_total > 0
     ? {
       total: round2(ai.bill_total),
+      ...(ai.tax_added ? { taxAdded: ai.tax_added } : {}),
       ...(ai.item_count !== null && ai.item_count !== undefined ? { itemCount: ai.item_count } : {}),
       ...(ai.total_qty !== null && ai.total_qty !== undefined ? { qtyTotal: ai.total_qty } : {}),
       ...(ai.round_off !== null && ai.round_off !== undefined ? { roundOff: ai.round_off } : { roundOff: null }),

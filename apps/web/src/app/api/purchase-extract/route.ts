@@ -21,6 +21,8 @@ interface ExtractedBillPayload {
   total_qty: number | null;
   round_off: number | null;
   bill_total: number | null;
+  /** Tax printed below the rows and added to them. Null when rows already include it. */
+  tax_added: number | null;
   payment_mode: 'Cash' | 'Card' | 'UPI' | 'Bank' | 'Credit' | null;
 }
 
@@ -168,6 +170,9 @@ function parseJsonResponse(content: string): ExtractedBillPayload | null {
     const total_qty = parseNullableNumber(parsed.total_qty ?? parsed.printedQty, 3, false);
     const round_off = parseNullableNumber(parsed.round_off ?? parsed.roundOff, 2, true);
     const bill_total = parseNullableNumber(parsed.bill_total ?? parsed.totalAmount ?? parsed.grandTotal ?? parsed.total, 2, false);
+    const tax = parseNullableNumber(parsed.tax_total, 2, false);
+    const rowsTotal = items.reduce((sum, it) => sum + (it.amount ?? 0), 0) + (round_off ?? 0);
+    const tax_added = tax && bill_total !== null && Math.abs(rowsTotal + tax - bill_total) <= MATH_TOLERANCE ? tax : null;
     const payment_mode = normalizePaymentMode(parsed.payment_mode ?? parsed.paymentMode ?? parsed.paymentMethod);
 
     if (!shop_name && bill_total === null && items.length === 0) return null;
@@ -180,6 +185,7 @@ function parseJsonResponse(content: string): ExtractedBillPayload | null {
       total_qty,
       round_off,
       bill_total,
+      tax_added,
       payment_mode,
     };
   } catch {
@@ -234,7 +240,7 @@ function validateExtractedBill(data: ExtractedBillPayload): BillValidationIssue[
   const allAmountsReadable = data.items.length > 0 && data.items.every((it) => it.amount !== null);
   const sumAmounts = round2(data.items.reduce((s, it) => s + (it.amount ?? 0), 0));
   const roundOff = data.round_off ?? 0;
-  const computedTotal = round2(sumAmounts + roundOff);
+  const computedTotal = round2(sumAmounts + (data.tax_added ?? 0) + roundOff);
   if (data.bill_total === null) {
     issues.push({ scope: 'summary', message: 'Printed bill total could not be read.' });
   } else if (!allAmountsReadable) {
@@ -498,6 +504,12 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
     const first = await Promise.race([own, vision].map((p) => p.then((r) => (isClean(r) ? r : new Promise<never>(() => {})))).concat(
       // Neither was clean: prefer the vision model (it reads more rows) and do not wait for our service once it has an answer.
       vision.then(async (v) => (v.best ? v : own)),
+      // Ours has answered: give the vision model a few more seconds, not its full time limit.
+      own.then(async (o) => {
+        if (!o.best) return new Promise<never>(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+        return o;
+      }),
     ));
     const best = first.best;
 
@@ -510,7 +522,7 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       });
     }
 
-    const errors = [...(await vision).errors, ...(await own).errors];
+    const errors = [...(await own).errors, ...(await vision).errors];
     return NextResponse.json(
       {
         extracted: false,

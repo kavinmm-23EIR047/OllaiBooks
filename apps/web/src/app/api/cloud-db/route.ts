@@ -388,9 +388,31 @@ const TABLE_SPECS: Record<string, { cols: string[]; nullCols: string[]; pick: (r
   },
 };
 
+async function readBody(request: NextRequest): Promise<Record<string, any>> {
+  if (request.headers.get('content-type') !== 'application/gzip') return request.json();
+  const raw = zlib.gunzipSync(Buffer.from(await request.arrayBuffer()), { maxOutputLength: 64 * 1024 * 1024 });
+  return JSON.parse(raw.toString('utf8'));
+}
+
+/** Compressed and streamed: hosting refuses a plain reply over about 4.5 MB. */
+function largeJson(value: unknown): NextResponse {
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(value), 'utf8'));
+  let at = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (at >= gz.length) { controller.close(); return; }
+      controller.enqueue(new Uint8Array(gz.subarray(at, at + 65536)));
+      at += 65536;
+    },
+  });
+  return new NextResponse(stream, {
+    headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store, no-transform' },
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const body = await readBody(request).catch(() => ({} as Record<string, any>));
     const action = String(body.action || '');
 
     if (action === 'status') {
@@ -492,7 +514,7 @@ export async function POST(request: NextRequest) {
           }));
         }
 
-        const res = NextResponse.json({
+        const res = largeJson({
           ok: true,
           data: {
             settings: settings || {},
@@ -529,10 +551,11 @@ export async function POST(request: NextRequest) {
       let compressedBytes = 0;
       try {
         await client.query('BEGIN');
-        const settingsComp = compressJson(payload.settings || {});
-        rawBytes += settingsComp.rawBytes;
-        compressedBytes += settingsComp.compressedBytes;
-        await client.query(
+        // One part of a larger upload: the settings come with the last part.
+        const settingsComp = payload.rowsOnly ? null : compressJson(payload.settings || {});
+        rawBytes += settingsComp?.rawBytes || 0;
+        compressedBytes += settingsComp?.compressedBytes || 0;
+        if (settingsComp) await client.query(
           `INSERT INTO olaibooks.workspaces (workspace_id, shop_name, settings, settings_gz, updated_at)
            VALUES ($1, $2, '{}'::jsonb, $3, now())
            ON CONFLICT (workspace_id) DO UPDATE SET
